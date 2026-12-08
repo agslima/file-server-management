@@ -81,6 +81,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-periodic-${{ env.GOLANG_VERSION }}-
 
+      - name: Install dependencies
+        run: |
+          sudo apt update && sudo apt install ripgrep
+
       - name: Validate CL-072 command
         run: |
           ./scripts/generate-threat-model-diff-prompt.sh
@@ -113,6 +117,7 @@ jobs:
 
       - name: Validate CL-071 command
         run: |
+          sudo apt update && sudo apt install ripgrep
           cd file-engine
           go test ./internal/server -run "^$" -bench "BenchmarkHandle(Download|UploadComplete)$" -benchtime=1x
           ./scripts/capture_hotpath_profile.sh
@@ -126,6 +131,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install dependencies
+        run: |
+          sudo apt update && sudo apt install ripgrep
       - name: Validate CL-073 command
         run: |
           ./scripts/architecture-conformance-check.sh
