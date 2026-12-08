@@ -10,8 +10,9 @@ import (
 	"syscall"
 	"time"
 
-	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 	"google.golang.org/grpc"
+
+	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
 type server struct {

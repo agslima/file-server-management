@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../" >/dev/null 2>&1 && pwd)"
 # shellcheck source=scripts/lib/utils.sh
 source "${SCRIPT_DIR}/lib/utils.sh"
 
 required_refs=(
-  "README.md:OWNERS"
   "docs/governance.md:OWNERS"
   "docs/branch-protection-mapping.md:OWNERS"
 )
@@ -32,7 +31,7 @@ required_codeowners_scopes=(
 )
 
 [[ -f .github/OWNERS ]] || { echo ".github/OWNERS missing" >&2; exit 1; }
-[[ -f .github/codeowners ]] || { echo ".github/codeowners missing" >&2; exit 1; }
+[[ -f .github/CODEOWNERS ]] || { echo ".github/CODEOWNERS missing" >&2; exit 1; }
 
 for ref in "${required_refs[@]}"; do
   file="${ref%%:*}"
@@ -46,7 +45,7 @@ for needle in "${required_owner_keys[@]}"; do
 done
 
 for scope in "${required_codeowners_scopes[@]}"; do
-  contains_literal "$scope" .github/codeowners || { echo ".github/codeowners missing required critical scope: $scope" >&2; exit 1; }
+  contains_literal "$scope" .github/CODEOWNERS || { echo ".github/CODEOWNERS missing required critical scope: $scope" >&2; exit 1; }
 done
 
 [[ -f docs/prod-checklist.md ]] || {

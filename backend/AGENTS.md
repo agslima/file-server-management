@@ -8,8 +8,8 @@ For any work in `backend/`, use these sources in order:
 
 1. `docs/capability-ledger.md` (canonical implemented-vs-target status)
 2. `README.md` (project architecture and current maturity framing)
-3. `docs/project-alignment-review.md` (drift risks and improvement priorities)
-4. `.github/AGENTS.md` (repo-wide operating conventions)
+3. `AGENTS.md` (repo-wide operating conventions)
+4. `docs/governance.md` (governance workflows and review cadence)
 
 If guidance conflicts, prefer the same order above.
 
@@ -28,7 +28,6 @@ If guidance conflicts, prefer the same order above.
   - Services: integration/business logic
   - Routes/config: minimal, declarative wiring
 - Avoid introducing target-state claims in code comments, docs, or PR text without validation evidence.
-
 
 ### Adversarial Review Focus
 
@@ -84,6 +83,5 @@ When backend behavior or boundaries change, update the minimum necessary docs so
 
 - `README.md` (only if user-visible architecture/status language changes)
 - `docs/capability-ledger.md` (when a backend claim or validation command changes)
-- `docs/project-alignment-review.md` (only when alignment findings/actions are materially affected)
 
 Prefer linking to canonical docs rather than duplicating instructions.

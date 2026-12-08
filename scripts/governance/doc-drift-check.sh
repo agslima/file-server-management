@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)"
 
 DOC_FILES=(
   "README.md"
@@ -82,12 +82,12 @@ done
 
 
 check_precedence_consistency() {
-  local expected="If guidance conflicts, use this precedence order: capability ledger -> setup -> scoped AGENTS -> architecture deep-dives."
+  local expected="If guidance conflicts, use the canonical source for that domain: capability status -> capability ledger; local setup -> setup guide; subsystem behavior -> nearest scoped AGENTS; architecture -> README and deep-dives."
   local readme_line
   local agents_line
 
   readme_line="$(grep -F "If guidance conflicts" "$ROOT_DIR/README.md" | head -n1 || true)"
-  agents_line="$(grep -F "If guidance conflicts" "$ROOT_DIR/.github/AGENTS.md" | head -n1 || true)"
+  agents_line="$(grep -F "If guidance conflicts" "$ROOT_DIR/AGENTS.md" | head -n1 || true)"
 
   if [[ "$readme_line" != "> $expected" ]]; then
     echo "README.md: precedence statement drift detected"
@@ -95,25 +95,18 @@ check_precedence_consistency() {
   fi
 
   if [[ "$agents_line" != "$expected" ]]; then
-    echo ".github/AGENTS.md: precedence statement drift detected"
+    echo "AGENTS.md: precedence statement drift detected"
     fail=1
   fi
 }
 
 check_canonical_agents_links() {
-  local readme_link
-  local github_agents_link
+  local agents_link
 
-  readme_link="$(grep -F "file-engine/AGENTS.md" "$ROOT_DIR/README.md" | head -n1 || true)"
-  github_agents_link="$(grep -F "file-engine/AGENTS.md" "$ROOT_DIR/.github/AGENTS.md" | head -n1 || true)"
+  agents_link="$(grep -F "file-engine/AGENTS.md" "$ROOT_DIR/AGENTS.md" | head -n1 || true)"
 
-  if [[ -z "$readme_link" ]]; then
-    echo "README.md: missing canonical file-engine/AGENTS.md link"
-    fail=1
-  fi
-
-  if [[ -z "$github_agents_link" ]]; then
-    echo ".github/AGENTS.md: missing canonical file-engine/AGENTS.md reference"
+  if [[ -z "$agents_link" ]]; then
+    echo "AGENTS.md: missing canonical file-engine/AGENTS.md reference"
     fail=1
   fi
 }
@@ -122,8 +115,8 @@ check_precedence_consistency
 check_canonical_agents_links
 
 
-./scripts/generate-doc-artifacts.sh >/tmp/doc_artifacts_generate.log
-if ! git diff --quiet -- docs/generated/endpoint-inventory.md docs/generated/route-maturity-matrix.md docs/generated/dashboard-references.md; then
+"$ROOT_DIR/scripts/generate-doc-artifacts.sh" >/tmp/doc_artifacts_generate.log
+if ! git -C "$ROOT_DIR" diff --quiet -- docs/generated/endpoint-inventory.md docs/generated/route-maturity-matrix.md docs/generated/dashboard-references.md; then
   echo "generated docs drift detected; run ./scripts/generate-doc-artifacts.sh"
   fail=1
 fi

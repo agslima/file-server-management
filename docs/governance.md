@@ -67,12 +67,12 @@ To reduce drift between promoted claims and real CI evidence, periodic validatio
 - Canonical mapping: `docs/branch-protection-mapping.md`.
 - Ownership source of truth: `.github/OWNERS`.
 - Named domain backup maintainers: `docs/ownership-backup-matrix.md`.
-- Path-scoped required reviewer checks are enforced in CI (`Security reviewer` for `file-engine/internal/authz/**`, `Platform reviewer` for `monitoring/**`), and reviewer continuity enforces distinct reviewer identities when multiple critical approval groups are required.
+- Path-scoped reviewer-reference checks run in CI (`Security reviewer` for `file-engine/internal/authz/**`, `Platform reviewer` for `monitoring/**`), and reviewer continuity enforces distinct reviewer identities when multiple critical approval groups are required.
 - Keep this document and branch-protection settings synchronized at each quarterly review.
 
 ## Quarterly alignment review cadence
 
-- Alignment review is updated **quarterly** in `docs/project-alignment-review.md` (minimum cadence: once per quarter).
+- Review alignment among the README, capability ledger, and governance documentation at least once per quarter.
 - Each quarterly review must refresh evidence commands and confirm README/ledger/governance consistency.
 - Ownership metadata for key docs is enforced by `./scripts/doc-ownership-check.sh`.
 

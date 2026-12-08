@@ -1,10 +1,11 @@
 .
+├── AGENTS.md
 ├── CHANGELOG.md
-├── CODE_OF_CONDUCT.md
 ├── LICENSE
 ├── Makefile
 ├── README.md
-├── SECURITY.md
+├── artifacts
+│   └── sbom
 ├── backend
 │   ├── AGENTS.md
 │   ├── Dockerfile
@@ -83,10 +84,8 @@
 │   ├── performance-budgets-capacity.md
 │   ├── platform-engineers.md
 │   ├── prod-checklist.md
-│   ├── project-alignment-review.md
 │   ├── release
 │   │   └── versioning-and-rollback.md
-│   ├── roadmap-ledger-gap-analysis.md
 │   ├── roadmap.md
 │   ├── route-maturity-matrix.md
 │   ├── runbooks
@@ -122,6 +121,8 @@
 │   │       └── google
 │   │           └── api
 │   │               └── http.proto
+│   ├── artifacts
+│   │   └── pprof
 │   ├── client
 │   │   ├── doc.go
 │   │   ├── grpc_client.go
@@ -210,6 +211,7 @@
 │   │   │   │   ├── audit_sinks_test.go
 │   │   │   │   ├── doc.go
 │   │   │   │   ├── processor.go
+│   │   │   │   ├── processor_test.go
 │   │   │   │   ├── worker.go
 │   │   │   │   └── worker_test.go
 │   │   │   └── usecases
@@ -316,7 +318,8 @@
 │   │       ├── README.md
 │   │       ├── doc.go
 │   │       ├── worker.go
-│   │       └── worker_impl.go
+│   │       ├── worker_impl.go
+│   │       └── worker_test.go
 │   ├── proto
 │   │   ├── annotations.proto
 │   │   ├── fileengine.proto
@@ -356,9 +359,6 @@
 │   ├── app.js
 │   ├── index.html
 │   └── styles.css
-├── hack
-│   ├── README.md
-│   └── snyk-report.sh
 ├── infra
 │   ├── README.md
 │   └── keycloak
@@ -377,17 +377,13 @@
 ├── observability
 │   └── otel-collector-config.yaml
 ├── scripts
-│   ├── architecture-conformance-check.sh
 │   ├── backup_restore_simulation.sh
 │   ├── check-api-compatibility.sh
 │   ├── check-malware-runbook.sh
 │   ├── check-otel-connectivity.sh
-│   ├── check-owners-governance.sh
 │   ├── check-paging-delivery.sh
 │   ├── check-reviewer-continuity.sh
 │   ├── check-runtime-wiring.sh
-│   ├── doc-drift-check.sh
-│   ├── doc-ownership-check.sh
 │   ├── drills
 │   │   ├── audit_sink_catchup_drill.sh
 │   │   ├── db_restore_replay.sh
@@ -411,14 +407,27 @@
 │   │   ├── upload_lifecycle.sh
 │   │   └── vs001_create_folder.sh
 │   ├── generate-doc-artifacts.sh
-│   ├── generate-quarterly-alignment-issue.sh
 │   ├── generate-threat-model-diff-prompt.sh
 │   ├── generate_durability_evidence_pack.sh
 │   ├── generate_tenant_compliance_packet.sh
+│   ├── governance
+│   │   ├── architecture-conformance-check.sh
+│   │   ├── check-owners-governance.sh
+│   │   ├── check-reviewer-continuity.sh
+│   │   ├── doc-drift-check.sh
+│   │   ├── doc-ownership-check.sh
+│   │   ├── generate-quarterly-alignment-issue.sh
+│   │   ├── generate-threat-model-diff-prompt.sh
+│   │   └── generate_tenant_compliance_packet.sh
 │   ├── integrity_verify_job.sh
 │   ├── k8s
 │   │   └── kind_smoke.sh
 │   ├── ledger-baseline.sh
+│   ├── lib
+│   │   └── utils.sh
+│   ├── security
+│   │   └── supply-chain
+│   │       └── supply-chain-checks.sh
 │   ├── security-regression-suite.sh
 │   ├── supply-chain-checks.sh
 │   ├── sustainability-metrics.sh
@@ -426,7 +435,8 @@
 │   ├── validate-observability-assets.sh
 │   ├── wait-for-http.sh
 │   └── wait-for-oidc-token.sh
+├── sonar-project.properties
 └── tests
     └── test_ci_pr_security_scan_change_detection.py
 
-100 directories, 330 files
+107 directories, 333 files
