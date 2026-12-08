@@ -220,16 +220,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
       - name: Doc drift check
-        run: ./scripts/doc-drift-check.sh
+        run: ./scripts/governance/doc-drift-check.sh
 
       - name: Doc ownership metadata check
-        run: ./scripts/doc-ownership-check.sh
+        run: ./scripts/governance/doc-ownership-check.sh
 
       - name: Architecture conformance check (proto sync + endpoint inventory)
-        run: ./scripts/architecture-conformance-check.sh
+        run: ./scripts/governance/architecture-conformance-check.sh
 
       - name: OWNERS governance/doc reference check
-        run: ./scripts/check-owners-governance.sh
+        run: ./scripts/governance/check-owners-governance.sh
 
   security-reviewer:
     name: Security reviewer

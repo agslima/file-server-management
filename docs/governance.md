@@ -72,7 +72,7 @@ To reduce drift between promoted claims and real CI evidence, periodic validatio
 
 ## Quarterly alignment review cadence
 
-- Alignment review is updated **quarterly** in `docs/project-alignment-review.md` (minimum cadence: once per quarter).
+- Review alignment among the README, capability ledger, and governance documentation at least once per quarter.
 - Each quarterly review must refresh evidence commands and confirm README/ledger/governance consistency.
 - Ownership metadata for key docs is enforced by `./scripts/doc-ownership-check.sh`.
 

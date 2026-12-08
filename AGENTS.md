@@ -1,5 +1,5 @@
 # AGENTS.md
- 
+
 Project: File Server Management (PHP + Go)
 
 ## 1. Core Operating Rules (Non-Negotiable)
@@ -63,6 +63,8 @@ Different documents govern different domains.
 | Architecture narrative | `README.md` and deep-dive docs |
 
 **Conflict handling**
+
+If guidance conflicts, use the canonical source for that domain: capability status -> capability ledger; local setup -> setup guide; subsystem behavior -> nearest scoped AGENTS; architecture -> README and deep-dives.
 
 If documentation conflicts:
   1. **Capability status** is decided by the **capability ledger**.
