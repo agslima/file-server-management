@@ -142,7 +142,7 @@ Recommended minimum:
 
 ## Named backup maintainer
 
-- Backup maintainer for Security (authz/audit): **Gabriel Moraes (`@gabrielmoraes`)** (see `docs/ownership-backup-matrix.md`).
+- No backup maintainer is currently assigned for Security (authz/audit); see `docs/ownership-backup-matrix.md`.
 
 ---
 

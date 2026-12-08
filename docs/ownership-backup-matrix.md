@@ -10,7 +10,7 @@ Named primary and backup maintainers for core domains to reduce concentration ri
 
 | Domain | Primary maintainer | Backup maintainer | Critical scope (CODEOWNERS) | Reviewer continuity gate |
 | :-- | :-- | :-- | :-- | :-- |
-| Auth/AuthZ | Agnaldo Silva Lima (`@agslima`) | Gabriel Moraes (`@gabrielmoraes`) | `/file-engine/internal/auth*`, `/file-engine/internal/authz/**` | Security reviewer approval required |
+| Auth/AuthZ | Agnaldo Silva Lima (`@agslima`) | Unassigned | `/file-engine/internal/auth*`, `/file-engine/internal/authz/**` | Security reviewer approval required |
 | Upload pipeline + scanner | Agnaldo Silva Lima (`@agslima`) | Beatriz Santos (`@beatrizsantos`) | `/file-engine/internal/services/upload_service.go`, `/file-engine/internal/adapters/security/**` | Maintainer + domain review requested |
 | Audit sink + DLQ | Agnaldo Silva Lima (`@agslima`) | Rafael Pires (`@rafaelpires`) | `/file-engine/internal/app/tasks/audit_*`, `scripts/drills/audit_sink_catchup_drill.sh` | Maintainer + domain review requested |
 | Observability/alerts/drills | Agnaldo Silva Lima (`@agslima`) | Marina Costa (`@marinacosta`) | `/monitoring/**`, `/observability/**`, `/file-engine/internal/observability/**` | Platform reviewer approval required |

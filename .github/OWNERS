@@ -11,8 +11,7 @@ domain_reviewers:
   auth_authz:
     primary:
       - agslima
-    backups:
-      - gabrielmoraes
+    backups: []
   upload_scanner:
     primary:
       - agslima
@@ -37,7 +36,6 @@ domain_reviewers:
 required_reviewers:
   security:
     - agslima
-    - gabrielmoraes
   platform:
     - agslima
   maintainers:

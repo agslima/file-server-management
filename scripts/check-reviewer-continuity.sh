@@ -80,7 +80,7 @@ if grep -E -q '^docs/capability-ledger\.md$' <<<"$changed_paths"; then
   maintainer_required=true
 fi
 
-security_reviewers=(agslima gabrielmoraes)
+security_reviewers=(agslima)
 platform_reviewers=(agslima)
 maintainers=(agslima)
 

@@ -8,8 +8,8 @@
 # ==================================
 
 # Auth/AuthZ
-/file-engine/internal/auth*      @agslima @gabrielmoraes
-/file-engine/internal/authz/**   @agslima @gabrielmoraes
+/file-engine/internal/auth*      @agslima
+/file-engine/internal/authz/**   @agslima
 
 # Upload pipeline + scanner
 /file-engine/internal/services/upload_service.go         @agslima
