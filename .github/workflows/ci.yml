@@ -164,6 +164,9 @@ jobs:
       - name: Run gateway route test (explicit)
         run: cd file-engine && go test -race ./internal/server -run TestGatewayCreateFolderAndGetTaskStatusRoutes -v
 
+      - name: Generate File Engine coverage profile
+        run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
+
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
 
@@ -174,6 +177,9 @@ jobs:
         uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
         with:
           token: ${{ secrets.OTTERWISE_TOKEN }}
+          file: ${{ runner.temp }}/file-engine-coverage.out
+          component: file-engine
+          fail-on-errors: true
           
       - name: Ensure generated gateway artifacts are in sync
         run: |

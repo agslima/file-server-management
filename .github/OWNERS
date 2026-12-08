@@ -12,7 +12,7 @@ domain_reviewers:
     primary:
       - agslima
     backups:
-      - agslima
+      - gabrielmoraes
   upload_scanner:
     primary:
       - agslima
@@ -37,6 +37,7 @@ domain_reviewers:
 required_reviewers:
   security:
     - agslima
+    - gabrielmoraes
   platform:
     - agslima
   maintainers:

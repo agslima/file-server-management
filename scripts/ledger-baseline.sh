@@ -326,7 +326,7 @@ log "=== CL-037: Storage contract suite (local) ==="
 run_claim "CL-037" bash -lc 'cd file-engine && go test ./internal/adapters/storage/local -run TestLocalStorageContractSuite -v'
 
 log "=== CL-011: Doc drift ==="
-run_claim "CL-011" bash -lc './scripts/doc-drift-check.sh'
+run_claim "CL-011" bash -lc './scripts/governance/doc-drift-check.sh'
 
 if [[ "$RUN_CL020" == "1" ]]; then
   log "=== Infra: Full stack up for CL-020 ==="
