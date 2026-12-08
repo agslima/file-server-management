@@ -67,7 +67,7 @@ To reduce drift between promoted claims and real CI evidence, periodic validatio
 - Canonical mapping: `docs/branch-protection-mapping.md`.
 - Ownership source of truth: `.github/OWNERS`.
 - Named domain backup maintainers: `docs/ownership-backup-matrix.md`.
-- Path-scoped reviewer-reference checks run in CI (`Security reviewer` for `file-engine/internal/authz/**`, `Platform reviewer` for `monitoring/**`). The approval-based reviewer-continuity job is temporarily skipped because no distinct backup reviewer is assigned.
+- Path-scoped reviewer-reference checks run in CI (`Security reviewer` for `file-engine/internal/authz/**`, `Platform reviewer` for `monitoring/**`), and reviewer continuity enforces distinct reviewer identities when multiple critical approval groups are required.
 - Keep this document and branch-protection settings synchronized at each quarterly review.
 
 ## Quarterly alignment review cadence

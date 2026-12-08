@@ -142,7 +142,7 @@ Recommended minimum:
 
 ## Named backup maintainer
 
-- No backup maintainer is currently assigned for Security (authz/audit); see `docs/ownership-backup-matrix.md`.
+- Backup maintainer for Security (authz/audit): **Agnaldo Silva Lima (`@agslima`)** (see `docs/ownership-backup-matrix.md`).
 
 ---
 

@@ -57,18 +57,17 @@ These checks become required when matching paths are touched:
 | Path scope | Required checks |
 | :-- | :-- |
 | `file-engine/**` | `file-engine-dev` (`./file-engine/scripts/dev.sh`), gateway route race test, generated gateway drift check, `lint-go` |
-| `file-engine/internal/auth*` | `Security reviewer`; `Reviewer continuity` temporarily disabled |
-| `monitoring/**`, `observability/**`, `file-engine/internal/observability/**` | `Platform reviewer`; `Reviewer continuity` temporarily disabled |
+| `file-engine/internal/auth*` | `Security reviewer`, `Reviewer continuity` |
+| `monitoring/**`, `observability/**`, `file-engine/internal/observability/**` | `Platform reviewer`, `Reviewer continuity` |
 | `backend/**` | Backend scaffold contract checks (`composer validate --strict` + VS-001 syntax/smoke checks) |
 | `frontend/**` | Frontend scaffold validation |
 | `docs/**` | Doc drift + governance hygiene checks (always-on) |
-| `docs/capability-ledger.md` | `Reviewer continuity` temporarily disabled |
+| `docs/capability-ledger.md` | `Reviewer continuity` (maintainer approval) |
 
 Reviewer check expectations:
 
-- `Security reviewer` and `Platform reviewer` jobs validate rotation references; they do not verify submitted approvals.
-- The `Reviewer continuity` approval job is currently skipped because no distinct backup reviewer is assigned. Re-enable it when independent reviewers are available.
-- `.github/OWNERS` remains the canonical owner/approver/reviewer source.
+- `Security reviewer` and `Platform reviewer` are path-scoped CI checks that codify reviewer rotation expectations into branch-protection-compatible status checks.
+- `.github/OWNERS` remains the canonical owner/approver/reviewer source; these path-scoped checks turn mapping guidance into enforceable CI expectations, including distinct-reviewer continuity checks when multiple critical approval groups are required.
 
 ## Release-review branch protection audit checklist
 

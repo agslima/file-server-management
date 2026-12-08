@@ -11,7 +11,8 @@ domain_reviewers:
   auth_authz:
     primary:
       - agslima
-    backups: []
+    backups:
+      - agslima
   upload_scanner:
     primary:
       - agslima

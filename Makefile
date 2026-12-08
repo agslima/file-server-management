@@ -84,9 +84,9 @@ bootstrap:
 	@echo "[bootstrap] generating docs artifacts"
 	@./scripts/generate-doc-artifacts.sh
 	@echo "[bootstrap] validating architecture boundaries"
-	@./scripts/architecture-conformance-check.sh
+	@./scripts/governance/architecture-conformance-check.sh
 	@echo "[bootstrap] validating baseline docs drift"
-	@./scripts/doc-drift-check.sh
+	@./scripts/governance/doc-drift-check.sh
 	@echo "[bootstrap] done"
 
 .PHONY: demo

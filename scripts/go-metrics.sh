@@ -43,6 +43,12 @@ gocyclo = sys.argv[2]
 tree = ET.parse(output)
 root = tree.getroot()
 
+def normalize_receiver(receiver):
+    receiver = receiver.strip()
+    if receiver.startswith("(") and receiver.endswith(")"):
+        receiver = receiver[1:-1]
+    return receiver.removeprefix("*").strip()
+
 complexities = {}
 record_re = re.compile(r"^(\d+)\s+\S+\s+(.+?)\s+([^:\s]+):(\d+):(\d+)$")
 for line in subprocess.run(
@@ -60,14 +66,23 @@ for line in subprocess.run(
     filename = match.group(3).replace("\\", "/")
     filename = filename.removeprefix("./")
 
-    if ")." in function:
-        method_name = function.rsplit(").", 1)[-1]
-    else:
-        method_name = function.rsplit(".", 1)[-1]
+    function_parts = function.rsplit(None, 1)
+    symbol = function_parts[-1]
+    receiver = ""
+    method_name = symbol
 
-    complexities[(filename, method_name)] = max(
+    if symbol.startswith("("):
+        close_paren = symbol.find(")")
+        if close_paren >= 0 and symbol[close_paren + 1:].startswith("."):
+            receiver = normalize_receiver(symbol[:close_paren + 1])
+            method_name = symbol[close_paren + 2:]
+    elif "." in symbol:
+        receiver, method_name = symbol.rsplit(".", 1)
+        receiver = normalize_receiver(receiver)
+
+    complexities[(filename, receiver, method_name)] = max(
         complexity,
-        complexities.get((filename, method_name), 0),
+        complexities.get((filename, receiver, method_name), 0),
     )
 
 total_complexity = 0
@@ -76,9 +91,12 @@ for package in root.findall("./packages/package"):
     for class_node in package.findall("./classes/class"):
         class_complexity = 0
         class_filename = class_node.get("filename", "").replace("\\", "/").removeprefix("./")
+        class_receiver = normalize_receiver(class_node.get("name", ""))
+        if class_receiver == "-":
+            class_receiver = ""
         for method in class_node.findall("./methods/method"):
             method_name = method.get("name", "")
-            complexity = complexities.get((class_filename, method_name), 0)
+            complexity = complexities.get((class_filename, class_receiver, method_name), 0)
             method.set("complexity", str(complexity))
             class_complexity += complexity
         class_node.set("complexity", str(class_complexity))
