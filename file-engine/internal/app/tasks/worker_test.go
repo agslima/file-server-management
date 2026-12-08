@@ -95,6 +95,7 @@ func (s *workerTestStorage) AtomicWrite(context.Context, string, io.Reader) erro
 func (s *workerTestStorage) Move(context.Context, string, string) error           { return nil }
 func (s *workerTestStorage) Delete(context.Context, string) error                 { return nil }
 func (s *workerTestStorage) Exists(context.Context, string) (bool, error)         { return false, nil }
+
 func (s *workerTestStorage) List(context.Context, string) ([]storage.ObjectInfo, error) {
 	return nil, nil
 }

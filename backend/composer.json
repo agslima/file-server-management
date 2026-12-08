@@ -3,7 +3,7 @@
     "description": "Backend API for File Management (Laravel + File Engine)",
     "type": "project",
     "require": {
-        "php": "^8.2",
+        "php": "^8.4",
         "laravel/framework": "^13.39",
         "guzzlehttp/guzzle": "^8.3",
         "laravel/sanctum": "^4.0"

@@ -3,10 +3,11 @@ package authz
 import (
 	"context"
 
-	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
 )
 
 func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {

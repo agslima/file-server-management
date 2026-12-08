@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	jwtgo "github.com/golang-jwt/jwt/v5"
+
 	adaptersecurity "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
 	localstorage "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
-	jwtgo "github.com/golang-jwt/jwt/v5"
 )
 
 type failScanner struct{}

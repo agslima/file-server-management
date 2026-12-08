@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agslima/file-server-management/file-engine/internal/adapters/fs/local"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/agslima/file-server-management/file-engine/internal/adapters/fs/local"
 )
 
 // Task represents a queued worker task payload.

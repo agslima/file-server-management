@@ -10,7 +10,7 @@ linters:
     - errorlint       # Checks for proper error wrapping (fmt.Errorf)
     - exptostd        # Detects libs that have moved to stdlib
     - gocritic        # Extensive checks for bugs and performance
-    - gomodguard      # Blocks specific modules
+    - gomodguard_v2   # Blocks specific modules
     - gosec           # Security checker (hardcoded creds, weak crypto)
     - govet           # Official Go vetting
     - importas        # Enforces consistent import aliases
@@ -55,19 +55,18 @@ linters:
         - unnamedResult
         - whyNoLint
 
-    gomodguard:
+    gomodguard_v2:
       blocked:
-        modules:
-          - github.com/golang-jwt/jwt/v4:
-              recommendations:
-                - github.com/golang-jwt/jwt/v5
-          - github.com/imdario/mergo:
-              recommendations:
-                - dario.cat/mergo
-              reason: "`github.com/imdario/mergo` has been renamed."
-          - github.com/pkg/errors:
-              recommendations:
-                - errors
+        - module: github.com/golang-jwt/jwt/v4
+          recommendations:
+            - github.com/golang-jwt/jwt/v5
+        - module: github.com/imdario/mergo
+          recommendations:
+            - dario.cat/mergo
+          reason: "`github.com/imdario/mergo` has been renamed."
+        - module: github.com/pkg/errors
+          recommendations:
+            - errors
 
     govet:
       enable-all: true
@@ -165,7 +164,9 @@ formatters:
       local-prefixes:
         - github.com/agslima/file-server-management
     gofumpt:
-      extra-rules: true
+      extra:
+        group-params: true
+        clothe-returns: true
 
 issues:
   max-issues-per-linter: 0
