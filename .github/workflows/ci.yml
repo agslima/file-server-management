@@ -170,6 +170,11 @@ jobs:
       - name: Enforce API compatibility policy + golden fixtures
         run: ./scripts/check-api-compatibility.sh
     
+      - name: Upload Coverage to OtterWise
+        uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
+        with:
+          token: ${{ secrets.OTTERWISE_TOKEN }}
+          
       - name: Ensure generated gateway artifacts are in sync
         run: |
           cd file-engine
