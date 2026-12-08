@@ -12,6 +12,7 @@ type stubQueue struct {
 	mu        sync.Mutex
 	tasks     []*Task
 	popErr    error
+	onPopErr  func()
 	completed map[string]string
 	onDone    func()
 }
@@ -21,14 +22,20 @@ func (q *stubQueue) Pop(ctx context.Context) (*Task, error) {
 		return nil, err
 	}
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	if len(q.tasks) > 0 {
 		t := q.tasks[0]
 		q.tasks = q.tasks[1:]
+		q.mu.Unlock()
 		return t, nil
 	}
-	if q.popErr != nil {
-		return nil, q.popErr
+	popErr := q.popErr
+	onPopErr := q.onPopErr
+	q.mu.Unlock()
+	if popErr != nil {
+		if onPopErr != nil {
+			onPopErr()
+		}
+		return nil, popErr
 	}
 	return nil, nil
 }
@@ -57,7 +64,16 @@ func TestWorkerStartStopsOnContextCancel(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	q := &stubQueue{popErr: errors.New("temporary pop error")}
+	defer cancel()
+
+	var once sync.Once
+	popErrHit := make(chan struct{})
+	q := &stubQueue{
+		popErr: errors.New("temporary pop error"),
+		onPopErr: func() {
+			once.Do(func() { close(popErrHit) })
+		},
+	}
 	w := &Worker{Queue: q, Processor: &stubProcessor{}}
 
 	done := make(chan struct{})
@@ -66,7 +82,12 @@ func TestWorkerStartStopsOnContextCancel(t *testing.T) {
 		w.Start(ctx)
 	}()
 
-	time.Sleep(20 * time.Millisecond)
+	select {
+	case <-popErrHit:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("worker did not reach temporary pop error path")
+	}
+
 	cancel()
 
 	select {
