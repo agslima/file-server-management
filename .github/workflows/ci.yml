@@ -164,12 +164,6 @@ jobs:
       - name: Run gateway route test (explicit)
         run: cd file-engine && go test -race ./internal/server -run TestGatewayCreateFolderAndGetTaskStatusRoutes -v
 
-      - name: Generate File Engine coverage profile
-        run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
-
-      - name: Generate Complexity/Cobertura metrics
-        run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
-
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
 
@@ -183,6 +177,39 @@ jobs:
           cd ..
           git diff --exit-code
           test -z "$(git status --porcelain)"
+
+  coverage-go:
+    name: File Engine Coverage
+    needs: changes
+    if: ${{ needs.changes.outputs.file_engine == 'true' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+
+      - name: Cache Go module download + build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-${{ hashFiles('file-engine/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-
+
+      - name: Generate File Engine coverage profile
+        run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
+
+      - name: Generate Complexity/Cobertura metrics
+        run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
 
       - name: Upload Coverage to OtterWise
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -253,7 +280,7 @@ jobs:
       - name: Validate security reviewer rotation references
         run: |
           grep -n "Security reviewer" docs/branch-protection-mapping.md docs/capability-ledger.md
-          grep -n "Security" docs/ownership-backup-matrix.md
+          grep -n "Auth/AuthZ" docs/ownership-backup-matrix.md
 
   platform-reviewer:
     name: Platform reviewer
@@ -267,7 +294,7 @@ jobs:
       - name: Validate platform reviewer rotation references
         run: |
           grep -n "Platform reviewer" docs/branch-protection-mapping.md docs/capability-ledger.md
-          grep -n "Platform" docs/ownership-backup-matrix.md
+          grep -n "Observability/alerts/drills" docs/ownership-backup-matrix.md
 
   # Temporarily skipped because no distinct backup reviewer is assigned.
   # Re-enable when an independent reviewer is available.
