@@ -181,7 +181,7 @@ jobs:
   coverage-go:
     name: File Engine Coverage
     needs: changes
-    if: ${{ needs.changes.outputs.file_engine == 'true' }}
+    if: ${{ github.actor != 'dependabot[bot]' && needs.changes.outputs.file_engine == 'true' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -212,7 +212,7 @@ jobs:
         run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
 
       - name: Upload Coverage to OtterWise
-        if: ${{ github.actor != 'dependabot[bot]' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
         with:
           token: ${{ secrets.OTTERWISE_TOKEN }}
