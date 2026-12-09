@@ -181,7 +181,7 @@ jobs:
   coverage-go:
     name: File Engine Coverage
     needs: changes
-    if: ${{ needs.changes.outputs.file_engine == 'true' }}
+    if: ${{ github.actor != 'dependabot[bot]' && needs.changes.outputs.file_engine == 'true' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
