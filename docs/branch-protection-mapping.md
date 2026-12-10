@@ -22,9 +22,10 @@ Current approval reality:
    independent approval.
 3. No domain backup or independent reviewer is currently assigned.
 4. Independent review will be established when the first contributor joins.
-   Strict reviewer validation remains dormant until real distinct reviewers
-   satisfy its domain and reviewer-group requirements and a test PR confirms
-   the behavior.
+   Strict reviewer validation remains dormant until reviewer coverage is
+   sufficient for the enforced scopes and a test PR confirms the behavior.
+   The current validator has repository-wide reviewer requirements; do not
+   assign a contributor outside their competence just to satisfy them.
 
 ## Required checks: always-on
 
