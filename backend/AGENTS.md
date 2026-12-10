@@ -2,16 +2,15 @@
 
 Scope: `backend/` (Laravel control-plane scaffold)
 
-## Read this first
+## Instruction precedence and source of truth
 
-For any work in `backend/`, use these sources in order:
+- The repository-root `AGENTS.md` applies to all backend work.
+- This nearest scoped guide (`backend/AGENTS.md`) adds backend-specific rules and takes precedence only when a backend-specific instruction conflicts with a general instruction in the root guide.
+- The Capability Ledger (`docs/capability-ledger.md`) is authoritative for implementation status and claim validations; it is not an instruction-precedence document.
+- `docs/setup.md` is authoritative for supported local setup commands.
+- `README.md` and `docs/governance.md` provide project context; they do not override the root or scoped agent instructions.
 
-1. `docs/capability-ledger.md` (canonical implemented-vs-target status)
-2. `README.md` (project architecture and current maturity framing)
-3. `AGENTS.md` (repo-wide operating conventions)
-4. `docs/governance.md` (governance workflows and review cadence)
-
-If guidance conflicts, prefer the same order above.
+Do not interpret this ordering as allowing backend-specific guidance to weaken repository-wide security or architectural invariants.
 
 ## Backend reality check (important)
 
