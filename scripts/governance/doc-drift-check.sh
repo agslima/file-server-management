@@ -74,7 +74,7 @@ check_document_links() {
     link="${match#*](}"
     link="${link%)}"
     check_link "$doc" "$doc_dir" "$link"
-  done < <(grep -oE '\\[[^]]+\\]\\([^)]*\\)' "$doc_path" || true)
+  done < <(grep -oE '\[[^]]+\]\([^)]*\)' "$doc_path" || true)
 }
 
 check_script_references() {
@@ -136,7 +136,7 @@ check_script_references() {
       if [[ ! -f "$target" ]]; then
         report_failure "$doc: documented script does not exist -> $ref (resolved to ${target#"$ROOT_DIR"/})"
       fi
-    done < <(grep -oE '(\\./|\\.\\./)?(scripts|file-engine/scripts|backend/scripts)/[A-Za-z0-9_./-]+\\.sh' <<< "$line" || true)
+    done < <(grep -oE '(\./|\.\./)?(scripts|file-engine/scripts|backend/scripts)/[A-Za-z0-9_./-]+\.sh' <<< "$line" || true)
   done < "$doc_path"
 }
 
