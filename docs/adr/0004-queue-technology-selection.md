@@ -1,6 +1,6 @@
 # ADR 0004: Select Queue Technology (Redis vs Kafka)
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-01-28
 
 ## Context
