@@ -45,12 +45,16 @@ Backend and frontend must not directly mutate storage.
 **Scoped rules override root rules**
 
 If working within a directory containing its own `AGENTS.md`:
-  - follow the **nearest scoped AGENTS.md**
-  - even if it is stricter than this root document
+  - the root guide applies repository-wide;
+  - the nearest scoped guide adds subsystem-specific rules;
+  - where instructions conflict within that subsystem, the nearest scoped guide takes precedence;
+  - scoped guides do not override repository-wide security or architectural invariants unless the root guide explicitly allows it.
+
 Current scoped guides:
   - `backend/AGENTS.md`
   - `file-engine/AGENTS.md`
-  - `frontend/AGENTS.md`
+
+Do not reference a scoped guide unless the file exists in the repository.
   
 ## 2. Source of Truth Model
 Different documents govern different domains.
@@ -66,10 +70,12 @@ Different documents govern different domains.
 
 If guidance conflicts, use the canonical source for that domain: capability status -> capability ledger; local setup -> setup guide; subsystem behavior -> nearest scoped AGENTS; architecture -> README and deep-dives.
 
-If documentation conflicts:
-  1. **Capability status** is decided by the **capability ledger**.
-  2. **Subsystem behavior/workflow** is decided by the **nearest scoped AGENTS.md**.
-  3. **Local setup behavior** follows `docs/setup.md` unless a claim validation specifies otherwise.
+Instruction precedence and factual authority are different concerns:
+  1. Root `AGENTS.md` supplies repository-wide agent instructions.
+  2. The nearest scoped `AGENTS.md` adds or specializes instructions for its subtree; it wins only for subsystem-specific instruction conflicts.
+  3. The Capability Ledger is authoritative for implementation status and claim validation.
+  4. `docs/setup.md` is authoritative for supported local setup commands.
+  5. Architecture documents explain system design but do not override executable behavior or the ledger.
 
 When conflicts are discovered:
   - update the lower-authority document when possible
@@ -207,13 +213,11 @@ cd backend
 
 ### Tier 1 — Cross-service integration
 
-**Run when modifying:*"
-API envelopes
-routing
-headers
-cross-service forwarding
-task polling
-contracts
+**Run when modifying:**
+- API envelopes
+- routing and headers
+- cross-service forwarding
+- task polling and service contracts
 
 ```bash
 docker compose up -d
@@ -237,11 +241,10 @@ bootstrap logic
 test harnesses
 
 ```bash
-docker compose run --rm --no-deps backend \
-sh -lc 'composer install --no-interaction && ./vendor/bin/phpunit -c phpunit.xml'
+docker compose run --rm --no-deps backend ./scripts/smoke.sh
 ```
 (CL-031)
-Use: `docker compose build --pull` when testing base-image changes or reproducing CI environments.
+The backend image must already contain Composer dependencies before this smoke command is run. This is the same smoke entrypoint invoked by `scripts/ledger-baseline.sh`. Use `docker compose build --pull` when testing base-image changes or reproducing CI environments.
 
 
 ## 7. Adversarial Review & Change Verification
