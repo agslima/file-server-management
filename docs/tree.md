@@ -412,8 +412,10 @@
 │   ├── governance
 │   │   ├── architecture-conformance-check.sh
 │   │   ├── check-owners-governance.sh
-│   │   ├── check-reviewer-continuity.sh
 │   │   ├── doc-drift-check.sh
+│   │   ├── pr-merge-gate.sh
+│   │   ├── test-doc-drift-check.sh
+│   │   └── test-pr-merge-gate.sh
 │   │   ├── doc-ownership-check.sh
 │   │   ├── generate-quarterly-alignment-issue.sh
 │   │   ├── generate-threat-model-diff-prompt.sh
