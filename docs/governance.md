@@ -2,109 +2,146 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Quarterly)
-[//]: # (last_reviewed: 2026-03-03)
+[//]: # (last_reviewed: 2026-12-10)
 
+This document defines the merge policy for `main`. The active GitHub ruleset
+must require one stable aggregate CI result plus the independent PR title,
+security, and CodeQL controls described below.
 
-This document defines the **required checks for merge** and how advanced security workflows are handled. The goal is a compact, reliable core gate that scales with the project, while keeping advanced security checks running in CI with clear promotion criteria into branch-protection requirements.
+## Required merge checks
 
----
+The required status contexts are intentionally compact:
 
-## Core merge gates (required)
+1. **`PR Merge Gate`** — aggregate result from `.github/workflows/ci.yml`.
+   It verifies that always-on governance checks succeeded, every path-applicable
+   test/lint/security-metadata/ledger job succeeded, and expected E2E jobs did
+   not skip or fail.
+2. **`title-check`** — semantic PR title validation from
+   `.github/workflows/ci-pr-validation.yaml`.
+3. **PR security scan checks** from
+   `.github/workflows/ci-pr-security-scan.yaml`:
+   - `Secret Scan (Gitleaks)`
+   - `Trivy Gate (Dependencies)`
+   - `Trivy Gate - Misconfig (IaC)`
+4. **CodeQL controls**:
+   - `CodeQL` — GitHub Advanced Security code-scanning status.
+   - `Analyze (actions)` and `Analyze (go)` — workflow matrix checks from
+     `.github/workflows/codeql.yml`.
+   - The GitHub ruleset's CodeQL code-scanning rule remains enabled with the
+     configured security-alert threshold (`high_or_higher`) and code-quality
+     alert threshold (`errors`).
 
-These checks are required for merges to `main`, with explicit scope where applicable:
+The three CodeQL contexts serve distinct purposes: the GitHub Advanced
+Security status reports code-scanning integration state, the two Actions
+contexts prove that the configured language analyses ran, and the ruleset
+code-scanning rule applies the configured alert thresholds. CodeQL is therefore
+**blocking**, not advisory, under the current merge policy.
 
-1. **Build & tests (baseline)**
-   - `ci.yml` path-scoped checks:
-     - Backend scaffold contract checks (`composer validate --strict` + PHP syntax checks for VS-001 files) when backend files change.
-     - Frontend scaffold validation when frontend files change.
-     - File Engine baseline checks (`./file-engine/scripts/dev.sh`) when file-engine files change.
-     - File Engine gateway route race test (`go test -race ./internal/server -run TestGatewayCreateFolderAndGetTaskStatusRoutes -v`) when file-engine files change.
-     - File Engine generated gateway artifact drift check when file-engine files change.
-   - `ci.yml` always-on governance checks:
-     - Doc drift check.
-     - Governance hygiene checks (README/AGENTS precedence + canonical guide links).
-2. **Lint (required category)**
-   - **Status:** Implemented in CI for Go (`lint-go` job in `.github/workflows/ci.yml`, scoped to `file-engine/**` changes).
-   - **Policy:** `lint-go` is required for merge when triggered by file-engine changes.
-3. **Security scan (required category)**
-   - **Status:** PR security scan gates run in `.github/workflows/ci-pr-security-scan.yaml`:
-     - `Secret Scan (Gitleaks)`
-     - `Trivy Gate (Dependencies)` (filesystem OS/library vulnerabilities, `HIGH/CRITICAL`)
-     - `Trivy Gate - Misconfig (IaC)` (`HIGH/CRITICAL`)
-   - **Policy:** These PR security scan checks are branch-protection gated for merges to `main`.
+Do not add every path-scoped CI job as a separate required status context.
+The aggregate gate is the single required context for jobs in `ci.yml`.
+The title, PR security, and CodeQL checks remain separate because they run in
+independent workflows or are enforced by GitHub Advanced Security.
 
----
+## Aggregate gate contract
 
-## Advanced security workflows and policy
+`PR Merge Gate` is a pull-request-only job with an unconditional dependency
+evaluation (`always()`). It validates the results of all relevant jobs in
+`ci.yml`:
 
-These workflows run continuously for security visibility, with explicit merge-gate policy:
+- `Change Detection` and `Doc Drift Check` must always succeed.
+- Backend, frontend, File Engine, and lint jobs must succeed when their
+  corresponding path scopes change.
+- File Engine coverage must succeed for non-bot File Engine PRs; the existing
+  Dependabot/bot coverage exclusion is explicitly allowed.
+- Security/platform ownership metadata checks must succeed when their
+  respective Auth/AuthZ or observability scopes change. These are reference
+  checks, not independent human review.
+- `Ledger Baseline Gate` must succeed for ledger, backend, File Engine, or
+  infrastructure changes.
+- `Pre-E2E Gate` must always succeed. The three Docker E2E jobs must succeed
+  when backend, File Engine, or infrastructure paths change.
+- A conditional job may be skipped when its path scope does not apply. A
+  required job being skipped when its scope does apply fails the aggregate.
 
-- CodeQL (`.github/workflows/codeql.yml`) runs on `pull_request`, `push` to `main`, and scheduled cadence.
-  - **Current policy:** advisory/non-blocking in branch protection by default.
-  - **Promotion rule:** if elevated to required, gate both matrix checks (`Analyze (actions)` and `Analyze (go)`) and update this document plus `docs/branch-protection-mapping.md` in the same change set.
-- Dependabot auto-merge workflows (scoped to patch/minor)
+The evaluator is implemented in
+`scripts/governance/pr-merge-gate.sh`. Keep its path predicates synchronized
+with the `changes` job in `ci.yml`. When adding, removing, or renaming a
+validation job, update the evaluator and this document in the same change.
 
----
+## Path-scoped CI validation
 
-## Scheduled promoted-claim validation policy
+| Change scope | CI jobs evaluated by `PR Merge Gate` |
+| :-- | :-- |
+| Every PR | Change Detection; Doc Drift Check; Pre-E2E Gate |
+| `backend/**` / PHP files | Test Backend; Lint Backend; Ledger Baseline Gate; all three E2E jobs |
+| `frontend/**` / `ui/**` | Test Frontend |
+| `file-engine/**` / Go files | File Engine Go Checks; File Engine Coverage (non-bot PRs); Lint Go code; Ledger Baseline Gate; all three E2E jobs |
+| Infrastructure paths | Lint Go code; Sustainability metrics; Ledger Baseline Gate; all three E2E jobs |
+| Auth/AuthZ paths | Security ownership metadata reference check |
+| Monitoring/observability paths | Platform ownership metadata reference check; Sustainability metrics |
+| `docs/capability-ledger.md` | Ledger Baseline Gate |
+| Other documentation | Always-on Doc Drift Check and governance checks |
 
-To reduce drift between promoted claims and real CI evidence, periodic validation runs in `.github/workflows/promoted-claim-cadence.yml`.
+The detailed change predicates are defined by `tj-actions/changed-files` in
+`.github/workflows/ci.yml`; the table is explanatory and does not replace
+those predicates.
 
-- Weekly schedule-gated claims:
-  - `CL-009` (demo console contract)
-  - `CL-070` (deployment realism runtime-wiring/syntax checks)
-  - `CL-072` (security posture scripts + focused regression suite)
-- Explicit periodic/manual claims:
-  - `CL-071` and `CL-073` run via `workflow_dispatch` inputs (`run_cl071`, `run_cl073`) due heavier runtime/cost profile.
-- Policy requirement:
-  - Any promoted claim not covered by per-PR required checks must be either schedule-gated or marked explicit periodic/manual validation in `docs/capability-ledger.md`.
+## Security scan execution policy
 
----
+The three PR security scan jobs run for every pull request. Their
+`continue-on-error` behavior applies only to manual `workflow_dispatch`
+runs; pull-request runs remain blocking. Do not describe manual scan
+convenience runs as equivalent to the required PR security checks.
 
+## Scheduled promoted-claim validation
 
-## Branch protection mapping (Milestone 8)
+Workflow: `.github/workflows/promoted-claim-cadence.yml`.
 
-- Canonical mapping: `docs/branch-protection-mapping.md`.
-- Ownership source of truth: `.github/OWNERS`.
-- Current ownership and review readiness: `docs/ownership-backup-matrix.md`.
-- The repository currently has one maintainer (`@agslima`) and no independent
-  reviewer or backup maintainer. CODEOWNERS identifies path ownership; it does
-  not create independent approval when the PR author is the sole owner.
-- CI security/platform ownership jobs validate documentation references only;
-  they do not inspect PR approvals or enforce reviewer assignment.
-- Strict reviewer continuity validation
-  (`scripts/governance/check-reviewer-continuity.sh`) is intentionally not
-  wired into CI. Enable it only after the first independent contributor joins,
-  reviewer coverage is sufficient for the domains being enforced, and a test
-  PR verifies the approval behavior. The current validator is global and may
-  need a scope-aware redesign rather than assigning one new contributor to
-  every security/platform domain.
-- Until then, disclose the single-maintainer limitation in PR and release
-  handoffs. Automated checks and adversarial self-review do not replace
-  independent human review.
-- Keep this document and branch-protection settings synchronized quarterly.
+- Weekly schedule-gated claims: CL-009, CL-070, and CL-072.
+- Manual periodic claims: CL-071 and CL-073, dispatched through explicit
+  workflow inputs because of their heavier runtime/cost profile.
 
-## Quarterly alignment review cadence
+Promoted claims not covered by per-PR checks must have a scheduled or explicit
+periodic/manual evidence path in `docs/capability-ledger.md`.
 
-- Review alignment among the README, capability ledger, and governance documentation at least once per quarter.
-- Each quarterly review must refresh evidence commands and confirm README/ledger/governance consistency.
-- Ownership metadata for key docs is enforced by `./scripts/doc-ownership-check.sh`.
+## Ownership and approval reality
 
-## Enforcement checklist (for maintainers)
+- `.github/OWNERS` and `.github/CODEOWNERS` describe current ownership.
+- `docs/ownership-backup-matrix.md` records the single-maintainer limitation.
+- The repository currently has one maintainer and no independent reviewer or
+  backup maintainer. CODEOWNERS does not create independent approval when the
+  PR author is the sole owner.
+- Automated checks and adversarial self-review do not replace independent
+  human review. Strict reviewer-continuity enforcement remains deferred until
+  qualified reviewer coverage exists and the approval behavior is tested.
 
-Before merging:
+## Ruleset synchronization
 
-1. All core merge gates are green.
-2. Docs are updated if behavior, contracts, or setup guidance changed.
-3. Governance hygiene check is green (precedence statement and canonical AGENTS link consistency across top-level docs).
+The declarative snapshot is `.github/rulesets/branch-rules.json`. It must
+target `refs/heads/main` and require exactly the status contexts listed in
+**Required merge checks** above. The active GitHub ruleset is a separate
+server-side setting; updating this JSON file does not update GitHub by itself.
 
----
+After this PR is merged, update the active repository ruleset
+`branch-rules` to match the checked-in manifest:
 
-## Capability promotion policy (README and top-level claims)
+- Remove individual CI contexts now covered by `PR Merge Gate`, including
+  `Lint Go code`, `Test Backend`, `File Engine Go Checks`,
+  `Doc Drift Check`, `Ledger Baseline Gate`, and the three E2E job contexts.
+- Add `PR Merge Gate`.
+- Retain `title-check`, the three PR security scan contexts, `CodeQL`,
+  `Analyze (actions)`, and `Analyze (go)`.
+- Retain the existing CodeQL code-scanning thresholds, linear-history,
+  signature, deletion, non-fast-forward, and pull-request rules unless a
+  separately reviewed policy change authorizes altering them.
 
-To move a capability from target-state to baseline (or to market it as currently operational in top-level docs), all of the following are required in the same change set:
+The GitHub integration available for this work can inspect rulesets but cannot
+write their server-side configuration. Therefore the live ruleset update must
+be applied by a repository administrator in GitHub Settings after merge, then
+verified against the API snapshot and a test PR.
 
-1. A claim ID in `docs/capability-ledger.md`.
-2. A runnable validation command with a clear expected result.
-3. Verification evidence in CI or PR checks.
-4. Matching updates in `README.md` and any route/status docs that reference the capability.
+## Quarterly policy review
+
+At least quarterly, compare this document, `docs/branch-protection-mapping.md`,
+`.github/rulesets/branch-rules.json`, workflow job names, and the live GitHub
+ruleset. Record the review date and correct any drift.
