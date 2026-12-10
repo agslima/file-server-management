@@ -2,6 +2,13 @@
 
 Scope: this file applies to everything under `file-engine/`.
 
+## Instruction precedence
+
+- The repository-root `AGENTS.md` applies to all File Engine work.
+- This nearest scoped guide (`file-engine/AGENTS.md`) adds Go/File Engine-specific rules and takes precedence only for subsystem-specific instruction conflicts.
+- The Capability Ledger is authoritative for implementation status and claim validation; `docs/setup.md` is authoritative for local setup commands.
+- Scoped guidance must not weaken repository-wide security or architectural invariants.
+
 ## Purpose
 
 `file-engine` is the Go data-plane for async, policy-enforced filesystem operations.
@@ -29,7 +36,7 @@ Before making changes, treat these as source-of-truth checks:
 5. Upload contract/security changes must keep lifecycle and compatibility checks green:
    - `go test ./internal/server -run "TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden" -v`
 
-Current maturity truth is the capability ledger (`docs/capability-ledger.md`), which currently promotes `CL-001` through `CL-073` with no open target-state exclusions (last reviewed 2026-02-19).
+The Capability Ledger (`docs/capability-ledger.md`) is the sole authority for current implementation maturity, claim status, and runnable validation. Do not infer that every numbered claim is fully implemented or continuously exercised: partial and target-state items, plus each claim's CI/manual cadence, are documented there.
 
 ## Required Workflow for Changes
 
