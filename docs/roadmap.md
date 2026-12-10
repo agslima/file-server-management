@@ -207,14 +207,14 @@ All items below map to `docs/capability-ledger.md` claims with runnable validati
 
 Milestone 10 is the closure/hardening follow-up to **Milestone 9 — Productization & Operations Expansion**, focused on the incremental closure controls beyond Milestone 9's productization evidence.
 
-**Status:** ✅ complete
+**Status:** 🟡 partially complete
 
 **Completion evidence**
 
-Each closure item below corresponds to an existing capability-ledger entry with a runnable validation command and PASS status.
-
-1. Human-resilience reviewer continuity controls are baseline-validated (`CL-069`).
-2. Deployment realism controls are baseline-validated (`CL-070`).
+Deployment realism controls are baseline-validated (`CL-070`). Human-resilience
+ownership metadata is documented, but independent reviewer continuity is not
+implemented and remains deferred until the first independent contributor joins
+(`CL-069`).
 
 ---
 
