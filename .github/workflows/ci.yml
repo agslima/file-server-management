@@ -510,3 +510,58 @@ jobs:
           COMPOSE_PROJECT_NAME: oidc-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           ./scripts/e2e/run_oidc_profile.sh
+
+  pr-merge-gate:
+    name: PR Merge Gate
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs:
+      - changes
+      - backend
+      - lint-backend
+      - frontend
+      - file-engine
+      - coverage-go
+      - lint-go
+      - doc-drift
+      - security-ownership-metadata
+      - platform-ownership-metadata
+      - sustainability-metrics
+      - ledger-baseline
+      - pre-e2e-gate
+      - cl020-e2e
+      - upload-lifecycle-e2e
+      - oidc-e2e
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test aggregate gate evaluator
+        run: bash scripts/governance/test-pr-merge-gate.sh
+      - name: Evaluate required CI outcomes
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CHANGED_BACKEND: ${{ needs.changes.outputs.backend }}
+          CHANGED_FRONTEND: ${{ needs.changes.outputs.frontend }}
+          CHANGED_FILE_ENGINE: ${{ needs.changes.outputs.file_engine }}
+          CHANGED_INFRA: ${{ needs.changes.outputs.infra }}
+          CHANGED_AUTHZ: ${{ needs.changes.outputs.authz }}
+          CHANGED_MONITORING: ${{ needs.changes.outputs.monitoring }}
+          CHANGED_LEDGER: ${{ needs.changes.outputs.ledger }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          LINT_BACKEND_RESULT: ${{ needs['lint-backend'].result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          FILE_ENGINE_RESULT: ${{ needs['file-engine'].result }}
+          COVERAGE_RESULT: ${{ needs['coverage-go'].result }}
+          LINT_GO_RESULT: ${{ needs['lint-go'].result }}
+          DOC_DRIFT_RESULT: ${{ needs['doc-drift'].result }}
+          SECURITY_METADATA_RESULT: ${{ needs['security-ownership-metadata'].result }}
+          PLATFORM_METADATA_RESULT: ${{ needs['platform-ownership-metadata'].result }}
+          SUSTAINABILITY_RESULT: ${{ needs['sustainability-metrics'].result }}
+          LEDGER_RESULT: ${{ needs['ledger-baseline'].result }}
+          PRE_E2E_RESULT: ${{ needs['pre-e2e-gate'].result }}
+          CL020_E2E_RESULT: ${{ needs['cl020-e2e'].result }}
+          UPLOAD_E2E_RESULT: ${{ needs['upload-lifecycle-e2e'].result }}
+          OIDC_E2E_RESULT: ${{ needs['oidc-e2e'].result }}
+        run: bash scripts/governance/pr-merge-gate.sh
