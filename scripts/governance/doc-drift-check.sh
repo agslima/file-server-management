@@ -103,6 +103,9 @@ check_script_references() {
         ./file-engine/*|file-engine/*)
           target="$ROOT_DIR/${ref#./}"
           ;;
+        ../scripts/*)
+          target="$ROOT_DIR/${ref#../}"
+          ;;
         ./backend/*|backend/*)
           target="$ROOT_DIR/${ref#./}"
           ;;
@@ -125,7 +128,7 @@ check_script_references() {
       if [[ ! -f "$target" ]]; then
         report_failure "$doc: documented script does not exist -> $ref (resolved to ${target#"$ROOT_DIR"/})"
       fi
-    done < <(grep -oE '(\\./)?(scripts|file-engine/scripts|backend/scripts)/[A-Za-z0-9_./-]+\\.sh' <<< "$line" || true)
+    done < <(grep -oE '(\\./|\\.\\./)?(scripts|file-engine/scripts|backend/scripts)/[A-Za-z0-9_./-]+\\.sh' <<< "$line" || true)
   done < "$doc_path"
 }
 
