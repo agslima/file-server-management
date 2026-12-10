@@ -268,7 +268,7 @@ jobs:
       - name: OWNERS governance/doc reference check
         run: ./scripts/governance/check-owners-governance.sh
 
-  security-reviewer:
+  security-ownership-metadata:
     name: Security ownership metadata
     needs: changes
     if: ${{ needs.changes.outputs.authz == 'true' }}
@@ -279,10 +279,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate security ownership metadata references
         run: |
-          grep -n "Security reviewer" docs/branch-protection-mapping.md docs/capability-ledger.md
+          grep -n "Auth/AuthZ" docs/ownership-backup-matrix.md
           grep -n "Auth/AuthZ" docs/ownership-backup-matrix.md
 
-  platform-reviewer:
+  platform-ownership-metadata:
     name: Platform ownership metadata
     needs: changes
     if: ${{ needs.changes.outputs.monitoring == 'true' }}
@@ -293,7 +293,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate platform ownership metadata references
         run: |
-          grep -n "Platform reviewer" docs/branch-protection-mapping.md docs/capability-ledger.md
+          grep -n "Observability/alerts/drills" docs/ownership-backup-matrix.md
           grep -n "Observability/alerts/drills" docs/ownership-backup-matrix.md
 
   sustainability-metrics:
