@@ -66,9 +66,23 @@ To reduce drift between promoted claims and real CI evidence, periodic validatio
 
 - Canonical mapping: `docs/branch-protection-mapping.md`.
 - Ownership source of truth: `.github/OWNERS`.
-- Named domain backup maintainers: `docs/ownership-backup-matrix.md`.
-- Path-scoped reviewer-reference checks run in CI (`Security reviewer` for `file-engine/internal/authz/**`, `Platform reviewer` for `monitoring/**`), and reviewer continuity enforces distinct reviewer identities when multiple critical approval groups are required.
-- Keep this document and branch-protection settings synchronized at each quarterly review.
+- Current ownership and review readiness: `docs/ownership-backup-matrix.md`.
+- The repository currently has one maintainer (`@agslima`) and no independent
+  reviewer or backup maintainer. CODEOWNERS identifies path ownership; it does
+  not create independent approval when the PR author is the sole owner.
+- CI security/platform ownership jobs validate documentation references only;
+  they do not inspect PR approvals or enforce reviewer assignment.
+- Strict reviewer continuity validation
+  (`scripts/governance/check-reviewer-continuity.sh`) is intentionally not
+  wired into CI. Enable it only after the first independent contributor joins,
+  reviewer coverage is sufficient for the domains being enforced, and a test
+  PR verifies the approval behavior. The current validator is global and may
+  need a scope-aware redesign rather than assigning one new contributor to
+  every security/platform domain.
+- Until then, disclose the single-maintainer limitation in PR and release
+  handoffs. Automated checks and adversarial self-review do not replace
+  independent human review.
+- Keep this document and branch-protection settings synchronized quarterly.
 
 ## Quarterly alignment review cadence
 

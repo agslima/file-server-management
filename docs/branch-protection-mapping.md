@@ -10,15 +10,22 @@ This document maps branch-protection requirements for `main` across always-requi
 
 Reference files:
 
-- `.github/OWNERS` (baseline owner/approver/reviewer mapping)
-- `.github/codeowners` (path ownership hints)
-- `docs/ownership-backup-matrix.md` (named backup maintainers per domain)
+- `.github/OWNERS` (current maintainer and future reviewer-readiness metadata)
+- `.github/CODEOWNERS` (path ownership hints)
+- `docs/ownership-backup-matrix.md` (single-maintainer limitation and activation plan)
 
-Approval policy:
+Current approval reality:
 
-1. At least one approval from a listed approver in `.github/OWNERS` is required.
-2. For domain-sensitive changes (`docs/security-reviewers.md`, `docs/platform-engineers.md`, backend/file-engine core flows), request review from the matching primary or backup maintainer listed in `docs/ownership-backup-matrix.md`.
-3. Governance/policy files (`docs/governance.md`, `.github/workflows/*`, `docs/capability-ledger.md`) require maintainer review plus one domain backup reviewer when available.
+1. The repository has one maintainer (`@agslima`). The maintainer can review
+   and approve changes but cannot independently review their own PR.
+2. CODEOWNERS identifies the current path owner; it does not guarantee an
+   independent approval.
+3. No domain backup or independent reviewer is currently assigned.
+4. Independent review will be established when the first contributor joins.
+   Strict reviewer validation remains dormant until reviewer coverage is
+   sufficient for the enforced scopes and a test PR confirms the behavior.
+   The current validator has repository-wide reviewer requirements; do not
+   assign a contributor outside their competence just to satisfy them.
 
 ## Required checks: always-on
 
@@ -57,17 +64,23 @@ These checks become required when matching paths are touched:
 | Path scope | Required checks |
 | :-- | :-- |
 | `file-engine/**` | `file-engine-dev` (`./file-engine/scripts/dev.sh`), gateway route race test, generated gateway drift check, `lint-go` |
-| `file-engine/internal/auth*` | `Security reviewer`, `Reviewer continuity` |
-| `monitoring/**`, `observability/**`, `file-engine/internal/observability/**` | `Platform reviewer`, `Reviewer continuity` |
+| `file-engine/internal/auth*` | `Security ownership metadata` (reference check only) |
+| `monitoring/**`, `observability/**`, `file-engine/internal/observability/**` | `Platform ownership metadata` (reference check only) |
 | `backend/**` | Backend scaffold contract checks (`composer validate --strict` + VS-001 syntax/smoke checks) |
 | `frontend/**` | Frontend scaffold validation |
 | `docs/**` | Doc drift + governance hygiene checks (always-on) |
-| `docs/capability-ledger.md` | `Reviewer continuity` (maintainer approval) |
+| `docs/capability-ledger.md` | Maintainer self-review only; independent review unavailable |
 
-Reviewer check expectations:
+Ownership metadata check expectations:
 
-- `Security reviewer` and `Platform reviewer` are path-scoped CI checks that codify reviewer rotation expectations into branch-protection-compatible status checks.
-- `.github/OWNERS` remains the canonical owner/approver/reviewer source; these path-scoped checks turn mapping guidance into enforceable CI expectations, including distinct-reviewer continuity checks when multiple critical approval groups are required.
+- `Security ownership metadata` and `Platform ownership metadata` are
+  documentation/reference checks only. They do not query PR reviews, identify
+  the PR author, or enforce approval by an independent person.
+- The strict validator at `scripts/governance/check-reviewer-continuity.sh`
+  is not wired into CI and is not a required branch-protection context.
+- Enable it only after the first independent contributor joins, all domain
+  backup and reviewer-group requirements are populated with distinct real
+  accounts, and a test PR verifies the approval logic.
 
 ## Release-review branch protection audit checklist
 
@@ -76,5 +89,9 @@ At each release cadence review:
 1. Confirm all required checks above are configured as branch-protection gates.
 2. Confirm path-scoped checks map to current CI workflow jobs.
 3. Confirm `.github/OWNERS` and `docs/ownership-backup-matrix.md` remain synchronized.
-4. Verify release checklist includes the gate `new maintainer drill executed` with `scripts/drills/new_maintainer_operability_drill.sh` evidence attached.
-5. Record the review date by updating `last_reviewed` metadata.
+4. Verify the new-maintainer drill only after an independent contributor
+   joins and the drill can genuinely be executed.
+5. Confirm the single-maintainer limitation is accurately disclosed; update
+   reviewer assignments and validate the strict gate before claiming
+   independent approval enforcement.
+6. Record the review date by updating `last_reviewed` metadata.
