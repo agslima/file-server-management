@@ -335,7 +335,7 @@ jobs:
   ledger-baseline:
     name: Ledger Baseline Gate
     needs: changes
-    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
+    if: ${{ needs.changes.outputs.ledger == 'true' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
