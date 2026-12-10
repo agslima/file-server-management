@@ -33,8 +33,10 @@ claim reviewer continuity, reviewer rotation, or independent approval coverage.
 
 ## Activation plan: first independent contributor
 
-Independent review will be established when the project has its first
-contributor who can review changes independently of the PR author.
+Independent review will begin when the project has its first contributor who
+can review changes independently of the PR author. Initial coverage will be
+limited to the domains for which that contributor has agreed scope and
+demonstrable competence; uncovered domains will remain explicitly unstaffed.
 
 Before enabling strict CI enforcement:
 
@@ -44,13 +46,18 @@ Before enabling strict CI enforcement:
    automatically assign every security/platform domain.
 3. Add real, distinct backups to applicable `.github/OWNERS` domain entries
    and populate reviewer groups with actual people.
-4. Satisfy every requirement of
-   `scripts/governance/check-reviewer-continuity.sh`: a distinct backup for
-   every listed domain and at least two distinct identities in each security,
-   platform, and maintainers group.
-5. Run the strict validator locally and test its PR approval behavior in a
-   test PR before wiring it into CI or making it a required status check.
-6. Update CODEOWNERS, this matrix, governance documentation, and branch
+4. Start by requiring an independent approval only for the contributor's
+   assigned review scope. Do not imply coverage for other domains.
+5. The current strict validator has a repository-wide requirement: a distinct
+   backup for every listed domain and at least two identities in each
+   security, platform, and maintainers group. A first contributor may not
+   satisfy that bar. Do not assign them outside their competence merely to
+   make the script pass.
+6. Before CI activation, either recruit enough qualified reviewers to meet
+   the validator as written, or redesign it to enforce independent approval
+   for the changed critical scope while accurately reporting uncovered
+   domains. Test the chosen behavior in a PR before making it required.
+7. Update CODEOWNERS, this matrix, governance documentation, and branch
    protection mapping together.
 
 Until those prerequisites are met, critical changes receive maintainer
