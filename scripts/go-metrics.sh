@@ -30,7 +30,7 @@ fi
   <"$PROFILE" \
   >"$OUTPUT"
 
-python - "$OUTPUT" "$GOBIN_DIR/gocyclo" <<'PY'
+python3 - "$OUTPUT" "$GOBIN_DIR/gocyclo" <<'PY'
 import re
 import subprocess
 import sys
@@ -43,31 +43,32 @@ gocyclo = sys.argv[2]
 tree = ET.parse(output)
 root = tree.getroot()
 
+def normalize_path(p):
+    p = p.replace("\\", "/").lstrip("./")
+    if p.startswith("file-engine/"):
+        p = p[len("file-engine/"):]
+    return p
+
 def normalize_receiver(receiver):
-    receiver = receiver.strip()
-    if receiver.startswith("(") and receiver.endswith(")"):
-        receiver = receiver[1:-1]
+    receiver = receiver.strip().strip("()")
     return receiver.removeprefix("*").strip()
 
-complexities = {}
+# Key: (rel_path, receiver, func_name) and fallback (rel_path, func_name)
+exact_complexities = {}
+fallback_complexities = {}
+
 record_re = re.compile(r"^(\d+)\s+\S+\s+(.+?)\s+([^:\s]+):(\d+):(\d+)$")
-for line in subprocess.run(
-    [gocyclo, "."],
-    check=True,
-    capture_output=True,
-    text=True,
-).stdout.splitlines():
+raw_out = subprocess.run([gocyclo, "."], check=True, capture_output=True, text=True).stdout
+
+for line in raw_out.splitlines():
     match = record_re.match(line)
     if not match:
         continue
 
     complexity = int(match.group(1))
-    function = match.group(2)
-    filename = match.group(3).replace("\\", "/")
-    filename = filename.removeprefix("./")
+    symbol = match.group(2).rsplit(None, 1)[-1]
+    filename = normalize_path(match.group(3))
 
-    function_parts = function.rsplit(None, 1)
-    symbol = function_parts[-1]
     receiver = ""
     method_name = symbol
 
@@ -80,29 +81,48 @@ for line in subprocess.run(
         receiver, method_name = symbol.rsplit(".", 1)
         receiver = normalize_receiver(receiver)
 
-    complexities[(filename, receiver, method_name)] = max(
-        complexity,
-        complexities.get((filename, receiver, method_name), 0),
+    exact_complexities[(filename, receiver, method_name)] = max(
+        complexity, exact_complexities.get((filename, receiver, method_name), 0)
+    )
+    fallback_complexities[(filename, method_name)] = max(
+        complexity, fallback_complexities.get((filename, method_name), 0)
     )
 
 total_complexity = 0
+matched_methods = 0
+
 for package in root.findall("./packages/package"):
     package_complexity = 0
     for class_node in package.findall("./classes/class"):
         class_complexity = 0
-        class_filename = class_node.get("filename", "").replace("\\", "/").removeprefix("./")
+        class_filename = normalize_path(class_node.get("filename", ""))
         class_receiver = normalize_receiver(class_node.get("name", ""))
         if class_receiver == "-":
             class_receiver = ""
+
         for method in class_node.findall("./methods/method"):
             method_name = method.get("name", "")
-            complexity = complexities.get((class_filename, class_receiver, method_name), 0)
+            # Strip receiver if gocover-cobertura embedded it in method name
+            clean_method = method_name.split(".")[-1] if "." in method_name else method_name
+
+            complexity = exact_complexities.get(
+                (class_filename, class_receiver, clean_method),
+                fallback_complexities.get((class_filename, clean_method), 0),
+            )
+            if complexity > 0:
+                matched_methods += 1
+
             method.set("complexity", str(complexity))
             class_complexity += complexity
+
         class_node.set("complexity", str(class_complexity))
         package_complexity += class_complexity
+
     package.set("complexity", str(package_complexity))
     total_complexity += package_complexity
+
+if matched_methods == 0 and exact_complexities:
+    print("WARNING: gocyclo found functions, but 0 matched Cobertura XML methods.", file=sys.stderr)
 
 root.set("complexity", str(total_complexity))
 tree.write(output, encoding="utf-8", xml_declaration=True)
