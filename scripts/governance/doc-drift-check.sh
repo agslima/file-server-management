@@ -92,9 +92,17 @@ check_script_references() {
 
     if [[ "$line" =~ cd[[:space:]]+file-engine ]]; then
       current_dir="file-engine"
-    elif [[ "$line" =~ cd[[:space:]]+backend ]]; then
+    fi
+    if [[ "$line" =~ cd[[:space:]]+backend ]]; then
       current_dir="backend"
-    elif [[ "$line" =~ cd[[:space:]]+\.\.([[:space:]]|$) ]]; then
+    fi
+    if [[ "$line" =~ cd[[:space:]]+\.\./backend ]]; then
+      current_dir="backend"
+    fi
+    if [[ "$line" =~ cd[[:space:]]+\.\./file-engine ]]; then
+      current_dir="file-engine"
+    fi
+    if [[ "$line" =~ cd[[:space:]]+\.\.([[:space:]]|$) ]]; then
       current_dir=""
     fi
 
