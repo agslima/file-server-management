@@ -413,13 +413,13 @@
 │   │   ├── architecture-conformance-check.sh
 │   │   ├── check-owners-governance.sh
 │   │   ├── doc-drift-check.sh
-│   │   ├── pr-merge-gate.sh
-│   │   ├── test-doc-drift-check.sh
-│   │   └── test-pr-merge-gate.sh
 │   │   ├── doc-ownership-check.sh
 │   │   ├── generate-quarterly-alignment-issue.sh
 │   │   ├── generate-threat-model-diff-prompt.sh
-│   │   └── generate_tenant_compliance_packet.sh
+│   │   ├── generate_tenant_compliance_packet.sh
+│   │   ├── pr-merge-gate.sh
+│   │   ├── test-doc-drift-check.sh
+│   │   └── test-pr-merge-gate.sh
 │   ├── integrity_verify_job.sh
 │   ├── k8s
 │   │   └── kind_smoke.sh
