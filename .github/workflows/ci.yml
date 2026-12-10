@@ -443,7 +443,16 @@ jobs:
     needs:
       - changes
       - pre-e2e-gate
-    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.pre-e2e-gate.result == 'success' &&
+        (
+          needs.changes.outputs.backend == 'true' ||
+          needs.changes.outputs.file_engine == 'true' ||
+          needs.changes.outputs.infra == 'true'
+        )
+      }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -467,14 +476,22 @@ jobs:
     needs:
       - changes
       - pre-e2e-gate
-    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.pre-e2e-gate.result == 'success' &&
+        (
+          needs.changes.outputs.backend == 'true' ||
+          needs.changes.outputs.file_engine == 'true' ||
+          needs.changes.outputs.infra == 'true'
+        )
+      }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Run upload lifecycle docker-compose E2E
         env:
           COMPOSE_PROJECT_NAME: upload-${{ github.run_id }}-${{ github.run_attempt }}
@@ -491,14 +508,22 @@ jobs:
     needs:
       - changes
       - pre-e2e-gate
-    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.pre-e2e-gate.result == 'success' &&
+        (
+          needs.changes.outputs.backend == 'true' ||
+          needs.changes.outputs.file_engine == 'true' ||
+          needs.changes.outputs.infra == 'true'
+        )
+      }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Run OIDC docker-compose E2E (bounded)
         env:
           COMPOSE_PROJECT_NAME: oidc-${{ github.run_id }}-${{ github.run_attempt }}
