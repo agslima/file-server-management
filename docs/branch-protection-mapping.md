@@ -68,7 +68,7 @@ These checks become required when matching paths are touched:
 | `backend/**` | Backend scaffold contract checks (`composer validate --strict` + VS-001 syntax/smoke checks) |
 | `frontend/**` | Frontend scaffold validation |
 | `docs/**` | Doc drift + governance hygiene checks (always-on) |
-| `docs/capability-ledger.md` | `Reviewer continuity` (maintainer approval) |
+| `docs/capability-ledger.md` | Maintainer self-review only; independent review unavailable |
 
 Ownership metadata check expectations:
 
@@ -88,5 +88,9 @@ At each release cadence review:
 1. Confirm all required checks above are configured as branch-protection gates.
 2. Confirm path-scoped checks map to current CI workflow jobs.
 3. Confirm `.github/OWNERS` and `docs/ownership-backup-matrix.md` remain synchronized.
-4. Verify release checklist includes the gate `new maintainer drill executed` with `scripts/drills/new_maintainer_operability_drill.sh` evidence attached.
-5. Record the review date by updating `last_reviewed` metadata.
+4. Verify the new-maintainer drill only after an independent contributor
+   joins and the drill can genuinely be executed.
+5. Confirm the single-maintainer limitation is accurately disclosed; update
+   reviewer assignments and validate the strict gate before claiming
+   independent approval enforcement.
+6. Record the review date by updating `last_reviewed` metadata.
