@@ -224,7 +224,7 @@ jobs:
             github.event.pull_request.user.type != 'Bot' &&
             github.actor != 'dependabot[bot]' &&
             (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
-          }}        
+          }}
         uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
         with:
           token: ${{ secrets.OTTERWISE_TOKEN }}
