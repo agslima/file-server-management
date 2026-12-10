@@ -208,7 +208,7 @@ jobs:
       - name: Generate File Engine coverage profile
         run: |
           cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" -covermode=atomic ./...
-          go install https://github.com
+          go install github.com/boumenot/gocover-cobertura@latest
           gocover-cobertura < "${RUNNER_TEMP}/file-engine-coverage.out" > "${RUNNER_TEMP}/file-engine-coverage.xml"
 
       - name: Generate Complexity/Cobertura metrics
