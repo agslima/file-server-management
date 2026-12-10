@@ -1,6 +1,8 @@
 # ADR 0005: Service-to-Service Authentication (mTLS + Scoped Tokens)
 
 - Status: Proposed
+
+> This decision remains proposed. The presence of this ADR does not mean mTLS or scoped operation tokens are currently enforced; implementation maturity and evidence are tracked separately in the Capability Ledger.
 - Date: 2026-01-28
 
 ## Context
