@@ -3,7 +3,7 @@
   "name": "branch-rules",
   "target": "branch",
   "source_type": "Repository",
-  "source": "agslima/file-server-management",
+  "source": "agslima/fsm",
   "enforcement": "active",
   "conditions": {
     "ref_name": {
