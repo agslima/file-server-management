@@ -75,8 +75,10 @@ To reduce drift between promoted claims and real CI evidence, periodic validatio
 - Strict reviewer continuity validation
   (`scripts/governance/check-reviewer-continuity.sh`) is intentionally not
   wired into CI. Enable it only after the first independent contributor joins,
-  all domain backups and reviewer groups have distinct real identities, and a
-  test PR verifies the approval behavior.
+  reviewer coverage is sufficient for the domains being enforced, and a test
+  PR verifies the approval behavior. The current validator is global and may
+  need a scope-aware redesign rather than assigning one new contributor to
+  every security/platform domain.
 - Until then, disclose the single-maintainer limitation in PR and release
   handoffs. Automated checks and adversarial self-review do not replace
   independent human review.
