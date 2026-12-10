@@ -27,7 +27,7 @@ A milestone is **complete** only if tests, demo evidence, and doc updates ship i
 | Milestone 7 — Production Operations Closure | ✅ complete | `CL-047`, `CL-048`, `CL-049`, `CL-050`, `CL-051`, `CL-052` |
 | Milestone 8 — Sustainability & Ownership Resilience | ✅ complete | `CL-053`, `CL-054` |
 | Milestone 9 — Productization & Operations Expansion | ✅ complete | `CL-061`, `CL-062`, `CL-063`, `CL-064`, `CL-065`, `CL-066`, `CL-067`, `CL-068` |
-| Milestone 10 — Remaining Target-State Closure | ✅ complete | `CL-069`, `CL-070` |
+| Milestone 10 — Remaining Target-State Closure | 🟡 partially complete | `CL-069`, `CL-070` |
 | Milestone 11 — Performance Budgets & Capacity Planning | ✅ complete | `CL-071` |
 | Milestone 12 — Continuous Security Posture Hardening | ✅ complete | `CL-072` |
 | Milestone 13 — Product UX End-to-End Demo Flows | ✅ complete | `CL-009` |
@@ -207,14 +207,14 @@ All items below map to `docs/capability-ledger.md` claims with runnable validati
 
 Milestone 10 is the closure/hardening follow-up to **Milestone 9 — Productization & Operations Expansion**, focused on the incremental closure controls beyond Milestone 9's productization evidence.
 
-**Status:** ✅ complete
+**Status:** 🟡 partially complete
 
 **Completion evidence**
 
-Each closure item below corresponds to an existing capability-ledger entry with a runnable validation command and PASS status.
-
-1. Human-resilience reviewer continuity controls are baseline-validated (`CL-069`).
-2. Deployment realism controls are baseline-validated (`CL-070`).
+Deployment realism controls are baseline-validated (`CL-070`). Human-resilience
+ownership metadata is documented, but independent reviewer continuity is not
+implemented and remains deferred until the first independent contributor joins
+(`CL-069`).
 
 ---
 
