@@ -140,7 +140,7 @@ write their server-side configuration. Therefore the live ruleset update must
 be applied by a repository administrator in GitHub Settings after merge, then
 verified against the API snapshot and a test PR.
 
-## Quarterly policy review
+## Quarterly alignment review cadence
 
 At least quarterly, compare this document, `docs/branch-protection-mapping.md`,
 `.github/rulesets/branch-rules.json`, workflow job names, and the live GitHub
