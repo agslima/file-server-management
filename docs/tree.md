@@ -382,7 +382,6 @@
 │   ├── check-malware-runbook.sh
 │   ├── check-otel-connectivity.sh
 │   ├── check-paging-delivery.sh
-│   ├── check-reviewer-continuity.sh
 │   ├── check-runtime-wiring.sh
 │   ├── drills
 │   │   ├── audit_sink_catchup_drill.sh
