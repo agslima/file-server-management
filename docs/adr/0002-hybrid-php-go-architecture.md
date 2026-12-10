@@ -1,6 +1,6 @@
 # ADR 0002: Adopt Hybrid Architecture (Laravel Orchestrator + Go File Engine)
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-01-28
 
 ## Context
