@@ -13,6 +13,7 @@
 ADR status records the lifecycle of the decision, not the implementation status of the capability. Do not change an ADR to Accepted merely because a partial implementation exists.
 
 ## Context
+
 Early ambiguity in protocols, trust boundaries, and operational choices increases risk and rework.
 
 ## Decision

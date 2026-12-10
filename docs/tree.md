@@ -4,8 +4,6 @@
 ├── LICENSE
 ├── Makefile
 ├── README.md
-├── artifacts
-│   └── sbom
 ├── backend
 │   ├── AGENTS.md
 │   ├── Dockerfile
@@ -27,6 +25,8 @@
 │   │   │   └── FileEngineService.php
 │   │   └── Support
 │   │       └── TraceHeaders.php
+│   ├── bootstrap
+│   │   └── cache
 │   ├── composer.json
 │   ├── composer.lock
 │   ├── config
@@ -37,12 +37,14 @@
 │   │   └── api.php
 │   ├── scripts
 │   │   └── smoke.sh
+│   ├── storage
 │   └── tests
 │       ├── Integration
 │       │   └── VS001CreateFolderE2ETest.php
 │       └── Unit
 │           ├── ControllersTest.php
 │           └── TraceHeadersTest.php
+├── branch-rules.json
 ├── docker-compose.yml
 ├── docs
 │   ├── README.md
@@ -121,8 +123,6 @@
 │   │       └── google
 │   │           └── api
 │   │               └── http.proto
-│   ├── artifacts
-│   │   └── pprof
 │   ├── client
 │   │   ├── doc.go
 │   │   ├── grpc_client.go
@@ -409,9 +409,11 @@
 │   ├── generate-threat-model-diff-prompt.sh
 │   ├── generate_durability_evidence_pack.sh
 │   ├── generate_tenant_compliance_packet.sh
+│   ├── go-metrics.sh
 │   ├── governance
 │   │   ├── architecture-conformance-check.sh
 │   │   ├── check-owners-governance.sh
+│   │   ├── check-reviewer-continuity.sh
 │   │   ├── doc-drift-check.sh
 │   │   ├── doc-ownership-check.sh
 │   │   ├── generate-quarterly-alignment-issue.sh
@@ -440,4 +442,4 @@
 └── tests
     └── test_ci_pr_security_scan_change_detection.py
 
-107 directories, 333 files
+106 directories, 337 files
