@@ -13,15 +13,16 @@ import (
 	"testing"
 	"time"
 
-	adaptersecurity "github.com/example/file-engine/internal/adapters/security"
-	localstorage "github.com/example/file-engine/internal/adapters/storage/local"
-	"github.com/example/file-engine/internal/auth"
-	"github.com/example/file-engine/internal/services"
-	pb "github.com/example/file-engine/pkg/generated"
 	jwtgo "github.com/golang-jwt/jwt/v5"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	adaptersecurity "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
+	localstorage "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/services"
+	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
 func signedAdminToken(t *testing.T, secret string) string {
@@ -98,6 +99,7 @@ func TestCompatibilityUploadLifecycleGolden(t *testing.T) {
 	assertMatchesFixture(t, initJSON, "upload_initiate.json")
 
 	chunkReq := httptest.NewRequest(http.MethodPut, "/v1/uploads/"+uploadID+":chunk?offset=0", bytes.NewBufferString("hello clean"))
+	chunkReq.Header.Set("Authorization", signedToken(t, secret))
 	chunkRR := httptest.NewRecorder()
 	h.handleUploadChunk(chunkRR, chunkReq)
 	if chunkRR.Code != http.StatusAccepted {
@@ -105,6 +107,7 @@ func TestCompatibilityUploadLifecycleGolden(t *testing.T) {
 	}
 
 	completeReq := httptest.NewRequest(http.MethodPost, "/v1/uploads/"+uploadID+":complete", http.NoBody)
+	completeReq.Header.Set("Authorization", signedToken(t, secret))
 	completeReq.Header.Set("X-Request-Id", "req-compat-1")
 	completeRR := httptest.NewRecorder()
 	h.handleUploadComplete(completeRR, completeReq)

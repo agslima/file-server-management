@@ -1,9 +1,9 @@
-FROM php:8.5-fpm
+FROM php:8.6-fpm
 
 # System deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git unzip libzip-dev libpng-dev \
-    && docker-php-ext-install zip pdo pdo_mysql gd \
+    git unzip libzip-dev libpng-dev libonig-dev \
+    && docker-php-ext-install zip pdo pdo_mysql gd mbstring \
     && rm -rf /var/lib/apt/lists/*
 
 # Composer

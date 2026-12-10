@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/file-engine/internal/adapters/queue/redisq"
-	"github.com/example/file-engine/internal/logger"
-	"github.com/example/file-engine/internal/storage"
+	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
+	"github.com/agslima/file-server-management/file-engine/internal/logger"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 type workerTestQueue struct {
@@ -95,6 +95,7 @@ func (s *workerTestStorage) AtomicWrite(context.Context, string, io.Reader) erro
 func (s *workerTestStorage) Move(context.Context, string, string) error           { return nil }
 func (s *workerTestStorage) Delete(context.Context, string) error                 { return nil }
 func (s *workerTestStorage) Exists(context.Context, string) (bool, error)         { return false, nil }
+
 func (s *workerTestStorage) List(context.Context, string) ([]storage.ObjectInfo, error) {
 	return nil, nil
 }

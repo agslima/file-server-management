@@ -1,39 +1,35 @@
+# Single-maintainer state. Do not represent the maintainer as their own backup.
+# Add distinct people only after independent contributors join.
 owners:
   - agslima
-
 approvers:
   - agslima
-
 reviewers:
   - agslima
-
 domain_reviewers:
   auth_authz:
     primary:
       - agslima
-    backups:
-      - agslima
+    backups: []
   upload_scanner:
     primary:
       - agslima
-    backups:
-      - agslima
+    backups: []
   audit_sink_dlq:
     primary:
       - agslima
-    backups:
-      - agslima
+    backups: []
   observability_alerts_drills:
     primary:
       - agslima
-    backups:
-      - agslima
+    backups: []
   governance_controls:
     primary:
       - agslima
-    backups:
-      - agslima
-
+    backups: []
+# Current ownership contacts only; not independent reviewer assignments.
+# Strict continuity validation intentionally remains unsatisfied until distinct
+# backups and reviewer identities exist.
 required_reviewers:
   security:
     - agslima

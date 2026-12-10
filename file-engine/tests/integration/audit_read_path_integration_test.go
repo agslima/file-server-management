@@ -8,15 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/file-engine/internal/adapters/queue/redisq"
-	localstorage "github.com/example/file-engine/internal/adapters/storage/local"
-	"github.com/example/file-engine/internal/auth"
-	"github.com/example/file-engine/internal/handlers"
-	"github.com/example/file-engine/internal/services"
-	pb "github.com/example/file-engine/pkg/generated"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+
+	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
+	localstorage "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/handlers"
+	"github.com/agslima/file-server-management/file-engine/internal/services"
+	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
 type auditQueueStub struct{}

@@ -12,7 +12,7 @@ cat >"$output_file" <<'EOF'
 - [ ] Verify `.github/OWNERS` and `docs/ownership-backup-matrix.md` are current and reviewer rotations are assigned.
 - [ ] Run `./scripts/sustainability-metrics.sh` and attach the markdown report artifact to release notes.
 - [ ] Run `./scripts/drills/new_maintainer_operability_drill.sh --full` and attach results.
-- [ ] Update `README.md`, `docs/project-alignment-review.md`, and `docs/capability-ledger.md` when governance status changes.
+- [ ] Update `README.md`, `docs/governance.md`, and `docs/capability-ledger.md` when governance status changes.
 
 ## Evidence links
 - [ ] CI run URL:

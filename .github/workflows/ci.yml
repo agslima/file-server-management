@@ -73,9 +73,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2.37.2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
-          php-version: 8.2
+          php-version: 8.4
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -102,9 +102,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2.37.2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
-          php-version: 8.2
+          php-version: 8.4
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -144,7 +144,7 @@ jobs:
           fetch-depth: 0
       
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GOLANG_VERSION }}
 
@@ -169,7 +169,7 @@ jobs:
 
       - name: Enforce API compatibility policy + golden fixtures
         run: ./scripts/check-api-compatibility.sh
-    
+
       - name: Ensure generated gateway artifacts are in sync
         run: |
           cd file-engine
@@ -177,6 +177,48 @@ jobs:
           cd ..
           git diff --exit-code
           test -z "$(git status --porcelain)"
+
+  coverage-go:
+    name: File Engine Coverage
+    needs: changes
+    if: ${{ github.event.pull_request.user.type != 'Bot' && needs.changes.outputs.file_engine == 'true' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+
+      - name: Cache Go module download + build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-${{ hashFiles('file-engine/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-
+
+      - name: Generate File Engine coverage profile
+        run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
+
+      - name: Generate Complexity/Cobertura metrics
+        run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
+
+      - name: Upload Coverage to OtterWise
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
+        with:
+          token: ${{ secrets.OTTERWISE_TOKEN }}
+          file: ${{ runner.temp }}/file-engine-coverage.xml
+          component: file-engine
+          fail-on-errors: true
 
   lint-go:
     name: Lint Go code
@@ -193,7 +235,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Golang
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GOLANG_VERSION }}
           cache: false
@@ -201,7 +243,7 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.9.0
+          version: v2.15.0
           args: --timeout=5m --color=always # Prevent CI hanging on heavy lint jobs
           working-directory: file-engine
 
@@ -215,19 +257,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
       - name: Doc drift check
-        run: ./scripts/doc-drift-check.sh
+        run: ./scripts/governance/doc-drift-check.sh
 
       - name: Doc ownership metadata check
-        run: ./scripts/doc-ownership-check.sh
+        run: ./scripts/governance/doc-ownership-check.sh
 
       - name: Architecture conformance check (proto sync + endpoint inventory)
-        run: ./scripts/architecture-conformance-check.sh
+        run: ./scripts/governance/architecture-conformance-check.sh
 
       - name: OWNERS governance/doc reference check
-        run: ./scripts/check-owners-governance.sh
+        run: ./scripts/governance/check-owners-governance.sh
 
-  security-reviewer:
-    name: Security reviewer
+  security-ownership-metadata:
+    name: Security ownership metadata
     needs: changes
     if: ${{ needs.changes.outputs.authz == 'true' }}
     permissions:
@@ -235,13 +277,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate security reviewer rotation references
+      - name: Validate security ownership metadata references
         run: |
-          grep -n "Security reviewer" docs/branch-protection-mapping.md docs/capability-ledger.md
-          grep -n "Security" docs/ownership-backup-matrix.md
+          grep -n "Auth/AuthZ" docs/ownership-backup-matrix.md
+          grep -n "Auth/AuthZ" docs/ownership-backup-matrix.md
 
-  platform-reviewer:
-    name: Platform reviewer
+  platform-ownership-metadata:
+    name: Platform ownership metadata
     needs: changes
     if: ${{ needs.changes.outputs.monitoring == 'true' }}
     permissions:
@@ -249,27 +291,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate platform reviewer rotation references
+      - name: Validate platform ownership metadata references
         run: |
-          grep -n "Platform reviewer" docs/branch-protection-mapping.md docs/capability-ledger.md
-          grep -n "Platform" docs/ownership-backup-matrix.md
-
-  reviewer-continuity:
-    name: Reviewer continuity
-    needs: changes
-    if: ${{ github.event_name == 'pull_request' && (needs.changes.outputs.authz == 'true' || needs.changes.outputs.monitoring == 'true' || needs.changes.outputs.ledger == 'true') }}
-    permissions:
-      contents: read
-      pull-requests: read
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
-      - name: Enforce reviewer continuity for critical paths
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/check-reviewer-continuity.sh
+          grep -n "Observability/alerts/drills" docs/ownership-backup-matrix.md
+          grep -n "Observability/alerts/drills" docs/ownership-backup-matrix.md
 
   sustainability-metrics:
     name: Sustainability metrics
@@ -283,7 +308,7 @@ jobs:
       - name: Generate sustainability markdown report
         run: ./scripts/sustainability-metrics.sh artifacts/sustainability-metrics.md
       - name: Upload sustainability report artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sustainability-metrics-report
           path: artifacts/sustainability-metrics.md
@@ -291,7 +316,7 @@ jobs:
   ledger-baseline:
     name: Ledger Baseline Gate
     needs: changes
-    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
+    if: ${{ needs.changes.outputs.ledger == 'true' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -302,7 +327,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GOLANG_VERSION }}
 
@@ -317,9 +342,9 @@ jobs:
             ${{ runner.os }}-go-ledger-${{ env.GOLANG_VERSION }}-
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2.37.2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
-          php-version: 8.2
+          php-version: 8.4
 
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -399,7 +424,16 @@ jobs:
     needs:
       - changes
       - pre-e2e-gate
-    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.pre-e2e-gate.result == 'success' &&
+        (
+          needs.changes.outputs.backend == 'true' ||
+          needs.changes.outputs.file_engine == 'true' ||
+          needs.changes.outputs.infra == 'true'
+        )
+      }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -423,14 +457,22 @@ jobs:
     needs:
       - changes
       - pre-e2e-gate
-    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.pre-e2e-gate.result == 'success' &&
+        (
+          needs.changes.outputs.backend == 'true' ||
+          needs.changes.outputs.file_engine == 'true' ||
+          needs.changes.outputs.infra == 'true'
+        )
+      }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Run upload lifecycle docker-compose E2E
         env:
           COMPOSE_PROJECT_NAME: upload-${{ github.run_id }}-${{ github.run_attempt }}
@@ -447,14 +489,22 @@ jobs:
     needs:
       - changes
       - pre-e2e-gate
-    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.file_engine == 'true' || needs.changes.outputs.infra == 'true' }}
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.pre-e2e-gate.result == 'success' &&
+        (
+          needs.changes.outputs.backend == 'true' ||
+          needs.changes.outputs.file_engine == 'true' ||
+          needs.changes.outputs.infra == 'true'
+        )
+      }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Run OIDC docker-compose E2E (bounded)
         env:
           COMPOSE_PROJECT_NAME: oidc-${{ github.run_id }}-${{ github.run_attempt }}

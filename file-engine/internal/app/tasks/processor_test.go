@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/file-engine/internal/adapters/queue/redisq"
-	"github.com/example/file-engine/internal/storage"
+	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 type processorTestStorage struct {
@@ -29,9 +29,11 @@ func (s *processorTestStorage) AtomicWrite(context.Context, string, io.Reader) e
 func (s *processorTestStorage) Move(context.Context, string, string) error           { return nil }
 func (s *processorTestStorage) Delete(context.Context, string) error                 { return nil }
 func (s *processorTestStorage) Exists(context.Context, string) (bool, error)         { return false, nil }
+
 func (s *processorTestStorage) List(context.Context, string) ([]storage.ObjectInfo, error) {
 	return nil, nil
 }
+
 func (s *processorTestStorage) Open(context.Context, string) (io.ReadCloser, error) { return nil, nil }
 
 func TestProcessorIdempotencyMarksSeenOnlyAfterSuccess(t *testing.T) {

@@ -9,21 +9,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/file-engine/internal/auth"
-	"github.com/example/file-engine/internal/storage"
 	jwtgo "github.com/golang-jwt/jwt/v5"
+
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 type fakeStorage struct {
 	openedPath string
 }
 
-func (f *fakeStorage) CreateFolder(context.Context, string) error                 { return nil }
-func (f *fakeStorage) AtomicWrite(context.Context, string, io.Reader) error       { return nil }
-func (f *fakeStorage) Move(context.Context, string, string) error                 { return nil }
-func (f *fakeStorage) Delete(context.Context, string) error                       { return nil }
-func (f *fakeStorage) Exists(context.Context, string) (bool, error)               { return false, nil }
+func (f *fakeStorage) CreateFolder(context.Context, string) error           { return nil }
+func (f *fakeStorage) AtomicWrite(context.Context, string, io.Reader) error { return nil }
+func (f *fakeStorage) Move(context.Context, string, string) error           { return nil }
+func (f *fakeStorage) Delete(context.Context, string) error                 { return nil }
+func (f *fakeStorage) Exists(context.Context, string) (bool, error)         { return false, nil }
+
 func (f *fakeStorage) List(context.Context, string) ([]storage.ObjectInfo, error) { return nil, nil }
+
 func (f *fakeStorage) Open(_ context.Context, path string) (io.ReadCloser, error) {
 	f.openedPath = path
 	return io.NopCloser(bytes.NewBufferString("ok")), nil

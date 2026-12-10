@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)"
 
 REQUIRED_DOCS=(
   "README.md"
   "docs/capability-ledger.md"
   "docs/roadmap.md"
   "docs/governance.md"
-  "docs/project-alignment-review.md"
   "docs/architecture.md"
   "docs/route-maturity-matrix.md"
 )

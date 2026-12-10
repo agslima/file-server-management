@@ -25,8 +25,6 @@ reviews:
       - dev
     # Skip reviews for draft PRs or WIP
     drafts: false
-    # Enable base branch analysis
-    base_branch_analysis: true
   
   # Poem feature toggle (must be a boolean, not an object)
   poem: true
@@ -51,10 +49,6 @@ reviews:
   # Go-specific tools
   #  tool:
   #    enabled: true
-  
-  # Chat configuration
-  chat:
-    auto_reply: true
   
   # Path filters - ignore generated files
   path_filters:
@@ -82,3 +76,7 @@ reviews:
         Follow TypeScript best practices.
         Check for security vulnerabilities.
         Ensure proper error handling.
+
+# Chat configuration
+chat:
+  auto_reply: true

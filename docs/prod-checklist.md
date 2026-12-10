@@ -159,8 +159,8 @@ A minimal go-live gate you can treat as “definition of done”:
 
 ## 10) Release cadence gates
 
-- [ ] Maintainer continuity review completed for this release (`docs/branch-protection-mapping.md`).
-- [ ] **new maintainer drill executed** (`scripts/drills/new_maintainer_operability_drill.sh`) and evidence attached to release notes.
+- [ ] Single-maintainer limitation and reviewer readiness reviewed for this release (`docs/ownership-backup-matrix.md`).
+- [ ] **new maintainer drill executed** (`scripts/drills/new_maintainer_operability_drill.sh`) and evidence attached to release notes once an independent contributor has joined; do not mark it complete before then.
 
 ---
 

@@ -5,8 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	pb "github.com/example/file-engine/pkg/generated"
 	"google.golang.org/grpc"
+
+	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
 type GRPCClient struct {

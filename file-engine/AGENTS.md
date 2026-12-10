@@ -26,6 +26,10 @@ Before making changes, treat these as source-of-truth checks:
    - `go test ./tests/integration -run TestAsyncCreateFolderFlow -v`
 4. Preferred local guardrail script:
    - `./scripts/dev.sh`
+5. Upload contract/security changes must keep lifecycle and compatibility checks green:
+   - `go test ./internal/server -run "TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden" -v`
+
+Current maturity truth is the capability ledger (`docs/capability-ledger.md`), which currently promotes `CL-001` through `CL-073` with no open target-state exclusions (last reviewed 2026-02-19).
 
 ## Required Workflow for Changes
 
@@ -41,6 +45,8 @@ After edits, always run:
 go test ./internal/config ./internal/logger ./internal/worker -v
 go test ./tests/integration -run TestAsyncCreateFolderFlow -v
 ```
+
+Then run claim-focused checks for the touched area from `docs/capability-ledger.md` (for example, upload lifecycle/compatibility tests when changing upload handlers or API envelopes).
 
 If proto or API contract changes:
 
@@ -84,6 +90,53 @@ If storage/auth/authz behavior changes, add/adjust tests in:
 - Preserve safe-path normalization and tenant namespace constraints.
 - Keep correlation IDs propagated across request -> task -> worker logs.
 - Avoid introducing bypasses that allow direct client-controlled tenant scoping.
+
+
+### Adversarial Review Focus
+
+When reviewing changes within the File Engine, prioritize the following risks:
+
+**Filesystem and storage security**
+- Path traversal, symlink attacks, and namespace escapes.
+- Tenant boundary violations.
+- Unsafe file creation, deletion, rename, and overwrite operations.
+- Race conditions between validation and filesystem mutation.
+- Unsafe storage adapter behavior.
+
+**Authentication and authorization**
+- Missing or incorrectly applied authorization checks.
+- Client-controlled tenant or actor identifiers.
+- Privilege escalation and identity normalization errors.
+- Authorization bypasses during asynchronous execution.
+
+**Upload lifecycle**
+- Quarantine and malware scanning bypasses.
+- Invalid or inconsistent upload state transitions.
+- Duplicate completion and replay behavior.
+- Partial uploads, expiration, and interrupted processing.
+- Unsafe promotion of staged files.
+
+**Worker reliability**
+- Duplicate task execution and idempotency.
+- Retry behavior and failure recovery.
+- Concurrent filesystem mutations.
+- Task state consistency and error propagation.
+- Missing audit events and correlation context.
+
+**API and contract integrity**
+- Protobuf mirror synchronization.
+- Generated gateway artifact consistency.
+- HTTP/JSON and gRPC compatibility.
+- Request validation and error semantics.
+
+**Performance**
+- Memory allocation and buffering in streaming operations.
+- Unbounded concurrency and resource consumption.
+- Storage and database bottlenecks.
+- Queue processing latency.
+
+Prioritize security and correctness over micro-optimizations.
+Never weaken authorization, isolation, or filesystem safety to improve performance.
 
 ## Storage & Worker Notes
 

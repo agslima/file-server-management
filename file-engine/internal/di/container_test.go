@@ -3,8 +3,9 @@ package di
 import (
 	"testing"
 
-	"github.com/example/file-engine/internal/auth"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
 )
 
 func TestBuildTenantResolverUsesPostgresWhenPoolConfigured(t *testing.T) {
