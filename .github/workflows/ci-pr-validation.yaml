@@ -1,4 +1,4 @@
-name: "Semantic PR"
+name: Semantic PR Check
 
 on:
   pull_request:
