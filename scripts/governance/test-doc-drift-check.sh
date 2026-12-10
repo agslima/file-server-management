@@ -21,7 +21,7 @@ The repository-root `AGENTS.md` applies to all work.
 The nearest scoped guide adds specific rules.
 EOF
 done
-for doc in docs/README.md docs/setup.md docs/contributors.md docs/governance.md docs/branch-protection-mapping.md docs/capability-ledger.md; do
+for doc in docs/README.md docs/setup.md docs/contributors.md docs/tree.md docs/governance.md docs/branch-protection-mapping.md docs/capability-ledger.md; do
   : > "$TMP_ROOT/$doc"
 done
 cat > "$TMP_ROOT/docs/adr/0001-adr-process.md" <<'EOF'
