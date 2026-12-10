@@ -206,9 +206,10 @@ jobs:
             ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-
 
       - name: Generate File Engine coverage profile
-        run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
+        run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" -covermode=atomic ./...
 
       - name: Generate Complexity/Cobertura metrics
+        if: ${{ false }}
         run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
 
       - name: Upload coverage report
@@ -229,7 +230,8 @@ jobs:
         uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
         with:
           token: ${{ secrets.OTTERWISE_TOKEN }}
-          file: ${{ runner.temp }}/file-engine-coverage.xml
+          file: ${{ runner.temp }}/file-engine-coverage.out
+          base-dir: file-engine
           component: file-engine
           fail-on-errors: true
 
