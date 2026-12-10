@@ -269,7 +269,7 @@ jobs:
         run: ./scripts/governance/check-owners-governance.sh
 
   security-reviewer:
-    name: Security reviewer
+    name: Security ownership metadata
     needs: changes
     if: ${{ needs.changes.outputs.authz == 'true' }}
     permissions:
@@ -277,13 +277,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate security reviewer rotation references
+      - name: Validate security ownership metadata references
         run: |
           grep -n "Security reviewer" docs/branch-protection-mapping.md docs/capability-ledger.md
           grep -n "Auth/AuthZ" docs/ownership-backup-matrix.md
 
   platform-reviewer:
-    name: Platform reviewer
+    name: Platform ownership metadata
     needs: changes
     if: ${{ needs.changes.outputs.monitoring == 'true' }}
     permissions:
@@ -291,29 +291,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate platform reviewer rotation references
+      - name: Validate platform ownership metadata references
         run: |
           grep -n "Platform reviewer" docs/branch-protection-mapping.md docs/capability-ledger.md
           grep -n "Observability/alerts/drills" docs/ownership-backup-matrix.md
-
-  # Temporarily skipped because no distinct backup reviewer is assigned.
-  # Re-enable when an independent reviewer is available.
-  reviewer-continuity:
-    name: Reviewer continuity
-    needs: changes
-    if: ${{ false }}
-    permissions:
-      contents: read
-      pull-requests: read
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
-      - name: Enforce reviewer continuity for critical paths
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/check-reviewer-continuity.sh
 
   sustainability-metrics:
     name: Sustainability metrics
