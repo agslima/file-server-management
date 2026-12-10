@@ -31,5 +31,9 @@ jobs:
             governance
             security
             ci
+            chore
+            refactor
+            test
+            build
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
