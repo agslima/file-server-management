@@ -85,7 +85,7 @@ check_script_references() {
   local in_fence=0
 
   while IFS= read -r line; do
-    if [[ "$line" == *'\x60\x60\x60'* ]]; then
+    if [[ "$line" == *'```'* ]]; then
       in_fence=$((1 - in_fence))
       current_dir=""
     fi
