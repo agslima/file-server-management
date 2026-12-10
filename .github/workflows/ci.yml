@@ -212,6 +212,7 @@ jobs:
         run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
 
       - name: Upload coverage report
+        if: ${{ false }}
         uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
         with:
           file: ${{ runner.temp }}/file-engine-coverage.xml
@@ -267,16 +268,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      
       - name: Doc drift check
         run: ./scripts/governance/doc-drift-check.sh
-
       - name: Doc ownership metadata check
         run: ./scripts/governance/doc-ownership-check.sh
-
       - name: Architecture conformance check (proto sync + endpoint inventory)
         run: ./scripts/governance/architecture-conformance-check.sh
-
       - name: OWNERS governance/doc reference check
         run: ./scripts/governance/check-owners-governance.sh
 
