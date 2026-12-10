@@ -81,32 +81,44 @@ check_script_references() {
   local doc="$1"
   local doc_path="$ROOT_DIR/$doc"
   local current_dir=""
-  local line ref target
+  local line ref target ref_dir prefix next_dir
   local in_fence=0
+
+  if [[ "$doc" == file-engine/* ]]; then
+    current_dir="file-engine"
+  fi
 
   while IFS= read -r line; do
     if [[ "$line" == *'```'* ]]; then
       in_fence=$((1 - in_fence))
       current_dir=""
-    fi
-
-    if [[ "$line" =~ cd[[:space:]]+file-engine ]]; then
-      current_dir="file-engine"
-    fi
-    if [[ "$line" =~ cd[[:space:]]+backend ]]; then
-      current_dir="backend"
-    fi
-    if [[ "$line" =~ cd[[:space:]]+\.\./backend ]]; then
-      current_dir="backend"
-    fi
-    if [[ "$line" =~ cd[[:space:]]+\.\./file-engine ]]; then
-      current_dir="file-engine"
-    fi
-    if [[ "$line" =~ cd[[:space:]]+\.\.([[:space:]]|$) ]]; then
-      current_dir=""
+      continue
     fi
 
     while IFS= read -r ref; do
+      # Resolve each inline command from the working directory established
+      # before that reference, rather than from a later `cd` on the same line.
+      prefix="${line%%"$ref"*}"
+      ref_dir="$current_dir"
+      if [[ "$prefix" =~ cd[[:space:]]+file-engine ]]; then
+        ref_dir="file-engine"
+      fi
+      if [[ "$prefix" =~ cd[[:space:]]+backend ]]; then
+        ref_dir="backend"
+      fi
+      if [[ "$prefix" =~ cd[[:space:]]+\.\./backend ]]; then
+        ref_dir="backend"
+      fi
+      if [[ "$prefix" =~ cd[[:space:]]+\.\./file-engine ]]; then
+        ref_dir="file-engine"
+      fi
+      if [[ "$prefix" =~ cd[[:space:]]+\.\.([[:space:]]|$) ]]; then
+        ref_dir=""
+      fi
+      if [[ "$prefix" == *"docker compose run"* && "$prefix" == *" backend"* ]]; then
+        ref_dir="backend"
+      fi
+
       case "$ref" in
         ./file-engine/*|file-engine/*)
           target="$ROOT_DIR/${ref#./}"
@@ -118,12 +130,8 @@ check_script_references() {
           target="$ROOT_DIR/${ref#./}"
           ;;
         ./scripts/*|scripts/*)
-          if [[ -n "$current_dir" ]]; then
-            target="$ROOT_DIR/$current_dir/${ref#./}"
-          elif [[ "$doc" == file-engine/* ]]; then
-            target="$ROOT_DIR/file-engine/${ref#./}"
-          elif [[ "$doc" == backend/* ]]; then
-            target="$ROOT_DIR/backend/${ref#./}"
+          if [[ -n "$ref_dir" ]]; then
+            target="$ROOT_DIR/$ref_dir/${ref#./}"
           else
             target="$ROOT_DIR/${ref#./}"
           fi
@@ -137,6 +145,18 @@ check_script_references() {
         report_failure "$doc: documented script does not exist -> $ref (resolved to ${target#"$ROOT_DIR"/})"
       fi
     done < <(grep -oE '(\./|\.\./)?(scripts|file-engine/scripts|backend/scripts)/[A-Za-z0-9_./-]+\.sh' <<< "$line" || true)
+
+    # In fenced shell examples, a `cd` applies to following lines. Markdown
+    # tables and prose are independent commands and do not change this state.
+    if [[ "$in_fence" -eq 1 ]]; then
+      next_dir="$current_dir"
+      if [[ "$line" =~ cd[[:space:]]+file-engine ]]; then next_dir="file-engine"; fi
+      if [[ "$line" =~ cd[[:space:]]+backend ]]; then next_dir="backend"; fi
+      if [[ "$line" =~ cd[[:space:]]+\.\./backend ]]; then next_dir="backend"; fi
+      if [[ "$line" =~ cd[[:space:]]+\.\./file-engine ]]; then next_dir="file-engine"; fi
+      if [[ "$line" =~ cd[[:space:]]+\.\.([[:space:]]|$) ]]; then next_dir=""; fi
+      current_dir="$next_dir"
+    fi
   done < "$doc_path"
 }
 

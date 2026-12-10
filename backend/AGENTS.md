@@ -32,31 +32,35 @@ Do not interpret this ordering as allowing backend-specific guidance to weaken r
 
 When reviewing backend changes, prioritize:
 
-**Authorization and identity**
+#### Authorization and identity
+
 - Authentication and authorization enforcement.
 - Tenant isolation and ownership validation.
 - Prevention of client-controlled privilege escalation.
 - Consistency between backend identity and File Engine identity.
 
-**API boundaries**
+#### **API boundaries**
 - Request validation and Form Request usage.
 - Incorrect HTTP status codes and error responses.
 - API contract compatibility.
 - Safe propagation of correlation and tracing headers.
 
-**Control-plane orchestration**
+#### **Control-plane orchestration**
+
 - Correct task creation and status tracking.
 - Failure handling when the File Engine is unavailable.
 - Retry behavior and duplicate requests.
 - Timeout handling and partial failures.
 
-**Database integrity**
+#### **Database integrity**
+
 - Transaction boundaries.
 - Migration reversibility.
 - Referential integrity.
 - Concurrent updates and inconsistent task states.
 
-**Security and observability**
+#### **Security and observability**
+
 - Sensitive information exposure.
 - Secret and token leakage.
 - Auditability of privileged operations.
