@@ -33,6 +33,9 @@ This directory defines how changes are verified before their claims are promoted
 5. Use formal methods selectively for small, critical invariants. The invariant catalogue defines domain guarantees; the formal-methods policy defines modeling and assurance. A model or proof is not evidence that Go/PHP code conforms without separate implementation-level evidence.
 6. Review depth follows the highest applicable risk profile. AI-assisted review is supplementary and does not substitute for independent human review.
 
+<!--
 ## Scope of this baseline
 
 Stage 4 establishes reviewable specifications only. Existing tests, scripts, CI jobs, and formal-methods tooling remain unchanged. No Lean implementation, mandatory proof gate, coverage threshold, mutation-testing threshold, or repository-wide risk score is introduced.
+
+-->
