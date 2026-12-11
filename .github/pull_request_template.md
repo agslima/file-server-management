@@ -46,7 +46,11 @@ Risk rationale:
 
 Related claims:
 
-<!-- Example: CL-002, CL-018, CL-020 -->Ledger impact:
+<!-- Example: CL-002, CL-018, CL-020 -->
+
+Related invariants:
+
+<!-- Example: INV-TENANT, INV-AUTHZ, INV-PATH; identify only guarantees materially affected. -->Ledger impact:
 
 - [ ] No capability claim affected.
 - [ ] Existing capability improved or modified.
