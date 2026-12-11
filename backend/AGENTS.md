@@ -82,7 +82,7 @@ If you add executable backend behavior, also add/update focused tests and includ
 
 ## Verification workflow
 
-For backend changes, follow the repository's canonical [risk profiles](../docs/verification/risk-profiles.md), [Gauntlet](../docs/verification/gauntlet.md), [adversarial-review policy](../docs/verification/adversarial-review.md), and [multi-agent workflow](../docs/verification/agent-workflows.md).
+For backend changes, start at the [Verification Strategy](../docs/verification/README.md). Apply its [risk profiles](../docs/verification/risk-profiles.md), [Gauntlet](../docs/verification/gauntlet.md), [adversarial-review policy](../docs/verification/adversarial-review.md), and [multi-agent workflow](../docs/verification/agent-workflows.md). Consult [Critical Domain Invariants](../docs/verification/invariants.md) and the [Formal Methods policy](../docs/verification/formal-methods.md) when a change affects a stated guarantee or its verification. Do not duplicate those policies here.
 
 - Classify the whole change by its highest credible risk (R0–R3) and record the corresponding minimum Gauntlet level (L1–L4) in the PR.
 - Link affected Capability Ledger claims and invariant IDs where applicable; the ledger remains authoritative for claim status and runnable validation.

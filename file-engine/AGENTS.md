@@ -158,7 +158,7 @@ Never weaken authorization, isolation, or filesystem safety to improve performan
 
 ## Verification workflow
 
-For File Engine changes, follow the repository's canonical [risk profiles](../docs/verification/risk-profiles.md), [Gauntlet](../docs/verification/gauntlet.md), [adversarial-review policy](../docs/verification/adversarial-review.md), and [multi-agent workflow](../docs/verification/agent-workflows.md).
+For File Engine changes, start at the [Verification Strategy](../docs/verification/README.md). Apply its [risk profiles](../docs/verification/risk-profiles.md), [Gauntlet](../docs/verification/gauntlet.md), [adversarial-review policy](../docs/verification/adversarial-review.md), and [multi-agent workflow](../docs/verification/agent-workflows.md). The [Critical Domain Invariants](../docs/verification/invariants.md) catalogue is especially relevant to tenant isolation, final authorization, path confinement, upload lifecycle, mutation boundaries, and audit guarantees; use the [Formal Methods policy](../docs/verification/formal-methods.md) for modeling and assurance boundaries. Do not duplicate those policies here.
 
 - Classify by the highest credible risk (R0–R3) and record its minimum cumulative Gauntlet level (L1–L4) in the PR.
 - Link affected Capability Ledger claims and invariant IDs where applicable; the ledger remains authoritative for claim status, runnable validations, and execution cadence.

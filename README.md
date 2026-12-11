@@ -72,7 +72,10 @@ Legend:
 - **Route maturity matrix:** [`docs/route-maturity-matrix.md`](docs/route-maturity-matrix.md)
 - **Governance (merge gates):** [`docs/governance.md`](docs/governance.md)
 - **Branch protection mapping:** [`docs/branch-protection-mapping.md`](docs/branch-protection-mapping.md)
-- **Verification strategy:** [`docs/verification/README.md`](docs/verification/README.md)
+- **Verification architecture:** [`docs/verification/README.md`](docs/verification/README.md)
+  - Risk selection and evidence depth: [`docs/verification/risk-profiles.md`](docs/verification/risk-profiles.md), [`docs/verification/gauntlet.md`](docs/verification/gauntlet.md)
+  - Review and agent collaboration: [`docs/verification/adversarial-review.md`](docs/verification/adversarial-review.md), [`docs/verification/agent-workflows.md`](docs/verification/agent-workflows.md)
+  - Critical guarantees and formal assurance: [`docs/verification/invariants.md`](docs/verification/invariants.md), [`docs/verification/formal-methods.md`](docs/verification/formal-methods.md)
 
 <!--
 > [!Warning]

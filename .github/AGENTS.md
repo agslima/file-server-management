@@ -6,9 +6,10 @@ Scope: this file applies to repository automation and governance assets under `.
 
 - The repository-root `AGENTS.md` applies to all repository work.
 - This guide adds GitHub-specific rules; it does not override repository-wide security or architectural invariants.
-- [Adversarial Review & Change Verification](../docs/verification/adversarial-review.md) defines review methodology.
-- [Risk Profiles](../docs/verification/risk-profiles.md) and [The Gauntlet](../docs/verification/gauntlet.md) define minimum verification depth and evidence expectations.
-- [Multi-Agent Verification Workflows](../docs/verification/agent-workflows.md) defines role handoffs and the limits of AI/model diversity.
+- [Verification Strategy](../docs/verification/README.md) is the entry point and navigation map for the repository's verification architecture.
+- [Risk Profiles](../docs/verification/risk-profiles.md), [The Gauntlet](../docs/verification/gauntlet.md), [Adversarial Review](../docs/verification/adversarial-review.md), and [Multi-Agent Workflows](../docs/verification/agent-workflows.md) define risk selection, evidence depth, review, and role handoffs.
+- [Critical Domain Invariants](../docs/verification/invariants.md) defines the guarantees that changes may affect; [Formal Methods](../docs/verification/formal-methods.md) defines modeling and assurance boundaries.
+- This guide and the PR template collect repository-governance evidence; neither redefines the canonical verification policies.
 - [Capability Ledger](../docs/capability-ledger.md) remains the only source of truth for capability status and claim-to-evidence traceability.
 - [Threat Model](../docs/threat-model.md) remains authoritative for assets, threats, trust boundaries, and threat/control analysis.
 - [Branch Protection Mapping](../docs/branch-protection-mapping.md), [Governance](../docs/governance.md), and `.github/OWNERS` describe current governance configuration and ownership reality.

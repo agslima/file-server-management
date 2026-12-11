@@ -8,6 +8,12 @@ This document defines the merge policy for `main`. The active GitHub ruleset
 must require one stable aggregate CI result plus the independent PR title,
 security, and CodeQL controls described below.
 
+## Relationship to the verification architecture
+
+Repository-wide verification policy is defined by the [Verification Strategy](verification/README.md), including its [risk profiles](verification/risk-profiles.md), [Gauntlet](verification/gauntlet.md), [adversarial-review policy](verification/adversarial-review.md), [critical domain invariants](verification/invariants.md), and [formal-methods policy](verification/formal-methods.md). The [Capability Ledger](capability-ledger.md) remains the only source of truth for capability status and claim-to-evidence traceability; the [Threat Model](threat-model.md) remains authoritative for threat analysis.
+
+The merge checks below enforce the specific CI and repository controls listed in this document. They do not automatically prove every invariant, satisfy every risk-dependent verification activity, or establish that implementation conforms to a formal model. PRs must report the applicable evidence using the repository template; configured checks are not execution evidence for checks they do not run.
+
 ## Required merge checks
 
 The required status contexts are intentionally compact:
