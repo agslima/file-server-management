@@ -12,6 +12,7 @@ This directory defines how changes are verified before their claims are promoted
 - [Risk Profiles](risk-profiles.md) — how to classify a change and select the minimum verification depth.
 - [Formal Invariants](formal-invariants.md) — the hybrid executable-test/formal-model strategy and candidate invariants.
 - [Adversarial Review](adversarial-review.md) — review principles, specialist triggers, findings, reviewer independence, and revalidation.
+- [Multi-Agent Verification Workflows](agent-workflows.md) — role separation, handoffs, model diversity, disagreement handling, and human acceptance.
 
 ## Sources of truth
 
