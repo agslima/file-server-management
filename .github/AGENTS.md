@@ -10,6 +10,7 @@ Scope: this file applies to repository automation and governance assets under `.
 - [Risk Profiles](../docs/verification/risk-profiles.md) and [The Gauntlet](../docs/verification/gauntlet.md) define minimum verification depth and evidence expectations.
 - [Multi-Agent Verification Workflows](../docs/verification/agent-workflows.md) defines role handoffs and the limits of AI/model diversity.
 - [Capability Ledger](../docs/capability-ledger.md) remains the only source of truth for capability status and claim-to-evidence traceability.
+- [Threat Model](../docs/threat-model.md) remains authoritative for assets, threats, trust boundaries, and threat/control analysis.
 - [Branch Protection Mapping](../docs/branch-protection-mapping.md), [Governance](../docs/governance.md), and `.github/OWNERS` describe current governance configuration and ownership reality.
 
 ## Workflow and permission safety
