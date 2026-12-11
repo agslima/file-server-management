@@ -80,6 +80,18 @@ Run from repository root unless noted:
 
 If you add executable backend behavior, also add/update focused tests and include exact commands used to validate.
 
+## Verification workflow
+
+For backend changes, follow the repository's canonical [risk profiles](../docs/verification/risk-profiles.md), [Gauntlet](../docs/verification/gauntlet.md), [adversarial-review policy](../docs/verification/adversarial-review.md), and [multi-agent workflow](../docs/verification/agent-workflows.md).
+
+- Classify the whole change by its highest credible risk (R0–R3) and record the corresponding minimum Gauntlet level (L1–L4) in the PR.
+- Link affected Capability Ledger claims and invariant IDs where applicable; the ledger remains authoritative for claim status and runnable validation.
+- Prioritize backend-specific risks already listed above: identity/authorization propagation, tenant ownership, API contract/error semantics, orchestration retries/timeouts, database transactions, and sensitive data exposure.
+- Record exact checks and observed results. Mark checks not run, blocked, failed, or not applicable explicitly; do not infer success from a command's presence in the ledger.
+- Use the repository PR template for review findings, dispositions, role overlap, verification, and human acceptance. Do not duplicate the canonical policies here.
+
+For material backend changes, separate implementation, adversarial review, and verification passes where practical. Disclose role overlap and unavailable independent human review; AI/model diversity is not independent human approval.
+
 ## Documentation hygiene
 
 When backend behavior or boundaries change, update the minimum necessary docs so they stay consistent:

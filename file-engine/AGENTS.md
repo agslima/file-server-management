@@ -156,6 +156,19 @@ Never weaken authorization, isolation, or filesystem safety to improve performan
   - failure semantics,
   - audit/event hooks where applicable.
 
+## Verification workflow
+
+For File Engine changes, follow the repository's canonical [risk profiles](../docs/verification/risk-profiles.md), [Gauntlet](../docs/verification/gauntlet.md), [adversarial-review policy](../docs/verification/adversarial-review.md), and [multi-agent workflow](../docs/verification/agent-workflows.md).
+
+- Classify by the highest credible risk (R0–R3) and record its minimum cumulative Gauntlet level (L1–L4) in the PR.
+- Link affected Capability Ledger claims and invariant IDs where applicable; the ledger remains authoritative for claim status, runnable validations, and execution cadence.
+- Apply the specialist review triggers above, especially final authorization, tenant isolation, path/symlink/TOCTOU safety, upload quarantine and promotion, worker replay/idempotency, storage durability, audit integrity, and resource exhaustion.
+- Verify prohibited behavior as well as happy paths. Select negative, concurrency, replay, failure-injection, contract, and performance checks according to the changed boundary and risk.
+- Record exact commands/workflows and observed results. Explicitly identify checks not run, blocked, failed, or not applicable; do not infer execution from a ledger command or CI configuration.
+- Use the repository PR template for findings, dispositions, revalidation, role overlap, and human acceptance. Do not duplicate the canonical policies here.
+
+For material or security-sensitive changes, use distinct implementation, adversarial-review, and verification passes where practical. Disclose overlap and unavailable independent human review; AI/model diversity does not establish independent human approval.
+
 ## PR/Commit Expectations (for `file-engine` changes)
 
 When touching `file-engine`:
