@@ -86,6 +86,18 @@ The detailed change predicates are defined by `tj-actions/changed-files` in
 `.github/workflows/ci.yml`; the table is explanatory and does not replace
 those predicates.
 
+## Documentation and ADR drift contract
+
+The always-on `Doc Drift Check` validates the canonical documentation set:
+
+- local Markdown links in the root guides, scoped `AGENTS.md` files, contributor/setup/governance docs, branch-protection mapping, Capability Ledger, and all ADRs;
+- documented shell-script paths, resolved against the working directory shown in the command block;
+- root/scoped `AGENTS.md` references and nearest-scope precedence;
+- exactly one supported lifecycle status per ADR (`Proposed`, `Accepted`, `Superseded`, or `Deprecated`), with decision status kept distinct from implementation maturity;
+- freshness of all five generated documentation artifacts (endpoint inventory, route maturity, dashboard references, SDK examples, and policy schema).
+
+`scripts/governance/test-doc-drift-check.sh` exercises the checker against synthetic fixtures for broken links, missing scripts, invalid ADR status, and scoped-guide precedence drift. The PR job runs these self-tests before checking the repository itself.
+
 ## Security scan execution policy
 
 The three PR security scan jobs run for every pull request. Their

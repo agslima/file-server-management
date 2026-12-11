@@ -1,6 +1,6 @@
 # ADR 0006: Path Safety Model (Canonicalization + Root Jail + Server-Issued References)
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-01-28
 
 ## Context

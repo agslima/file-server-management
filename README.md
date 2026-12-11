@@ -45,7 +45,7 @@ Legend:
 - 🔒 planned / target state
 
 > [!Note]
-> **Current maturity note:** Some controls are documented as the target state. The project roadmap tracks what has already been implemented vs what is intended. 
+> **Current maturity note:** Some controls are documented as the target state. The project roadmap tracks what has already been implemented vs what is intended.
 > **Validation source of truth:** Please see [`docs/capability-ledger.md`](docs/capability-ledger.md) for runnable commands that validate each implementation.
 
 ---
@@ -282,7 +282,6 @@ cd file-engine && go test ./internal/handlers -run "TestCreateFolderRequiresAuth
 ---
 
 ## Key flows
-
 
 ```mermaid
 sequenceDiagram

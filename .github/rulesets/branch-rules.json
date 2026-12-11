@@ -51,15 +51,19 @@
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
-            "context": "PR Merge Gate",
+            "context": "CodeQL",
+            "integration_id": 57789
+          },
+          {
+            "context": "Lint Go code",
             "integration_id": 15368
           },
           {
-            "context": "title-check",
+            "context": "Test Backend",
             "integration_id": 15368
           },
           {
-            "context": "Secret Scan (Gitleaks)",
+            "context": "File Engine Go Checks",
             "integration_id": 15368
           },
           {
@@ -71,8 +75,8 @@
             "integration_id": 15368
           },
           {
-            "context": "CodeQL",
-            "integration_id": 57789
+            "context": "Secret Scan (Gitleaks)",
+            "integration_id": 15368
           },
           {
             "context": "Analyze (actions)",
@@ -80,6 +84,22 @@
           },
           {
             "context": "Analyze (go)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Doc Drift Check",
+            "integration_id": 15368
+          },
+          {
+            "context": "Ledger Baseline Gate",
+            "integration_id": 15368
+          },
+          {
+            "context": "PR Merge Gate",
+            "integration_id": 15368
+          },
+          {
+            "context": "Validate PR Title",
             "integration_id": 15368
           }
         ]

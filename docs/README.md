@@ -66,10 +66,6 @@ Fast path for new contributors: `make bootstrap && make demo`.
 
 - [Contributor Guide](contributors.md)
 
-### Tooling
-
-- [Postman Collection](postman_collection.json)
-
 ### Architecture Decision Records (ADRs)
 
 - [ADR 0001: ADR Process](adr/0001-adr-process.md)

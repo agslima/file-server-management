@@ -256,6 +256,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
+      - name: Test documentation drift checker
+        run: bash scripts/governance/test-doc-drift-check.sh
+
       - name: Doc drift check
         run: ./scripts/governance/doc-drift-check.sh
 

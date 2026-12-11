@@ -6,76 +6,96 @@ Project: File Server Management (PHP + Go)
 
 Agents working in this repository must follow these rules.
 
-**Read before editing**
+### Read before editing
+
 - Verify the file exists.
 - Read the relevant section and nearby context before modifying behavior.
 - Check for related callers/tests when changing logic.
 
-**Prefer targeted edits**
+### Prefer targeted edits
+
 - Do **not rewrite entire files** when a localized change is sufficient.
 
-**Do not hand-edit generated artifacts**
+### Do not hand-edit generated artifacts
+
 Generated files must not be manually edited.
 If a generated artifact is incorrect:
+
   1. Regenerate using the canonical repository command.
   2. Commit the regenerated output if the repository tracks it.
   3. Verify no unintended diffs remain.
 
-**Do not claim capabilities without verification**
+### Do not claim capabilities without verification
+
 Implemented capability status is defined **only** by: `docs/capability-ledger.md`
 
 If a capability claim fails its validation command:
-  - treat the capability as unverified
-  - do not present it as implemented
-  - document the discrepancy before proceeding
 
-**Do not bypass validation failures**
+- treat the capability as unverified
+- do not present it as implemented
+- document the discrepancy before proceeding
+
+### Do not bypass validation failures
+
 If a validation command fails:
-  - investigate the cause
-  - or mark the claim **unverified**
+
+- investigate the cause
+- or mark the claim **unverified**
 Do not skip validation gates.
 
-**Preserve architectural boundaries**
+### Preserve architectural boundaries
+
 System flow:
 Frontend → Backend (Laravel control plane) → File Engine (Go execution boundary)
 
 **Filesystem mutations must only occur in the File Engine.**
 Backend and frontend must not directly mutate storage.
 
-**Scoped rules override root rules**
+### Scoped rules override root rules
 
 If working within a directory containing its own `AGENTS.md`:
-  - follow the **nearest scoped AGENTS.md**
-  - even if it is stricter than this root document
+
+- the root guide applies repository-wide;
+- the nearest scoped guide adds subsystem-specific rules;
+- where instructions conflict within that subsystem, the nearest scoped guide takes precedence;
+- scoped guides do not override repository-wide security or architectural invariants unless the root guide explicitly allows it.
+
 Current scoped guides:
-  - `backend/AGENTS.md`
-  - `file-engine/AGENTS.md`
-  - `frontend/AGENTS.md`
+
+- `backend/AGENTS.md`
+- `file-engine/AGENTS.md`
+
+Do not reference a scoped guide unless the file exists in the repository.
   
 ## 2. Source of Truth Model
+
 Different documents govern different domains.
 
 | Domain | Canonical Source |
-|-----|--------------------|
+| ----- | -------------------- |
 | Implemented capability status | `docs/capability-ledger.md` |
 | Local development / bootstrap | `docs/setup.md` |
 | Subsystem rules | nearest scoped `AGENTS.md` |
 | Architecture narrative | `README.md` and deep-dive docs |
 
-**Conflict handling**
+### Conflict handling
 
 If guidance conflicts, use the canonical source for that domain: capability status -> capability ledger; local setup -> setup guide; subsystem behavior -> nearest scoped AGENTS; architecture -> README and deep-dives.
 
-If documentation conflicts:
-  1. **Capability status** is decided by the **capability ledger**.
-  2. **Subsystem behavior/workflow** is decided by the **nearest scoped AGENTS.md**.
-  3. **Local setup behavior** follows `docs/setup.md` unless a claim validation specifies otherwise.
+Instruction precedence and factual authority are different concerns:
+
+  1. Root `AGENTS.md` supplies repository-wide agent instructions.
+  2. The nearest scoped `AGENTS.md` adds or specializes instructions for its subtree; it wins only for subsystem-specific instruction conflicts.
+  3. The Capability Ledger is authoritative for implementation status and claim validation.
+  4. `docs/setup.md` is authoritative for supported local setup commands.
+  5. Architecture documents explain system design but do not override executable behavior or the ledger.
 
 When conflicts are discovered:
-  - update the lower-authority document when possible
-  - otherwise record the discrepancy during handoff.
+
+- update the lower-authority document when possible
+- otherwise record the discrepancy during handoff.
   
-## Canonical Documentation Map
+## 3.Canonical Documentation Map
 
 Agents should consult these documents first.
 
@@ -100,17 +120,18 @@ User → Frontend → Backend (Laravel control plane) → File Engine (Go API + 
 The **File Engine** is the **final execution boundary**.
 
 **Responsibilities of the File Engine:**
+
 - filesystem mutations
 - async task execution
 - upload lifecycle processing
 - worker orchestration
 
 **Backend responsibilities:**
+
 - authorization
 - orchestration
 - task tracking
 - control-plane logic
-
 
 ## 5. Capability Ledger Workflow
 
@@ -129,6 +150,7 @@ Each claim includes:
 3. Run the associated validation command before modifying behavior.
 
 Example feature areas:
+
 | **Area** | **Example Claim IDs** |
 |---|---|
 | Proto / API contract | CL-001, CL-013, CL-016 |
@@ -156,7 +178,8 @@ Use the tiered commands below when iterating locally.
 
 Run for most changes.
 
-**Proto + gateway artifacts**
+#### Proto + gateway artifacts
+
 - Proto mirror must match:
 `cmp file-engine/api/proto/fileengine.proto file-engine/proto/fileengine.proto`
 (CL-001)
@@ -171,7 +194,8 @@ test -z "$(git status --porcelain)"
 ```
 (CL-016)
 
-**File Engine**
+#### File Engine
+
 Baseline packages:
 ```bash
 cd file-engine
@@ -190,7 +214,8 @@ Local guardrail:
 `./file-engine/scripts/dev.sh`
 (CL-007)
 
-**Backend**
+#### Backend
+
 Composer metadata validation:
 ```bash
 cd backend
@@ -207,13 +232,12 @@ cd backend
 
 ### Tier 1 — Cross-service integration
 
-**Run when modifying:*"
-API envelopes
-routing
-headers
-cross-service forwarding
-task polling
-contracts
+#### Run when modifying:
+
+- API envelopes
+- routing and headers
+- cross-service forwarding
+- task polling and service contracts
 
 ```bash
 docker compose up -d
@@ -230,19 +254,19 @@ docker compose down -v
 
 ### Tier 2 — Runtime / dependency checks
 
-**Run when modifying:**
+#### Run when modifying:
+
 container images
 dependency versions
 bootstrap logic
 test harnesses
 
 ```bash
-docker compose run --rm --no-deps backend \
-sh -lc 'composer install --no-interaction && ./vendor/bin/phpunit -c phpunit.xml'
+docker compose run --rm --no-deps backend sh -c "composer install --no-interaction --prefer-dist && ./scripts/smoke.sh"
+
 ```
 (CL-031)
-Use: `docker compose build --pull` when testing base-image changes or reproducing CI environments.
-
+The backend image must already contain Composer dependencies before this smoke command is run. This is the same smoke entrypoint invoked by `scripts/ledger-baseline.sh`. Use `docker compose build --pull` when testing base-image changes or reproducing CI environments.
 
 ## 7. Adversarial Review & Change Verification
 
@@ -287,31 +311,36 @@ Scale review depth according to change complexity, blast radius, and security im
 
 Additional specialist reviews are required when applicable:
 
-**Security review**
+#### Security review
+
 - Authentication, authorization, RBAC, and tenant isolation.
 - Filesystem operations, path normalization, and symlink handling.
 - Upload lifecycle, quarantine, and malware scanning.
 - Storage adapters and access policies.
 - Secrets, identity, and sensitive-data handling.
 
-**Security hardening review**
+#### Security hardening review
+
 - Changes involving filesystem syscalls, path resolution, permissions, symlinks, or storage isolation.
 - Investigate safer APIs, restrictive syscall flags, atomic operations, and least-privilege enforcement.
 
-**Performance regression review**
+#### Performance regression review
+
 - Upload/download streaming.
 - Filesystem traversal and metadata operations.
 - Storage adapters.
 - Database-intensive operations.
 - Redis queues, worker concurrency, and high-throughput paths.
 
-**API and contract review**
+#### API and contract review
+
 - Protobuf definitions and generated artifacts.
 - gRPC and HTTP/JSON gateway behavior.
 - Laravel-to-Go communication.
 - Request/response compatibility and error semantics.
 
-**Infrastructure and supply-chain review**
+#### Infrastructure and supply-chain review
+
 - Dockerfiles, container permissions, and network exposure.
 - GitHub Actions, dependency updates, and CI/CD security.
 - Image provenance, vulnerability scanning, and deployment configuration.
@@ -472,7 +501,6 @@ Do not:
 - mix formatting-only changes with logic changes
 - bypass failing validation gates
 - include personal or sensitive data in tests or docs
-
 
 ## 12. Rapid Iteration Guardrails
 

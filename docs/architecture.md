@@ -227,6 +227,7 @@ Baseline onboarding is `./file-engine/scripts/dev.sh`; repository-root `docker-c
 ---
 
 ## Open Decisions / TODO (must be finalized via ADRs)
+
 - Redis vs Kafka as primary queue
 - REST vs gRPC between Laravel ↔ Go
 - Path tokenization scheme (server-issued references)

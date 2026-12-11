@@ -2,16 +2,15 @@
 
 Scope: `backend/` (Laravel control-plane scaffold)
 
-## Read this first
+## Instruction precedence and source of truth
 
-For any work in `backend/`, use these sources in order:
+- The repository-root `AGENTS.md` applies to all backend work.
+- This nearest scoped guide (`backend/AGENTS.md`) adds backend-specific rules and takes precedence only when a backend-specific instruction conflicts with a general instruction in the root guide.
+- The Capability Ledger (`docs/capability-ledger.md`) is authoritative for implementation status and claim validations; it is not an instruction-precedence document.
+- `docs/setup.md` is authoritative for supported local setup commands.
+- `README.md` and `docs/governance.md` provide project context; they do not override the root or scoped agent instructions.
 
-1. `docs/capability-ledger.md` (canonical implemented-vs-target status)
-2. `README.md` (project architecture and current maturity framing)
-3. `AGENTS.md` (repo-wide operating conventions)
-4. `docs/governance.md` (governance workflows and review cadence)
-
-If guidance conflicts, prefer the same order above.
+Do not interpret this ordering as allowing backend-specific guidance to weaken repository-wide security or architectural invariants.
 
 ## Backend reality check (important)
 
@@ -33,31 +32,35 @@ If guidance conflicts, prefer the same order above.
 
 When reviewing backend changes, prioritize:
 
-**Authorization and identity**
+#### Authorization and identity
+
 - Authentication and authorization enforcement.
 - Tenant isolation and ownership validation.
 - Prevention of client-controlled privilege escalation.
 - Consistency between backend identity and File Engine identity.
 
-**API boundaries**
+#### **API boundaries**
 - Request validation and Form Request usage.
 - Incorrect HTTP status codes and error responses.
 - API contract compatibility.
 - Safe propagation of correlation and tracing headers.
 
-**Control-plane orchestration**
+#### **Control-plane orchestration**
+
 - Correct task creation and status tracking.
 - Failure handling when the File Engine is unavailable.
 - Retry behavior and duplicate requests.
 - Timeout handling and partial failures.
 
-**Database integrity**
+#### **Database integrity**
+
 - Transaction boundaries.
 - Migration reversibility.
 - Referential integrity.
 - Concurrent updates and inconsistent task states.
 
-**Security and observability**
+#### **Security and observability**
+
 - Sensitive information exposure.
 - Secret and token leakage.
 - Auditability of privileged operations.

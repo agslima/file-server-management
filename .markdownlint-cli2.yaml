@@ -1,15 +1,22 @@
+# .markdownlint-cli2.yaml
 config:
   default: true
+  # Disable line-length limits (prevents noise on tables with long CLI commands)
   MD013: false
-  MD007: false
-  MD031: false
-  MD032: false
+  # Allow inline HTML tags (e.g., <details>, <br>)
   MD033: false
-  MD040: false
-  MD041: false
-  MD060: false
-  MD024:
-    allow_different_nesting: true
+  # Flag bold/italic standalone lines used instead of headings
+  MD036: true
+  # Enforce consistent table column counts (catches unescaped pipes)
+  MD056: true
 
+# Files to lint when running `markdownlint-cli2` without arguments
+globs:
+  - "**/*.md"
+
+# Directories and files to exclude
 ignores:
-  - "target/**"
+  - "node_modules/**"
+  - "vendor/**"
+  - "**/artifacts/**"
+  - "CHANGELOG.md"

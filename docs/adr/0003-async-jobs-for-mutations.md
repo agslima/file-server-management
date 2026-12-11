@@ -1,6 +1,6 @@
 # ADR 0003: Use Asynchronous Jobs for Filesystem Mutations
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-01-28
 
 ## Context
