@@ -4,7 +4,7 @@
 [//]: # (review_cadence: Per release)
 [//]: # (last_reviewed: 2026-12-11)
 
-This document defines the repository-wide methodology for adversarial review. It complements, but does not replace, the [Gauntlet](gauntlet.md), [Risk Profiles](risk-profiles.md), [Formal Invariants](formal-invariants.md), [Capability Ledger](../capability-ledger.md), and [Threat Model](../threat-model.md).
+This document defines the repository-wide methodology for adversarial review. It complements, but does not replace, the [Gauntlet](gauntlet.md), [Risk Profiles](risk-profiles.md), [Critical Domain Invariants](invariants.md) and [Formal Methods](formal-methods.md), [Capability Ledger](../capability-ledger.md), and [Threat Model](../threat-model.md).
 
 The objective is to find defects that ordinary implementation and happy-path validation may miss: security vulnerabilities, invalid assumptions, missing failure-path coverage, architectural violations, and regressions. Review changes as if they may be merged unless explicitly identified as exploratory.
 
@@ -172,7 +172,7 @@ Stop additional review rounds when no new actionable findings emerge and remaini
 
 - [Risk Profiles](risk-profiles.md) determine the minimum review/verification depth.
 - [The Gauntlet](gauntlet.md) defines cumulative verification levels and evidence expectations.
-- [Formal Invariants](formal-invariants.md) governs selection and interpretation of formal models and proofs.
+- [Critical Domain Invariants](invariants.md) defines normative domain guarantees; [Formal Methods](formal-methods.md) governs modeling, proof interpretation, and implementation-conformance arguments.
 - The [Capability Ledger](../capability-ledger.md) remains the only source of truth for capability status and claim-to-evidence traceability.
 - The [Threat Model](../threat-model.md) remains authoritative for threats, assets, trust boundaries, and threat/control analysis.
 - Root and scoped `AGENTS.md` files provide agent operating instructions. They may specialize this methodology but must not weaken repository-wide security or architectural invariants.
