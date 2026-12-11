@@ -15,7 +15,7 @@ Risk profiles determine the minimum Gauntlet depth for a change. Classify the ch
 | **R2 — High** | Changes affecting authentication/authorization, tenant-scoped data, uploads, storage adapters, async execution, auditability, secrets, dependency/supply-chain controls, deployment exposure, or operational recovery. | **L3** |
 | **R3 — Critical** | Changes that can cross tenant boundaries, bypass final authorization, escape storage roots, promote unscanned content, corrupt/delete protected data, forge or suppress material audit evidence, or alter a critical security invariant. | **L4** |
 
-The minimum level is cumulative: R2 requires L1–L3, and R3 requires L1–L4.
+The minimum level is cumulative: R2 requires L1–L3, and R3 requires L1–L4. For R3, L4 currently means an explicit invariant-focused assurance argument, adversarial evidence, assumptions/limitations, and implementation-conformance review. A theorem-prover proof is not a repository-wide prerequisite: formal-proof tooling and CI enforcement are deferred, and a formal model is introduced only when selected for a specific invariant.
 
 ## Classification rules
 
