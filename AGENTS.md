@@ -103,7 +103,7 @@ Agents should consult these documents first.
 | Task | Canonical Location |
 |-----|--------------------|
 | Feature truth / implemented status and verification traceability | `docs/capability-ledger.md` |
-| Gauntlet, risk profiles, formal invariants, adversarial review | `docs/verification/README.md` |
+| Gauntlet, risk profiles, formal invariants, adversarial review, and multi-agent workflows | `docs/verification/README.md` |
 | Project overview | `README.md` |
 | Setup and local dev | `docs/setup.md` |
 | File Engine subsystem guide | `file-engine/AGENTS.md` |
@@ -111,6 +111,8 @@ Agents should consult these documents first.
 
 **Rule:** When uncertain, start with the Capability Ledger and follow its validation commands.
 - If a task affects filesystem mutations, treat `file-engine/` as the authority.
+
+Agent collaboration and role handoffs are described in [Multi-Agent Verification Workflows](docs/verification/agent-workflows.md). These workflows do not replace human accountability or repository review controls.
 
 ## 4. Architecture Overview
 
