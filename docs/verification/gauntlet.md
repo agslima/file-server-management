@@ -4,6 +4,11 @@
 [//]: # (review_cadence: Per release)
 [//]: # (last_reviewed: 2026-12-11)
 
+<p align="center">
+  <img src="../assets/48297.webp" alt="the gauntlet" width="150"/>
+  <br>
+</p>
+
 The Gauntlet is the repository's layered acceptance model. It asks for evidence proportional to risk and confidence required. It is not a single test command, a universal numeric score, or a claim that all four levels are currently automated.
 
 ## Cumulative levels
