@@ -62,6 +62,7 @@ If working within a directory containing its own `AGENTS.md`:
 
 Current scoped guides:
 
+- `.github/AGENTS.md`
 - `backend/AGENTS.md`
 - `file-engine/AGENTS.md`
 
@@ -77,6 +78,7 @@ Different documents govern different domains.
 | Verification levels, risk profiles, formal-invariant policy, and adversarial-review methodology | `docs/verification/README.md` and linked policy documents |
 | Local development / bootstrap | `docs/setup.md` |
 | Subsystem rules | nearest scoped `AGENTS.md` |
+| GitHub workflows, actions, ownership metadata, and PR templates | `.github/AGENTS.md` |
 | Architecture narrative | `README.md` and deep-dive docs |
 
 ### Conflict handling
@@ -108,6 +110,7 @@ Agents should consult these documents first.
 | Setup and local dev | `docs/setup.md` |
 | File Engine subsystem guide | `file-engine/AGENTS.md` |
 | Backend subsystem guide | `backend/AGENTS.md` |
+| GitHub automation and repository governance | `.github/AGENTS.md` |
 
 **Rule:** When uncertain, start with the Capability Ledger and follow its validation commands.
 - If a task affects filesystem mutations, treat `file-engine/` as the authority.
