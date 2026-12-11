@@ -166,7 +166,7 @@ The Capability Ledger remains the single claim-to-validation and verification-tr
 | **R3 / L4 — Critical** | CL-012, CL-014, CL-015, CL-025, CL-033, CL-042, CL-046, CL-055, CL-067 | INV-TENANT, INV-AUTHZ, INV-PATH, INV-LIFECYCLE, INV-MUTATION | Tenant boundary, final authorization, path confinement, scan-gated promotion, and protected mutation denial/atomicity. L4 formal reasoning is reserved for changes to the invariant itself; it is not retroactively asserted for existing tests. |
 | **R2 / L3 — High** | CL-022, CL-032, CL-035, CL-037, CL-040, CL-043, CL-045, CL-047, CL-049, CL-056, CL-058, CL-059, CL-063, CL-064, CL-066, CL-068, CL-070, CL-072 | INV-LIFECYCLE, INV-MUTATION, INV-PATH, INV-AUDIT, as applicable | Negative/failure-path testing, audit integrity and attribution, storage contract behavior, scanner failures, async retries/idempotency, durability/recovery, and supply-chain/deployment controls. |
 
-Invariant definitions and the initial claim-to-invariant mapping are in [`formal-invariants.md`](verification/formal-invariants.md). These mappings are intentionally many-to-many and should be updated when claim scope or architecture changes.
+Normative invariant definitions and the initial claim-to-invariant mapping are in [`invariants.md`](verification/invariants.md); the modeling and assurance policy is in [`formal-methods.md`](verification/formal-methods.md). These mappings are intentionally many-to-many and are traceability references, not proof coverage. Update them when claim scope or architecture changes.
 
 ### Change-level evidence record
 
