@@ -66,7 +66,7 @@ Current scoped guides:
 - `file-engine/AGENTS.md`
 
 Do not reference a scoped guide unless the file exists in the repository.
-  
+
 ## 2. Source of Truth Model
 
 Different documents govern different domains.
@@ -74,7 +74,7 @@ Different documents govern different domains.
 | Domain | Canonical Source |
 | ----- | -------------------- |
 | Implemented capability status and claim traceability | `docs/capability-ledger.md` |
-| Verification levels, risk profiles, formal-invariant policy | `docs/verification/README.md` |
+| Verification levels, risk profiles, formal-invariant policy, and adversarial-review methodology | `docs/verification/README.md` and linked policy documents |
 | Local development / bootstrap | `docs/setup.md` |
 | Subsystem rules | nearest scoped `AGENTS.md` |
 | Architecture narrative | `README.md` and deep-dive docs |
@@ -85,25 +85,25 @@ If guidance conflicts, use the canonical source for that domain: capability stat
 
 Instruction precedence and factual authority are different concerns:
 
-  1. Root `AGENTS.md` supplies repository-wide agent instructions.
-  2. The nearest scoped `AGENTS.md` adds or specializes instructions for its subtree; it wins only for subsystem-specific instruction conflicts.
-  3. The Capability Ledger is authoritative for implementation status and claim validation.
-  4. `docs/setup.md` is authoritative for supported local setup commands.
-  5. Architecture documents explain system design but do not override executable behavior or the ledger.
+1. Root `AGENTS.md` supplies repository-wide agent instructions.
+2. The nearest scoped `AGENTS.md` adds or specializes instructions for its subtree; it wins only for subsystem-specific instruction conflicts.
+3. The Capability Ledger is authoritative for implementation status and claim validation.
+4. `docs/setup.md` is authoritative for supported local setup commands.
+5. Architecture documents explain system design but do not override executable behavior or the ledger.
 
 When conflicts are discovered:
 
 - update the lower-authority document when possible
 - otherwise record the discrepancy during handoff.
-  
-## 3.Canonical Documentation Map
+
+## 3. Canonical Documentation Map
 
 Agents should consult these documents first.
 
 | Task | Canonical Location |
 |-----|--------------------|
 | Feature truth / implemented status and verification traceability | `docs/capability-ledger.md` |
-| Gauntlet, risk profile, formal invariant policy | `docs/verification/README.md` |
+| Gauntlet, risk profiles, formal invariants, adversarial review | `docs/verification/README.md` |
 | Project overview | `README.md` |
 | Setup and local dev | `docs/setup.md` |
 | File Engine subsystem guide | `file-engine/AGENTS.md` |
@@ -258,155 +258,34 @@ docker compose down -v
 
 #### Run when modifying:
 
-container images
-dependency versions
-bootstrap logic
-test harnesses
+- container images
+- dependency versions
+- bootstrap logic
+- test harnesses
 
 ```bash
 docker compose run --rm --no-deps backend sh -c "composer install --no-interaction --prefer-dist && ./scripts/smoke.sh"
-
 ```
 (CL-031)
+
 The backend image must already contain Composer dependencies before this smoke command is run. This is the same smoke entrypoint invoked by `scripts/ledger-baseline.sh`. Use `docker compose build --pull` when testing base-image changes or reproducing CI environments.
 
-## 7. Adversarial Review & Change Verification
+## 7. Adversarial Review — Mandatory Operating Rules
 
-### Purpose
+The canonical methodology is [Adversarial Review & Change Verification](docs/verification/adversarial-review.md). Agents must follow it together with the applicable [risk profile](docs/verification/risk-profiles.md) and [Gauntlet level](docs/verification/gauntlet.md).
 
-Every meaningful change must undergo a critical review before being reported as complete.
+At minimum:
 
-The objective is to identify defects that ordinary implementation and validation may miss, particularly security vulnerabilities, incorrect assumptions, missing test coverage, architectural violations, and unintended regressions.
+- Every meaningful change receives a review proportionate to its risk; documentation-only and test-only changes receive a proportionate lightweight review.
+- Review implementation changes after relevant build, test, lint, and static-analysis checks have run; review earlier when a design-stage security question needs investigation.
+- Cover correctness, security, testing, architecture/maintainability, and affected contracts/documentation.
+- Trigger specialist review for security-sensitive, filesystem, upload/scanning, performance/resilience, API/contract, infrastructure, and supply-chain changes as applicable.
+- Validate findings against implementation evidence; record severity, confidence, disposition, and rationale for material deferrals or rejections.
+- Revalidate affected checks after remediation. Do not report unexecuted or failed checks as passing.
+- Prefer an independent reviewer where available. AI-assisted review is supplementary and never counts as independent human approval.
+- If no independent human reviewer is available, perform and disclose adversarial self-review; do not fabricate independence or impose an impossible approval requirement.
 
-Assume changes may be merged upstream unless explicitly stated otherwise.
-
-### Review Timing
-
-Perform adversarial review only when:
-
-1. Implementation is complete.
-2. Build and relevant tests have been executed.
-3. Applicable lint and static analysis checks have been executed.
-4. The change is ready for handoff.
-
-Do not perform final adversarial review on intermediate edits.
-
-Skip the full review process when:
-
-- The change is purely exploratory and will not be merged.
-- The human explicitly requests that review be skipped.
-- The change is documentation-only or test-only, in which case perform the relevant lightweight review.
-
-### Core Review Requirements
-
-Every non-documentation implementation change must receive a review covering:
-
-1. **Correctness:** Identify logical errors, incorrect assumptions, missing edge cases, race conditions, and unintended behavior.
-2. **Security:** Investigate vulnerabilities, authorization bypasses, tenant isolation failures, unsafe input handling, and weakened security controls.
-3. **Testing:** Identify missing positive, negative, boundary, failure-recovery, concurrency, and compatibility test cases.
-4. **Maintainability:** Identify architectural violations, unnecessary complexity, duplicated logic, and deviations from repository conventions.
-5. **Documentation:** Identify existing documentation, API contracts, and capability claims invalidated by the change.
-
-Scale review depth according to change complexity, blast radius, and security impact.
-
-### Specialist Review Triggers
-
-Additional specialist reviews are required when applicable:
-
-#### Security review
-
-- Authentication, authorization, RBAC, and tenant isolation.
-- Filesystem operations, path normalization, and symlink handling.
-- Upload lifecycle, quarantine, and malware scanning.
-- Storage adapters and access policies.
-- Secrets, identity, and sensitive-data handling.
-
-#### Security hardening review
-
-- Changes involving filesystem syscalls, path resolution, permissions, symlinks, or storage isolation.
-- Investigate safer APIs, restrictive syscall flags, atomic operations, and least-privilege enforcement.
-
-#### Performance regression review
-
-- Upload/download streaming.
-- Filesystem traversal and metadata operations.
-- Storage adapters.
-- Database-intensive operations.
-- Redis queues, worker concurrency, and high-throughput paths.
-
-#### API and contract review
-
-- Protobuf definitions and generated artifacts.
-- gRPC and HTTP/JSON gateway behavior.
-- Laravel-to-Go communication.
-- Request/response compatibility and error semantics.
-
-#### Infrastructure and supply-chain review
-
-- Dockerfiles, container permissions, and network exposure.
-- GitHub Actions, dependency updates, and CI/CD security.
-- Image provenance, vulnerability scanning, and deployment configuration.
-
-### Independent Reviewer Guidelines
-
-When independent reviewers or sub-agents are available:
-
-- Assign review responsibilities according to the affected components.
-- Prefer independent reviewers who were not responsible for the implementation.
-- Initially provide only the changed files and the specific review objective.
-- Do not disclose implementation assumptions unless additional context is needed.
-- Require findings to reference concrete code locations and explain their impact.
-
-Do not require multiple reviewers for trivial changes. Use additional reviewers when the risk or complexity justifies their cost.
-
-If independent reviewers are unavailable, perform an explicit adversarial self-review and disclose this limitation in the handoff.
-
-### Findings Evaluation
-
-Classify findings using the following severity levels:
-
-- **Critical:** Exploitable security vulnerability, major authorization bypass, or serious data-integrity failure.
-- **High:** Significant correctness, security, or reliability defect.
-- **Medium:** Meaningful weakness, missing coverage, or maintainability concern.
-- **Low:** Minor improvement or non-blocking observation.
-
-For every actionable finding:
-
-1. Verify it against the actual implementation.
-2. Determine whether it is within the intended scope.
-3. Fix confirmed defects or document justified deferrals.
-4. Record disputed findings with supporting reasoning.
-5. Do not silently dismiss material security or correctness concerns.
-
-Reviewers must not modify the main working tree. If additional modifications are required to verify a finding, use an isolated worktree when available.
-
-### Revalidation After Review
-
-After applying review findings:
-
-- Re-run relevant build and test commands.
-- Re-run applicable lint and static analysis.
-- Re-run claim-specific Capability Ledger validations.
-- Re-run integration tests when cross-component behavior is affected.
-- Run benchmarks when changes may materially affect performance.
-
-Do not report a change as fully validated if required checks were not executed or failed.
-
-### Review Completion and Handoff
-
-Before reporting completion, summarize:
-
-1. Review scope and reviewer responsibilities.
-2. Reviewers used, if available.
-3. Findings identified and corrections applied.
-4. Findings rejected or deferred, with justification.
-5. Any reviewers or checks not executed and why.
-6. Final validation results.
-7. Remaining risks and unknowns.
-
-Stop additional review rounds when no new actionable findings emerge and remaining observations only repeat previously evaluated concerns.
-
-The final implementation report must distinguish verified behavior from assumptions and unverified capabilities.
+Scoped guides may add subsystem-specific review triggers and techniques. They must not weaken these repository-wide requirements or security/architectural invariants.
 
 ## 8. Language and Code Conventions
 
@@ -426,7 +305,7 @@ Prefer:
 ### PHP / Laravel (Backend)
 
 Prefer:
-- `declare(strict_types=1)`;
+- `declare(strict_types=1);`
 
 Follow:
 - PSR-4 structure
@@ -487,7 +366,7 @@ Prefer structured logging fields such as:
 - `file-engine/` Go data-plane
 - `frontend/` demo console
 - `docs/` architecture/setup/security/api references/ADR
-- `scripts/` validation, drill, and helper scripts 
+- `scripts/` validation, drill, and helper scripts
 - `docker-compose.yml` canonical multi-service dev stack
 
 ## 11. Anti-Patterns (Do Not)
@@ -517,11 +396,10 @@ leave an explicit **TODO with verification context** rather than hidden assumpti
 
 ## 13. Handoff Template
 
-When ending work or handing off changes include:
+When ending work or handing off include:
 
 1. **What changed**
 2. **What did not change** (intentional scope)
-4. **Config or environment changes**
-5. **Validation performed and results**
-6. **Remaining risks or unknowns**
-7. **Recommended next action**
+3. **Validation performed and results**
+4. **Remaining risks or unknowns**
+5. **Recommended next action**

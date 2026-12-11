@@ -11,6 +11,7 @@ This directory defines how changes are verified before their claims are promoted
 - [The Gauntlet](gauntlet.md) — cumulative verification levels, evidence expectations, and promotion discipline.
 - [Risk Profiles](risk-profiles.md) — how to classify a change and select the minimum verification depth.
 - [Formal Invariants](formal-invariants.md) — the hybrid executable-test/formal-model strategy and candidate invariants.
+- [Adversarial Review](adversarial-review.md) — review principles, specialist triggers, findings, reviewer independence, and revalidation.
 
 ## Sources of truth
 
@@ -18,6 +19,7 @@ This directory defines how changes are verified before their claims are promoted
 - [Threat Model](../threat-model.md) remains authoritative for threats, trust boundaries, assets, and threat/control analysis.
 - [ADRs](../adr/) record accepted or proposed architectural decisions.
 - The Gauntlet and risk profiles define verification policy; they do not assert that a test, control, or formal proof already exists.
+- Adversarial review defines how reviewers challenge changes and report findings; it does not establish that a capability is implemented or validated.
 
 ## Core rules
 
@@ -26,6 +28,7 @@ This directory defines how changes are verified before their claims are promoted
 3. Evidence must identify what was run, against which change, and what result was observed. A command listed in the Capability Ledger is not proof that it ran for a particular PR.
 4. A claim is not promoted because documentation or a model exists. The implementation and its observable behavior must be verified.
 5. Use formal methods selectively for small, critical invariants. A formal model is not proof that Go/PHP code conforms to it; correspondence requires separate implementation-level evidence.
+6. Review depth follows the highest applicable risk profile. AI-assisted review is supplementary and does not substitute for independent human review.
 
 ## Scope of this baseline
 
