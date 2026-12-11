@@ -52,32 +52,30 @@ Legend:
 
 ## Documentation map
 
-**Architecture & Implementation:**
+### **Architecture & Implementation:**
 
-- **API Reference:** [`docs/api-reference.md`](docs/api-reference.md)
-- **API Versioning Policy:** [`docs/api-versioning-policy.md`](docs/api-versioning-policy.md)
-- **Client SDKs (thin):** [`docs/client-sdks.md`](docs/client-sdks.md)
 - **Architecture Overview:** [`docs/architecture.md`](docs/architecture.md)
-- **Architecture Boundaries:** [`docs/architecture_boundaries.md`](docs/architecture_boundaries.md)
-- **Auth Model (RBAC/JWT):** [`docs/auth.md`](docs/auth.md)
 - **Threat Model:** [`docs/threat-model.md`](docs/threat-model.md)
 - **Observability:** [`docs/observability.md`](docs/observability.md)
 - **Roadmap (staged milestones):** [`docs/roadmap.md`](docs/roadmap.md)
 - **Setup/onboarding guide:** [`docs/setup.md`](docs/setup.md)
 - **Decisions and rationale:** [`docs/adr`](docs/adr)
 
-**Governance & Status:**
+### **Governance & Status:**
 
 - **Capability Ledger (Truth):** [`docs/capability-ledger.md`](docs/capability-ledger.md)
-- **Route maturity matrix:** [`docs/route-maturity-matrix.md`](docs/route-maturity-matrix.md)
 - **Governance (merge gates):** [`docs/governance.md`](docs/governance.md)
-- **Branch protection mapping:** [`docs/branch-protection-mapping.md`](docs/branch-protection-mapping.md)
 - **Verification architecture:** [`docs/verification/README.md`](docs/verification/README.md)
-  - Risk selection and evidence depth: [`docs/verification/risk-profiles.md`](docs/verification/risk-profiles.md), [`docs/verification/gauntlet.md`](docs/verification/gauntlet.md)
-  - Review and agent collaboration: [`docs/verification/adversarial-review.md`](docs/verification/adversarial-review.md), [`docs/verification/agent-workflows.md`](docs/verification/agent-workflows.md)
-  - Critical guarantees and formal assurance: [`docs/verification/invariants.md`](docs/verification/invariants.md), [`docs/verification/formal-methods.md`](docs/verification/formal-methods.md)
 
+  
 <!--
+- **Auth Model (RBAC/JWT):** [`docs/auth.md`](docs/auth.md)
+- **Architecture Boundaries:** [`docs/architecture_boundaries.md`](docs/architecture_boundaries.md de pro)
+
+- **API Reference:** [`docs/api-reference.md`](docs/api-reference.md)
+- **API Versioning Policy:** [`docs/api-versioning-policy.md`](docs/api-versioning-policy.md)
+- **Client SDKs (thin):** [`docs/client-sdks.md`](docs/client-sdks.md)
+
 > [!Warning]
 > If guidance conflicts, use the canonical source for that domain: capability status -> capability ledger; local setup -> setup guide; subsystem behavior -> nearest scoped AGENTS; architecture -> README and deep-dives.
 -->
