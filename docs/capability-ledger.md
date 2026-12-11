@@ -150,7 +150,7 @@ When a workflow, job, or script changes, update this section and the correspondi
 
 ## Verification traceability (Gauntlet + risk profile)
 
-The Capability Ledger remains the single claim-to-validation and verification-traceability hub. The policy definitions live in [`docs/verification/`](verification/README.md); this section binds those policies to the existing claim IDs. It is not a second ledger.
+The Capability Ledger remains the single claim-to-validation and verification-traceability hub. The policy definitions live in [`docs/verification/`](verification/README.md); this section binds those policies to the existing claim IDs. It is not a second ledger. The [PR handoff template](../.github/pull_request_template.md) collects change-level evidence, while [Multi-Agent Verification Workflows](verification/agent-workflows.md) defines role handoffs and disclosure; neither replaces the claim rows or creates another registry.
 
 ### Default and overrides
 
