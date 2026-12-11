@@ -72,6 +72,7 @@ Legend:
 - **Route maturity matrix:** [`docs/route-maturity-matrix.md`](docs/route-maturity-matrix.md)
 - **Governance (merge gates):** [`docs/governance.md`](docs/governance.md)
 - **Branch protection mapping:** [`docs/branch-protection-mapping.md`](docs/branch-protection-mapping.md)
+- **Verification strategy:** [`docs/verification/README.md`](docs/verification/README.md)
 
 <!--
 > [!Warning]
