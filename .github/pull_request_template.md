@@ -114,7 +114,7 @@ Review findings
 | Critical | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected |
 | High | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected |
 | Medium | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected |
-| Low | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected | 
+| Low | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected |
 
 Review roles and handoff:
 
