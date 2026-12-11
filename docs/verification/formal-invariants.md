@@ -44,6 +44,6 @@ The mapping is a starting point, not proof coverage. A claim may relate to more 
 
 ## Deferred implementation
 
-This repository does not yet mandate a theorem prover, model checker, formal specification language, proof artifact layout, or proof CI gate. No Lean proof or implementation-conformance claim is introduced by this policy PR.
+This repository does not yet mandate a theorem prover, model checker, formal specification language, proof artifact layout, or proof CI gate. No Lean proof or implementation-conformance claim is introduced by this policy PR. L4 can currently be supported by a documented invariant argument, adversarial tests, and implementation-conformance review; an actual formal proof is a targeted future enhancement, not an automatic merge prerequisite.
 
 The first formalization should be selected by a concrete risk review, kept narrowly scoped, and accompanied by a plan for linking the model to executable tests and implementation behavior. A model without conformance evidence must not be represented as proof of the deployed system.
