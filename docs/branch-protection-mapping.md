@@ -9,6 +9,12 @@ the required checks. The checked-in declarative snapshot is
 `.github/rulesets/branch-rules.json`; the live GitHub ruleset must be kept
 synchronized with it.
 
+## Relationship to verification policy
+
+The [Verification Strategy](verification/README.md) defines the broader risk-based verification and review process, including the [Gauntlet](verification/gauntlet.md), [risk profiles](verification/risk-profiles.md), [adversarial review](verification/adversarial-review.md), [critical domain invariants](verification/invariants.md), and [formal-methods policy](verification/formal-methods.md). The [Capability Ledger](capability-ledger.md) remains authoritative for capability claims and evidence; the [Threat Model](threat-model.md) remains authoritative for threat analysis.
+
+This mapping describes only the checks enforced by the active branch ruleset. Passing required status checks does not, by itself, establish that every risk-selected verification activity was performed, that all domain invariants are implemented, or that a formal model matches production behavior. PR evidence and review remain governed by the canonical verification policy.
+
 ## Required status checks
 
 | Required context | Producer / enforcement | Policy |
