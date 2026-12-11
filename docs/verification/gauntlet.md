@@ -12,12 +12,12 @@ Each level includes the expectations of all lower levels. A change classified at
 
 | Level | Purpose | Expected evidence |
 | :-- | :-- | :-- |
-| **L1 — Fast feedback** | Catch local defects quickly and consistently. | Formatting, lint/static checks, type/build checks where applicable, focused unit tests, generated-artifact cleanliness, and basic repository guardrails relevant to the change. |
-| **L2 — Behavioral acceptance** | Prove externally observable behavior and contracts. | Behavior-focused tests, Gherkin-style acceptance scenarios where useful, API/contract tests, integration/E2E tests, state-transition assertions, and regression cases for the changed behavior. |
-| **L3 — Adversarial assurance** | Challenge security and failure assumptions. | Negative tests, abuse cases, boundary and tenant-crossing tests, authorization-denial cases, malformed/untrusted input, replay/idempotency, concurrency/race/failure injection, and focused security review. |
+| **L1 — Fast feedback** | Catch local defects quickly and consistently. | Formatting, lint/static checks, type/build checks where applicable, focused unit tests, generated-artifact cleanliness, basic QA sanity checks, and existing coverage/quality reports for touched packages where available. Coverage is diagnostic evidence, not a standalone quality guarantee. |
+| **L2 — Behavioral acceptance** | Prove externally observable behavior and contracts. | Behavior-focused tests, Gherkin-style acceptance scenarios where useful, API/contract tests, integration/E2E tests, state-transition assertions, QA acceptance checks against user/operator expectations, and regression cases for the changed behavior. |
+| **L3 — Adversarial assurance** | Challenge security and failure assumptions. | Negative tests, abuse cases, boundary and tenant-crossing tests, authorization-denial cases, malformed/untrusted input, replay/idempotency, concurrency/race/failure injection, focused security review, and targeted mutation testing where a suitable existing/approved tool is available. Mutation testing evaluates whether tests detect seeded faults; it is not a substitute for threat analysis or behavioral tests. |
 | **L4 — High assurance / formal reasoning** | Establish confidence in a small set of critical invariants. | Explicit invariant statement, bounded formal model or proof where appropriate, assumptions and limitations, counterexample analysis, and separate evidence that the implementation conforms to the modeled behavior. |
 
-The exact techniques are selected for the change. For example, a documentation-only edit may need L1 link/drift checks, not artificial behavioral tests. A change to authorization or storage boundaries requires deeper evidence even if the diff is small.
+The exact techniques are selected for the change. Static-analysis findings, complexity/duplication indicators, and coverage trends are interpreted in context; this policy introduces no global quality, coverage, or mutation-score threshold. For example, a documentation-only edit may need L1 link/drift checks, not artificial behavioral tests. A change to authorization or storage boundaries requires deeper evidence even if the diff is small.
 
 ## Acceptance and evidence rules
 
@@ -45,4 +45,4 @@ Evidence may be recorded in the PR description, CI run, test report, or a durabl
 
 A capability may be described as implemented only when the corresponding implementation-level evidence supports the claim. For L3/L4 work, successful happy-path tests are insufficient without the required adversarial or invariant-focused evidence. A formal model is supporting evidence for the model; it does not by itself establish implementation correctness.
 
-This policy does not introduce a global coverage percentage, mutation score, or pass-count threshold. Such thresholds require demonstrated baseline reliability and a risk-based rationale before adoption.
+This policy does not introduce a global coverage percentage, mutation score, or pass-count threshold. No new mutation-testing, QA, static-analysis, or formal-methods tooling is added here. Tool adoption and enforceable thresholds require a demonstrated baseline, maintenance-cost assessment, and risk-based rationale before adoption.
