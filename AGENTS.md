@@ -275,22 +275,15 @@ docker compose run --rm --no-deps backend sh -c "composer install --no-interacti
 
 The backend image must already contain Composer dependencies before this smoke command is run. This is the same smoke entrypoint invoked by `scripts/ledger-baseline.sh`. Use `docker compose build --pull` when testing base-image changes or reproducing CI environments.
 
-## 7. Adversarial Review — Mandatory Operating Rules
+## 7. Verification and Adversarial Review
 
-The canonical methodology is [Adversarial Review & Change Verification](docs/verification/adversarial-review.md). Agents must follow it together with the applicable [risk profile](docs/verification/risk-profiles.md) and [Gauntlet level](docs/verification/gauntlet.md).
+Follow the [Verification Strategy](docs/verification/README.md) as the entry point for the canonical [risk profiles](docs/verification/risk-profiles.md), [Gauntlet](docs/verification/gauntlet.md), [adversarial-review policy](docs/verification/adversarial-review.md), [multi-agent workflows](docs/verification/agent-workflows.md), [critical domain invariants](docs/verification/invariants.md), and [formal-methods policy](docs/verification/formal-methods.md). These documents own the detailed methodology; do not duplicate or redefine it in this guide.
 
-At minimum:
-
-- Every meaningful change receives a review proportionate to its risk; documentation-only and test-only changes receive a proportionate lightweight review.
-- Review implementation changes after relevant build, test, lint, and static-analysis checks have run; review earlier when a design-stage security question needs investigation.
-- Cover correctness, security, testing, architecture/maintainability, and affected contracts/documentation.
-- Trigger specialist review for security-sensitive, filesystem, upload/scanning, performance/resilience, API/contract, infrastructure, and supply-chain changes as applicable.
-- Validate findings against implementation evidence; record severity, confidence, disposition, and rationale for material deferrals or rejections.
-- Revalidate affected checks after remediation. Do not report unexecuted or failed checks as passing.
-- Prefer an independent reviewer where available. AI-assisted review is supplementary and never counts as independent human approval.
-- If no independent human reviewer is available, perform and disclose adversarial self-review; do not fabricate independence or impose an impossible approval requirement.
-
-Scoped guides may add subsystem-specific review triggers and techniques. They must not weaken these repository-wide requirements or security/architectural invariants.
+- Classify each change by its highest credible risk and apply the corresponding cumulative verification level.
+- Record affected Capability Ledger claims and invariant IDs where applicable; the ledger remains authoritative for claim status and evidence.
+- Report exact checks and observed outcomes. Never imply that configured or documented checks were executed when they were not.
+- Prefer independent human review where available. If unavailable, disclose and perform adversarial self-review; AI/model diversity is not independent human approval.
+- Scoped guides may add subsystem-specific risks and checks, but must not weaken repository-wide security, architecture, or review requirements.
 
 ## 8. Language and Code Conventions
 
