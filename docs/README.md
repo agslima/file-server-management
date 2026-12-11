@@ -15,6 +15,7 @@ The `docs/` directory contains project-wide documentation for the File Server Ma
 
 - [Documentation Overview (this file)](README.md)
 - [Capability Ledger (claim -> validation mapping)](capability-ledger.md)
+- [Verification Strategy (Gauntlet, risk profiles, formal invariants)](verification/README.md)
 - [Governance (merge gates)](governance.md)
 - [Branch Protection Mapping](branch-protection-mapping.md)
 - [Ownership Backup Matrix](ownership-backup-matrix.md)
@@ -85,6 +86,7 @@ Assign owners and review cadence to prevent silent drift. Owners are roles (not 
 | :-- | :-- | :-- |
 | `docs/README.md` | Docs Maintainer | Quarterly |
 | `docs/capability-ledger.md` | Project Maintainers | Per release |
+| `docs/verification/README.md` and policy documents | Engineering Governance | Per release |
 | `docs/governance.md` | Project Maintainers | Quarterly |
 | `docs/branch-protection-mapping.md` | Project Maintainers | Quarterly |
 | `docs/ownership-backup-matrix.md` | Project Maintainers | Quarterly |
