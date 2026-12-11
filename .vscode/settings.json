@@ -1,0 +1,6 @@
+{
+    "sonarlint.connectedMode.project": {
+        "connectionId": "agslima",
+        "projectKey": "agslima_file-server-management"
+    }
+}
