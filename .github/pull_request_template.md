@@ -24,11 +24,21 @@ Affected components:
 
 Risk assessment
 
-Select the highest applicable level.
+Select the highest applicable risk profile and its minimum cumulative Gauntlet level. Use the canonical [Risk Profiles](docs/verification/risk-profiles.md) and [Gauntlet](docs/verification/gauntlet.md); do not average risks or downgrade a change because most files are low-risk.
 
-- [ ] Level 1 — Lightweight: Documentation, comments, formatting, isolated tests, or non-behavioral changes.
-- [ ] Level 2 — Standard: Application logic, API endpoints, services, workers, configuration, or database changes.
-- [ ] Level 3 — Critical: Authentication/authorization, tenant isolation, filesystem mutations, upload quarantine/scanning, storage policies, or security-sensitive CI/CD changes.
+Risk profile:
+
+- [ ] R0 — Routine (minimum L1): no material behavior, privilege, data-integrity, or operational effect.
+- [ ] R1 — Bounded (minimum L2): limited local behavior/contract change without new trust-boundary or privilege implications.
+- [ ] R2 — High (minimum L3): authn/authz, tenant-scoped data, uploads, storage, async execution, auditability, secrets, supply chain, deployment, or recovery.
+- [ ] R3 — Critical (minimum L4): possible tenant-boundary crossing, final-authorization bypass, storage-root escape, unscanned promotion, protected-data corruption/deletion, material audit falsification, or critical-invariant change.
+
+Minimum Gauntlet level (cumulative):
+
+- [ ] L1 — Fast feedback
+- [ ] L2 — Behavioral acceptance
+- [ ] L3 — Adversarial assurance
+- [ ] L4 — High assurance / formal reasoning
 
 Risk rationale:
 
@@ -105,15 +115,28 @@ High| |
 Medium| | 
 Low| | 
 
+Review roles and handoff:
+
+- Implementer / role:
+- Adversarial reviewer / role:
+- Verification reviewer / role:
+- Documentation / traceability steward (if applicable):
+- Role overlap (identify who performed multiple roles):
+- Independent qualified human review: available / unavailable / not applicable
+- AI model/session diversity used (if applicable; not independent human approval):
+
 Review method:
 
-- [ ] Independent reviewer / sub-agent
+- [ ] Independent human reviewer
+- [ ] AI-assisted adversarial pass
 - [ ] Adversarial self-review
-- [ ] Lightweight review (Level 1)
+- [ ] Lightweight R0 review
 
 Review limitations:
 
 <!-- Identify missing independent review, unavailable tooling, or unverified assumptions. -->Post-review verification
+
+For each material check, record its actual status as passed, failed, not run, blocked, or not applicable, plus a command/workflow name and evidence pointer.
 
 - [ ] Relevant build, tests, lint, and static analysis were rerun after fixes.
 - [ ] Relevant Capability Ledger validation commands were rerun.
@@ -127,6 +150,11 @@ Documentation and operational impact
 - [ ] [`docs/setup.md`](docs/setup.md) updated when setup or local development procedures changed.
 - [ ] Relevant API, architecture, security, or operational documentation updated.
 - [ ] No documentation changes required.
+
+Human acceptance
+
+- Residual risks accepted or deferred:
+- Maintainer decision and rationale:
 
 Final checklist
 
