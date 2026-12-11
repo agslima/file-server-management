@@ -73,7 +73,8 @@ Different documents govern different domains.
 
 | Domain | Canonical Source |
 | ----- | -------------------- |
-| Implemented capability status | `docs/capability-ledger.md` |
+| Implemented capability status and claim traceability | `docs/capability-ledger.md` |
+| Verification levels, risk profiles, formal-invariant policy | `docs/verification/README.md` |
 | Local development / bootstrap | `docs/setup.md` |
 | Subsystem rules | nearest scoped `AGENTS.md` |
 | Architecture narrative | `README.md` and deep-dive docs |
@@ -101,7 +102,8 @@ Agents should consult these documents first.
 
 | Task | Canonical Location |
 |-----|--------------------|
-| Feature truth / implemented status | `docs/capability-ledger.md` |
+| Feature truth / implemented status and verification traceability | `docs/capability-ledger.md` |
+| Gauntlet, risk profile, formal invariant policy | `docs/verification/README.md` |
 | Project overview | `README.md` |
 | Setup and local dev | `docs/setup.md` |
 | File Engine subsystem guide | `file-engine/AGENTS.md` |

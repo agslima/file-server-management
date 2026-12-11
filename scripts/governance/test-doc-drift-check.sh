@@ -5,7 +5,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && p
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
-mkdir -p "$TMP_ROOT"/{backend,file-engine,docs/adr,scripts/governance}
+mkdir -p "$TMP_ROOT"/{backend,file-engine,docs/adr,docs/verification,scripts/governance}
 cp "$ROOT_DIR/scripts/governance/doc-drift-check.sh" "$TMP_ROOT/scripts/governance/doc-drift-check.sh"
 
 cat > "$TMP_ROOT/README.md" <<'EOF'
@@ -20,6 +20,9 @@ for doc in backend/AGENTS.md file-engine/AGENTS.md; do
 The repository-root `AGENTS.md` applies to all work.
 The nearest scoped guide adds specific rules.
 EOF
+done
+for doc in docs/verification/README.md docs/verification/gauntlet.md docs/verification/risk-profiles.md docs/verification/formal-invariants.md; do
+  : > "$TMP_ROOT/$doc"
 done
 for doc in docs/README.md docs/setup.md docs/contributors.md docs/tree.md docs/governance.md docs/branch-protection-mapping.md docs/capability-ledger.md; do
   : > "$TMP_ROOT/$doc"

@@ -17,6 +17,12 @@ DOC_FILES=(
   "docs/capability-ledger.md"
 )
 
+if [[ -d "$ROOT_DIR/docs/verification" ]]; then
+  while IFS= read -r verification_file; do
+    DOC_FILES+=("${verification_file#"$ROOT_DIR"/}")
+  done < <(find "$ROOT_DIR/docs/verification" -type f -name '*.md' -print | sort)
+fi
+
 if [[ -d "$ROOT_DIR/docs/adr" ]]; then
   while IFS= read -r adr_file; do
     DOC_FILES+=("${adr_file#"$ROOT_DIR"/}")

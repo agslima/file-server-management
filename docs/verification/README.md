@@ -1,0 +1,32 @@
+# Verification Strategy
+
+[//]: # (owner: Engineering Governance)
+[//]: # (review_cadence: Per release)
+[//]: # (last_reviewed: 2026-12-11)
+
+This directory defines how changes are verified before their claims are promoted or maintained. It is a policy and traceability layer over the repository's existing tests, CI workflows, threat model, architecture decisions, and Capability Ledger. It does not introduce a new implementation-status ledger.
+
+## Documents
+
+- [The Gauntlet](gauntlet.md) — cumulative verification levels, evidence expectations, and promotion discipline.
+- [Risk Profiles](risk-profiles.md) — how to classify a change and select the minimum verification depth.
+- [Formal Invariants](formal-invariants.md) — the hybrid executable-test/formal-model strategy and candidate invariants.
+
+## Sources of truth
+
+- [Capability Ledger](../capability-ledger.md) remains the single source of truth for capability claims, runnable validations, execution cadence, and claim-to-evidence traceability.
+- [Threat Model](../threat-model.md) remains authoritative for threats, trust boundaries, assets, and threat/control analysis.
+- [ADRs](../adr/) record accepted or proposed architectural decisions.
+- The Gauntlet and risk profiles define verification policy; they do not assert that a test, control, or formal proof already exists.
+
+## Core rules
+
+1. Classify the change by its highest credible risk, not by the size of its diff or the author's estimate of effort.
+2. Apply verification levels cumulatively: higher levels retain the lower-level checks.
+3. Evidence must identify what was run, against which change, and what result was observed. A command listed in the Capability Ledger is not proof that it ran for a particular PR.
+4. A claim is not promoted because documentation or a model exists. The implementation and its observable behavior must be verified.
+5. Use formal methods selectively for small, critical invariants. A formal model is not proof that Go/PHP code conforms to it; correspondence requires separate implementation-level evidence.
+
+## Scope of this baseline
+
+This PR establishes policy and traceability only. Existing tests, scripts, CI jobs, and formal-methods tooling remain unchanged. No new mandatory proof gate, coverage threshold, mutation-testing threshold, or repository-wide risk score is introduced.
