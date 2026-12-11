@@ -148,6 +148,38 @@ Current automated execution is limited to these explicit paths:
 
 When a workflow, job, or script changes, update this section and the corresponding claim evidence in the same PR. The aggregate merge gate verifies required job outcomes; it does not independently execute every command in this ledger.
 
+## Verification traceability (Gauntlet + risk profile)
+
+The Capability Ledger remains the single claim-to-validation and verification-traceability hub. The policy definitions live in [`docs/verification/`](verification/README.md); this section binds those policies to the existing claim IDs. It is not a second ledger.
+
+### Default and overrides
+
+- Unless an override below applies, an implementation claim has a **default R1 — Bounded / L2 — Behavioral acceptance** expectation.
+- Documentation-only or formatting-only changes may be **R0 / L1** when they do not alter security policy, claim meaning, or operational procedure.
+- The highest applicable risk trigger wins. A change may require a higher level than the default assigned to its claim.
+- The profile and level below are minimum planning expectations, not evidence that the level has already been completed for every historical implementation. Actual run status belongs in the PR/CI evidence for the relevant change.
+
+### Elevated claim mapping
+
+| Risk / minimum level | Claim IDs | Invariant references | Verification emphasis |
+| :-- | :-- | :-- | :-- |
+| **R3 / L4 — Critical** | CL-012, CL-014, CL-015, CL-025, CL-033, CL-042, CL-046, CL-055, CL-067 | INV-TENANT, INV-AUTHZ, INV-PATH, INV-LIFECYCLE, INV-MUTATION | Tenant boundary, final authorization, path confinement, scan-gated promotion, and protected mutation denial/atomicity. L4 formal reasoning is reserved for changes to the invariant itself; it is not retroactively asserted for existing tests. |
+| **R2 / L3 — High** | CL-022, CL-032, CL-035, CL-037, CL-040, CL-043, CL-045, CL-047, CL-049, CL-056, CL-058, CL-059, CL-063, CL-064, CL-066, CL-068, CL-070, CL-072 | INV-LIFECYCLE, INV-MUTATION, INV-PATH, INV-AUDIT, as applicable | Negative/failure-path testing, audit integrity and attribution, storage contract behavior, scanner failures, async retries/idempotency, durability/recovery, and supply-chain/deployment controls. |
+
+Invariant definitions and the initial claim-to-invariant mapping are in [`formal-invariants.md`](verification/formal-invariants.md). These mappings are intentionally many-to-many and should be updated when claim scope or architecture changes.
+
+### Change-level evidence record
+
+For each material PR, record the following in the PR verification section (or link to a durable CI artifact):
+
+1. risk profile (R0–R3) and rationale;
+2. required Gauntlet level (L1–L4);
+3. affected `CL-###` claim IDs and `INV-*` invariant IDs, if applicable;
+4. exact command or workflow/job/check actually run;
+5. observed result and artifact/log pointer, including required checks that were skipped, unavailable, or not run.
+
+The runnable validation in a claim row remains the reproducible check definition. The execution cadence section remains the source for whether a workflow runs that check automatically. Neither a profile assignment nor an invariant reference is proof of execution or formal verification.
+
 ## Target-state claims (documented, not baseline-validated)
 
 The following areas remain target-state and are not currently baseline-gated by CI:
