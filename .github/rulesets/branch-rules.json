@@ -55,10 +55,6 @@
             "integration_id": 57789
           },
           {
-            "context": "title-check",
-            "integration_id": 15368
-          },
-          {
             "context": "Lint Go code",
             "integration_id": 15368
           },
@@ -95,19 +91,15 @@
             "integration_id": 15368
           },
           {
-            "context": "CL-020 Docker E2E",
-            "integration_id": 15368
-          },
-          {
             "context": "Ledger Baseline Gate",
             "integration_id": 15368
           },
           {
-            "context": "OIDC Profile E2E",
+            "context": "PR Merge Gate",
             "integration_id": 15368
           },
           {
-            "context": "Upload Lifecycle E2E",
+            "context": "Validate PR Title",
             "integration_id": 15368
           }
         ]
