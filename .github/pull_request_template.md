@@ -79,7 +79,7 @@ Not applicable / not executed:
 
 <!-- Explain why an expected check was not applicable or could not be executed. -->Adversarial review
 
-Review the final diff after implementation and automated validation. Scale the depth of review to the risk level.
+Review the final diff after implementation and automated validation. Scale the depth of review to the risk level. Follow [Adversarial Review](docs/verification/adversarial-review.md) and [Multi-Agent Verification Workflows](docs/verification/agent-workflows.md); these documents define the canonical method and role handoffs.
 
 Core review
 
@@ -109,11 +109,12 @@ Review findings
 - [ ] Findings were fixed and relevant validation was rerun.
 - [ ] Deferred or disputed findings are documented below.
 
-Severity| Finding| Resolution / rationale
-Critical| | 
-High| | 
-Medium| | 
-Low| | 
+| Severity | Confidence | Finding / evidence | Disposition / rationale |
+|---|---|---|---|
+| Critical | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected |
+| High | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected |
+| Medium | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected |
+| Low | Confirmed / Probable / Speculative | | Fixed / Deferred / Rejected | 
 
 Review roles and handoff:
 
