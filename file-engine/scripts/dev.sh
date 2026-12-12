@@ -22,6 +22,9 @@ echo "[dev] running authz precedence + path normalization tests"
 go test ./internal/auth -run "TestRBACFallback|TestUserACLOverridesRBAC|TestACLPathInheritance|TestUserDenyPrecedesRoleAllowAndRBAC|TestRoleDenyPrecedesRoleAllowAtSamePath|TestClosestPathACLWinsBeforeParentACLs|TestUserACLPrecedenceOnSamePath|TestUserACLWithoutPermissionFallsThroughToRoleACL" -v
 go test ./internal/authz -run "TestExtractPathNormalizesCreateFolder|TestExtractPathRejectsTraversal|TestNormalizePathHandlesWindowsAndWhitespace|TestNormalizePathAllowsDotContainingNames|TestTenantFromPath|TestTenantFromPathRejectsNonTenantRoot|TestGRPCAuthZInterceptorListObjects" -v
 
+echo "[dev] running authz/security fuzz seed corpus"
+go test ./internal/authz ./internal/security
+
 echo "[dev] running async folder flow integration test"
 go test ./tests/integration -run TestAsyncCreateFolderFlow -v
 
