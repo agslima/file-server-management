@@ -36,7 +36,6 @@ func TestNormalizeTenantPath(t *testing.T) {
 	}
 }
 
-
 func FuzzNormalizeTenantPath(f *testing.F) {
 	for _, seed := range []string{
 		"tenants\\acme\\docs\\report.txt",
