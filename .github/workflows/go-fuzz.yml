@@ -1,0 +1,58 @@
+name: Go Fuzz Campaign
+
+on:
+  schedule:
+    - cron: '40 3 * * 1' # Weekly on Monday at 03:40 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-fuzz-campaign-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOLANG_VERSION: '1.26.x'
+
+jobs:
+  path-normalization-fuzz:
+    name: Go Fuzz Campaign (Path Normalization)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+
+      - name: Cache Go module download + build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-fuzz-${{ env.GOLANG_VERSION }}-${{ hashFiles('file-engine/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-fuzz-${{ env.GOLANG_VERSION }}-
+
+      - name: Run bounded fuzz campaigns
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "${RUNNER_TEMP}/go-fuzz-logs"
+          cd file-engine
+          go test ./internal/authz -run '^$' -fuzz '^FuzzNormalizePath$' -fuzztime=60s 2>&1 | tee "${RUNNER_TEMP}/go-fuzz-logs/normalize-path.log"
+          go test ./internal/authz -run '^$' -fuzz '^FuzzTenantFromPath$' -fuzztime=60s 2>&1 | tee "${RUNNER_TEMP}/go-fuzz-logs/tenant-from-path.log"
+          go test ./internal/security -run '^$' -fuzz '^FuzzNormalizeTenantPath$' -fuzztime=60s 2>&1 | tee "${RUNNER_TEMP}/go-fuzz-logs/normalize-tenant-path.log"
+
+      - name: Upload fuzz campaign logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v6.0.0
+        with:
+          name: go-fuzz-campaign-logs-${{ github.run_id }}
+          path: ${{ runner.temp }}/go-fuzz-logs/
+          if-no-files-found: warn
+          retention-days: 30
