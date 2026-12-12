@@ -62,13 +62,12 @@ func TestTenantFromPathRejectsNonTenantRoot(t *testing.T) {
 	}
 }
 
-
 func FuzzNormalizePath(f *testing.F) {
 	for _, seed := range []string{
 		"",
 		"/",
 		"tenants/acme/docs/report.txt",
-		\`\\tenants\\acme\\docs\\report.txt\`,
+		"\\\\tenants\\\\acme\\\\docs\\\\report.txt",
 		"/tenants/acme/../other",
 		"/tenants/acme/a..b/report.txt",
 		"//tenants///acme//docs",
