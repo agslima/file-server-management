@@ -18,15 +18,17 @@ func normalize(p string) (string, error) {
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p
 	}
-	for strings.Contains(p, "//") {
-		p = strings.ReplaceAll(p, "//", "/")
-	}
 	if slices.Contains(strings.Split(p, "/"), "..") {
 		return "", errors.New("invalid path traversal")
 	}
 	clean := path.Clean(p)
 	if clean == "." {
 		clean = "/"
+	}
+	// If path.Clean exposed leading/trailing whitespace (e.g. "/0 /" -> "/0 "),
+	// a second normalize() call would strip it and alter the path. Reject it.
+	if strings.TrimSpace(clean) != clean {
+		return "", errors.New("invalid path: trailing or leading whitespace in segment")
 	}
 	return clean, nil
 }

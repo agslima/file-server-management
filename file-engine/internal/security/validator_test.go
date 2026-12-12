@@ -56,24 +56,7 @@ func FuzzNormalizeTenantPath(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if !strings.HasPrefix(got, "/tenants/") {
-			t.Fatalf("successful normalization escaped tenant prefix: %q", got)
-		}
-		if got != path.Clean(got) {
-			t.Fatalf("normalized tenant path is not clean: %q", got)
-		}
-		if strings.Contains(got, "\\") || strings.Contains(got, "//") {
-			t.Fatalf("normalized tenant path contains a non-canonical separator: %q", got)
-		}
-		parts := strings.Split(strings.TrimPrefix(got, "/"), "/")
-		if len(parts) < 3 || parts[1] == "" {
-			t.Fatalf("successful normalization returned an incomplete tenant path: %q", got)
-		}
-		for _, segment := range parts {
-			if segment == ".." {
-				t.Fatalf("successful normalization retained traversal segment: %q", got)
-			}
-		}
+		validateFuzzNormalizedTenantPath(t, got)
 
 		again, err := NormalizeTenantPath(got)
 		if err != nil {
@@ -83,4 +66,28 @@ func FuzzNormalizeTenantPath(f *testing.F) {
 			t.Fatalf("normalization is not idempotent: first %q, second %q", got, again)
 		}
 	})
-})
+}
+
+// validateFuzzNormalizedTenantPath asserts the invariants every
+// error-free NormalizeTenantPath result must satisfy.
+func validateFuzzNormalizedTenantPath(t *testing.T, got string) {
+	t.Helper()
+	if !strings.HasPrefix(got, "/tenants/") {
+		t.Fatalf("successful normalization escaped tenant prefix: %q", got)
+	}
+	if got != path.Clean(got) {
+		t.Fatalf("normalized tenant path is not clean: %q", got)
+	}
+	if strings.Contains(got, "\\") || strings.Contains(got, "//") {
+		t.Fatalf("normalized tenant path contains a non-canonical separator: %q", got)
+	}
+	parts := strings.Split(strings.TrimPrefix(got, "/"), "/")
+	if len(parts) < 3 || parts[1] == "" {
+		t.Fatalf("successful normalization returned an incomplete tenant path: %q", got)
+	}
+	for _, segment := range parts {
+		if segment == ".." {
+			t.Fatalf("successful normalization retained traversal segment: %q", got)
+		}
+	}
+}

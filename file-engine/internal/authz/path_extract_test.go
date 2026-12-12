@@ -93,7 +93,7 @@ func FuzzNormalizePath(f *testing.F) {
 		if strings.Contains(got, "\\") || strings.Contains(got, "//") {
 			t.Fatalf("normalized path contains a non-canonical separator: %q", got)
 		}
-		for _, segment := range strings.Split(got, "/") {
+		for segment := range strings.SplitSeq(got, "/") {
 			if segment == ".." {
 				t.Fatalf("successful normalization retained traversal segment: %q", got)
 			}
@@ -140,4 +140,4 @@ func FuzzTenantFromPath(f *testing.F) {
 			t.Fatalf("tenant %q does not match normalized path %q", tenant, normalized)
 		}
 	})
-})
+}
