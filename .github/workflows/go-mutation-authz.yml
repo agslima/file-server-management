@@ -23,7 +23,11 @@ env:
 
 jobs:
   mutation-pilot:
-    name: AuthZ mutation pilot (advisory)
+    name: AuthZ mutation pilot (advisory, attempt ${{ matrix.attempt }})
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -36,7 +40,7 @@ jobs:
           cache-dependency-path: file-engine/go.sum
 
       - name: Install pinned Gremlins version
-        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v${GREMLINS_VERSION}
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}
 
       - name: Run AuthZ mutation analysis (advisory)
         id: mutation
@@ -65,6 +69,7 @@ jobs:
             echo
             echo "- Gremlins: ${GREMLINS_VERSION}"
             echo "- Go toolchain: ${GOLANG_VERSION}"
+            echo "- Attempt: ${{ matrix.attempt }} of 3"
             echo "- Step outcome: ${OUTCOME}"
             echo "- No mutation threshold is enforced; this job is not a merge gate."
             echo "- Inspect the JSON report and run log, especially any `TIMED OUT` mutants."
@@ -74,7 +79,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: authz-mutation-pilot-${{ github.run_id }}
+          name: authz-mutation-pilot-${{ github.run_id }}-attempt-${{ matrix.attempt }}
           path: ${{ runner.temp }}/mutation-artifacts/
           if-no-files-found: warn
           retention-days: 30
