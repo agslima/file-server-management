@@ -98,3 +98,62 @@ demo:
 	@echo "- Endpoint inventory: docs/generated/endpoint-inventory.md"
 	@echo "- SDK examples inventory: docs/generated/sdk-examples.md"
 	@echo "- Policy schema docs: docs/generated/policy-schema.md"
+
+# Local developer experience.
+#
+# Pinned Go dev toolset, installed idempotently into $(GOBIN_DIR)
+# (default: $(go env GOPATH)/bin), plus read-only guards for the
+# file-engine (Go data-plane). Filesystem mutations are still performed
+# only by the File Engine; these targets never write to storage.
+GOBIN_DIR := $(shell go env GOPATH)/bin
+
+.PHONY: dev dev-go dev-tools dev-tools-install dev-fmt dev-vet dev-mutation
+
+## Verify the Go toolchain is available for local development.
+dev-go:
+	@command -v go >/dev/null 2>&1 || { echo "go is required for local dev tooling"; exit 1; }
+	@go version
+
+## Install pinned Go developer tools into $(GOBIN_DIR) (idempotent).
+## Toolset: go (toolchain), gremlins v0.8.0 (mutation testing),
+## golangci-lint v2.16.0 (linting).
+dev-tools-install: dev-go
+	@if [ ! -x "$(GOBIN_DIR)/gremlins" ]; then \
+		echo "[dev-tools] installing github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0"; \
+		go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0; \
+	else \
+		echo "[dev-tools] gremlins already present at $(GOBIN_DIR)/gremlins"; \
+	fi
+	@if [ ! -x "$(GOBIN_DIR)/golangci-lint" ]; then \
+		echo "[dev-tools] installing golangci-lint v2.16.0"; \
+		go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0; \
+	else \
+		echo "[dev-tools] golangci-lint already present at $(GOBIN_DIR)/golangci-lint"; \
+	fi
+	@echo "[dev-tools] dev toolset ready in $(GOBIN_DIR)"
+
+## Alias for dev-tools-install.
+dev-tools: dev-tools-install
+
+## Format-check Go sources under file-engine (read-only; lists offenders).
+dev-fmt:
+	@cd file-engine && unformatted=$$(gofmt -l $$(find . -name '*.go')); \
+	if [ -n "$$unformatted" ]; then \
+		echo "gofmt found unformatted files:"; \
+		echo "$$unformatted"; \
+		exit 1; \
+	fi
+	@echo "[dev-fmt] gofmt clean"
+
+## Vet Go sources under file-engine.
+dev-vet:
+	cd file-engine && go vet ./...
+
+## Run gremlins mutation testing on a package (default: ./internal/authz).
+## Usage: make dev-mutation [PKG=./internal/authz]
+dev-mutation: dev-tools-install
+	cd file-engine && "$(GOBIN_DIR)/gremlins" unleash ${PKG:-./internal/authz} --output=mutation-report.json --workers=4
+
+## Run the file-engine local dev guardrail (baseline checks).
+dev:
+	./file-engine/scripts/dev.sh

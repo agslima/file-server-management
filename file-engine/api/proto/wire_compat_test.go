@@ -3,11 +3,12 @@ package proto_test
 import (
 	"testing"
 
-	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
 // TestAllProtoMessagesRoundTrip dynamically instantiates every message in

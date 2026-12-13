@@ -36,7 +36,8 @@
 │   ├── routes
 │   │   └── api.php
 │   ├── scripts
-│   │   └── smoke.sh
+│   │   ├── smoke.sh
+│   │   └── wait-for-http.sh
 │   ├── storage
 │   └── tests
 │       ├── Integration
@@ -44,6 +45,8 @@
 │       └── Unit
 │           ├── ControllersTest.php
 │           └── TraceHeadersTest.php
+├── bin
+│   └── golangci-lint
 ├── branch-rules.json
 ├── docker-compose.yml
 ├── docs
@@ -63,6 +66,9 @@
 │   ├── architecture.md
 │   ├── architecture_boundaries.md
 │   ├── architecture_file-engine.md
+│   ├── assets
+│   │   ├── 48297.webp
+│   │   └── README.md
 │   ├── auth.md
 │   ├── branch-protection-mapping.md
 │   ├── capability-ledger.md
@@ -73,6 +79,9 @@
 │   ├── dataflow-security-risk-assessment.md
 │   ├── deployment-profiles.md
 │   ├── errors.md
+│   ├── evidence
+│   │   ├── mutation-pilot-design.txt
+│   │   └── mutation-pilot-report.md
 │   ├── generated
 │   │   ├── dashboard-references.md
 │   │   ├── endpoint-inventory.md
@@ -101,7 +110,16 @@
 │   ├── setup.md
 │   ├── storage_backends.md
 │   ├── threat-model.md
-│   └── tree.md
+│   ├── tree.md
+│   └── verification
+│       ├── README.md
+│       ├── adversarial-review.md
+│       ├── agent-workflows.md
+│       ├── formal-invariants.md
+│       ├── formal-methods.md
+│       ├── gauntlet.md
+│       ├── invariants.md
+│       └── risk-profiles.md
 ├── env
 ├── file-engine
 │   ├── AGENTS.md
@@ -120,9 +138,13 @@
 │   │       ├── file_engine_grpc.pb.go
 │   │       ├── file_engine_grpc_gateway.pb.go
 │   │       ├── fileengine.proto
-│   │       └── google
-│   │           └── api
-│   │               └── http.proto
+│   │       ├── google
+│   │       │   └── api
+│   │       │       └── http.proto
+│   │       ├── http_annotations_test.go
+│   │       ├── proto_contract_test.go
+│   │       ├── proto_sync_test.go
+│   │       └── wire_compat_test.go
 │   ├── client
 │   │   ├── doc.go
 │   │   ├── grpc_client.go
@@ -320,6 +342,7 @@
 │   │       ├── worker.go
 │   │       ├── worker_impl.go
 │   │       └── worker_test.go
+│   ├── mutation-report.json
 │   ├── proto
 │   │   ├── annotations.proto
 │   │   ├── fileengine.proto
@@ -432,7 +455,6 @@
 │   │   └── supply-chain
 │   │       └── supply-chain-checks.sh
 │   ├── security-regression-suite.sh
-│   ├── supply-chain-checks.sh
 │   ├── sustainability-metrics.sh
 │   ├── validate-alert-rules.sh
 │   ├── validate-observability-assets.sh
@@ -442,4 +464,4 @@
 └── tests
     └── test_ci_pr_security_scan_change_detection.py
 
-106 directories, 337 files
+110 directories, 355 files

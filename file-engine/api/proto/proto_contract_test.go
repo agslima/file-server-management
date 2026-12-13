@@ -7,12 +7,13 @@ import (
 	"testing"
 	"time"
 
-	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
 // TestProtoMirrorSync verifies that file-engine/api/proto/fileengine.proto and

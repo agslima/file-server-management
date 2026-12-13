@@ -3,8 +3,9 @@ package proto_test
 import (
 	"testing"
 
-	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
 // TestFileEngineProtoDescriptors verifies that the compiled protobuf descriptors

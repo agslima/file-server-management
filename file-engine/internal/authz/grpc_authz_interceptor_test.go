@@ -11,6 +11,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
@@ -87,12 +89,24 @@ func (m *mockServerStream) RecvMsg(dst any) error {
 	}
 	switch d := dst.(type) {
 	case *pb.ListObjectsRequest:
-		*d = *m.recvMsgs[m.idx].(*pb.ListObjectsRequest)
+		src := m.recvMsgs[m.idx].(*pb.ListObjectsRequest)
+		proto.Merge(d, src)
 	case *pb.UploadObjectRequest:
-		*d = *m.recvMsgs[m.idx].(*pb.UploadObjectRequest)
+		src := m.recvMsgs[m.idx].(*pb.UploadObjectRequest)
+		proto.Merge(d, src)
 	}
 	m.idx++
 	return nil
+}
+
+// expectStreamCode runs the stream interceptor against ss and asserts the
+// returned error carries the expected status code.
+func expectStreamCode(t *testing.T, interceptor grpc.StreamServerInterceptor, ss *mockServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler, want codes.Code) {
+	t.Helper()
+	err := interceptor(nil, ss, info, handler)
+	if status.Code(err) != want {
+		t.Fatalf("expected code %v, got %v", want, err)
+	}
 }
 
 func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
@@ -111,13 +125,10 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 
 	t.Run("rejects unauthenticated mapped stream", func(t *testing.T) {
 		ss := &mockServerStream{ctx: context.Background()}
-		err := interceptor(nil, ss, mappedInfo, func(any, grpc.ServerStream) error {
+		expectStreamCode(t, interceptor, ss, mappedInfo, func(any, grpc.ServerStream) error {
 			t.Fatal("handler should not be called")
 			return nil
-		})
-		if status.Code(err) != codes.Unauthenticated {
-			t.Fatalf("expected unauthenticated, got %v", err)
-		}
+		}, codes.Unauthenticated)
 	})
 
 	t.Run("allows unmapped stream when authenticated", func(t *testing.T) {
@@ -150,12 +161,9 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 				&pb.ListObjectsRequest{Prefix: "/tenants/acme/../secrets"},
 			},
 		}
-		err := interceptor(nil, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
+		expectStreamCode(t, interceptor, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
 			return stream.RecvMsg(&pb.ListObjectsRequest{})
-		})
-		if status.Code(err) != codes.InvalidArgument {
-			t.Fatalf("expected invalid argument, got %v", err)
-		}
+		}, codes.InvalidArgument)
 	})
 
 	t.Run("rejects unauthorized first message with PermissionDenied", func(t *testing.T) {
@@ -165,12 +173,9 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 				&pb.ListObjectsRequest{Prefix: "/tenants/acme/projects"},
 			},
 		}
-		err := interceptor(nil, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
+		expectStreamCode(t, interceptor, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
 			return stream.RecvMsg(&pb.ListObjectsRequest{})
-		})
-		if status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("expected permission denied, got %v", err)
-		}
+		}, codes.PermissionDenied)
 	})
 
 	t.Run("allows authorized first message and skips ACL check on subsequent messages", func(t *testing.T) {
