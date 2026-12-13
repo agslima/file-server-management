@@ -35,6 +35,40 @@ func TestNormalizePathHandlesWindowsAndWhitespace(t *testing.T) {
 	}
 }
 
+func TestNormalizePathRejectsWhitespaceSegment(t *testing.T) {
+	_, err := NormalizePath("/tenants/acme/docs/ /.")
+	if err == nil {
+		t.Fatalf("expected whitespace segment error for /tenants/acme/docs/ /.")
+	}
+	if err.Error() != "invalid path: trailing or leading whitespace in segment" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestNormalizePathAcceptsValidControlPath(t *testing.T) {
+	p, err := NormalizePath("/tenants/acme/docs/report.txt")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if p != "/tenants/acme/docs/report.txt" {
+		t.Fatalf("unexpected normalized path: %s", p)
+	}
+}
+
+func TestTenantFromPathRejectsWhitespaceSegment(t *testing.T) {
+	_, err := TenantFromPath("/tenants/acme/docs/ /.")
+	if err == nil {
+		t.Fatalf("expected whitespace segment error for /tenants/acme/docs/ /.")
+	}
+}
+
+func TestExtractPathRejectsWhitespaceSegment(t *testing.T) {
+	_, err := ExtractPath(&pb.ListObjectsRequest{Prefix: "/tenants/acme/docs/ /."})
+	if err == nil {
+		t.Fatalf("expected whitespace segment error for /tenants/acme/docs/ /.")
+	}
+}
+
 func TestNormalizePathAllowsDotContainingNames(t *testing.T) {
 	p, err := NormalizePath("/tenants/acme/a..b/report.txt")
 	if err != nil {
@@ -75,6 +109,7 @@ func FuzzNormalizePath(f *testing.F) {
 		"/tenants/acme/./docs",
 		"/tenants/acme/../../etc/passwd",
 		"/tenants/acme/目录/报告.txt",
+		"/tenants/acme/docs/ /.",
 	} {
 		f.Add(seed)
 	}
@@ -84,29 +119,35 @@ func FuzzNormalizePath(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if !strings.HasPrefix(got, "/") {
-			t.Fatalf("successful normalization must be absolute: %q", got)
-		}
-		if got != path.Clean(got) {
-			t.Fatalf("normalized path is not clean: %q", got)
-		}
-		if strings.Contains(got, "\\") || strings.Contains(got, "//") {
-			t.Fatalf("normalized path contains a non-canonical separator: %q", got)
-		}
-		for segment := range strings.SplitSeq(got, "/") {
-			if segment == ".." {
-				t.Fatalf("successful normalization retained traversal segment: %q", got)
-			}
-		}
-
-		again, err := NormalizePath(got)
-		if err != nil {
-			t.Fatalf("normalizing an accepted canonical path failed: %v", err)
-		}
-		if again != got {
-			t.Fatalf("normalization is not idempotent: first %q, second %q", got, again)
-		}
+		assertValidNormalization(t, got)
 	})
+}
+
+// assertValidNormalization checks that a successfully normalized path is
+// absolute, canonical, traversal-free, and idempotent under re-normalization.
+func assertValidNormalization(t *testing.T, got string) {
+	t.Helper()
+	if !strings.HasPrefix(got, "/") {
+		t.Fatalf("successful normalization must be absolute: %q", got)
+	}
+	if got != path.Clean(got) {
+		t.Fatalf("normalized path is not clean: %q", got)
+	}
+	if strings.Contains(got, "\\") || strings.Contains(got, "//") {
+		t.Fatalf("normalized path contains a non-canonical separator: %q", got)
+	}
+	for segment := range strings.SplitSeq(got, "/") {
+		if segment == ".." {
+			t.Fatalf("successful normalization retained traversal segment: %q", got)
+		}
+	}
+	again, err := NormalizePath(got)
+	if err != nil {
+		t.Fatalf("normalizing an accepted canonical path failed: %v", err)
+	}
+	if again != got {
+		t.Fatalf("normalization is not idempotent: first %q, second %q", got, again)
+	}
 }
 
 func FuzzTenantFromPath(f *testing.F) {

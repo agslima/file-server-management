@@ -20,7 +20,7 @@ go test ./internal/handlers -run TestListObjectsReturnsEntries -v
 
 echo "[dev] running authz precedence + path normalization tests"
 go test ./internal/auth -run "TestRBACFallback|TestUserACLOverridesRBAC|TestACLPathInheritance|TestUserDenyPrecedesRoleAllowAndRBAC|TestRoleDenyPrecedesRoleAllowAtSamePath|TestClosestPathACLWinsBeforeParentACLs|TestUserACLPrecedenceOnSamePath|TestUserACLWithoutPermissionFallsThroughToRoleACL" -v
-go test ./internal/authz -run "TestExtractPathNormalizesCreateFolder|TestExtractPathRejectsTraversal|TestNormalizePathHandlesWindowsAndWhitespace|TestNormalizePathAllowsDotContainingNames|TestTenantFromPath|TestTenantFromPathRejectsNonTenantRoot|TestGRPCAuthZInterceptorListObjects" -v
+go test ./internal/authz -run "TestExtractPathNormalizesCreateFolder|TestExtractPathRejectsTraversal|TestExtractPathRejectsWhitespaceSegment|TestNormalizePathHandlesWindowsAndWhitespace|TestNormalizePathRejectsWhitespaceSegment|TestNormalizePathAcceptsValidControlPath|TestNormalizePathAllowsDotContainingNames|TestTenantFromPath|TestTenantFromPathRejectsNonTenantRoot|TestTenantFromPathRejectsWhitespaceSegment|TestGRPCAuthZInterceptorListObjects" -v
 
 echo "[dev] running authz/security fuzz seed corpus"
 go test ./internal/authz ./internal/security

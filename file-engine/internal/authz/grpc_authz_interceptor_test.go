@@ -68,6 +68,20 @@ func TestGRPCAuthZInterceptorListObjectsRejectsTraversal(t *testing.T) {
 	}
 }
 
+func TestGRPCAuthZInterceptorListObjectsRejectsWhitespaceSegment(t *testing.T) {
+	store := auth.NewInMemoryACLStore()
+	ctx := auth.WithAuthContext(context.Background(), auth.AuthContext{
+		UserID: "alice",
+		Roles:  []string{"viewer"},
+	})
+	req := &pb.ListObjectsRequest{Prefix: "/tenants/acme/docs/ /."}
+
+	err := runListObjectsAuthz(ctx, req, store)
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected invalid argument, got %v", err)
+	}
+}
+
 type mockServerStream struct {
 	ctx      context.Context
 	recvMsgs []any
