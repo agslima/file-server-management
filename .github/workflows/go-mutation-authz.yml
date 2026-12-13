@@ -62,10 +62,14 @@ jobs:
         if: always()
         shell: bash
         env:
-          OUTCOME: ${{ steps.mutation.outcome }}
+          INSTALL_OUTCOME: ${{ steps.gremlins-install.outcome }}
+          MUTATION_OUTCOME: ${{ steps.mutation.outcome }}
         run: |
-          printf 'Gremlins step outcome: %s\n' "${OUTCOME}" \
-            | tee "${RUNNER_TEMP}/mutation-artifacts/outcome.txt"
+          mkdir -p "${RUNNER_TEMP}/mutation-artifacts"
+          printf 'Gremlins install outcome: %s\\n' "${INSTALL_OUTCOME}" \
+            | tee "${RUNNER_TEMP}/mutation-artifacts/install-outcome.txt"
+          printf 'Gremlins mutation outcome: %s\\n' "${MUTATION_OUTCOME}" \
+            | tee "${RUNNER_TEMP}/mutation-artifacts/mutation-outcome.txt"
           {
             echo "### AuthZ mutation pilot (advisory)"
             echo
@@ -73,7 +77,7 @@ jobs:
             echo "- Go toolchain: ${GOLANG_VERSION} (Gremlins runtime; module go directive remains 1.26.0)"
             echo "- Install outcome: ${INSTALL_OUTCOME}"
             echo "- Attempt: ${{ matrix.attempt }} of 3"
-            echo "- Step outcome: ${OUTCOME}"
+            echo "- Mutation outcome: ${MUTATION_OUTCOME}"
             echo "- No mutation threshold is enforced; this job is not a merge gate."
             echo "- Inspect the JSON report and run log, especially any `TIMED OUT` mutants."
           } >> "${GITHUB_STEP_SUMMARY}"
