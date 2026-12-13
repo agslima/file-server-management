@@ -105,7 +105,9 @@ demo:
 # (default: $(go env GOPATH)/bin), plus read-only guards for the
 # file-engine (Go data-plane). Filesystem mutations are still performed
 # only by the File Engine; these targets never write to storage.
-GOBIN_DIR := $(shell go env GOPATH)/bin
+GOBIN        := $(shell go env GOBIN)
+GOBIN_DIR    := $(if $(GOBIN),$(GOBIN),$(shell go env GOPATH)/bin)
+PKG          ?= ./internal/authz
 
 .PHONY: dev dev-go dev-tools dev-tools-install dev-fmt dev-vet dev-mutation
 
@@ -152,7 +154,7 @@ dev-vet:
 ## Run gremlins mutation testing on a package (default: ./internal/authz).
 ## Usage: make dev-mutation [PKG=./internal/authz]
 dev-mutation: dev-tools-install
-	cd file-engine && "$(GOBIN_DIR)/gremlins" unleash ${PKG:-./internal/authz} --output=mutation-report.json --workers=4
+	cd file-engine && "$(GOBIN_DIR)/gremlins" unleash "$(PKG)" --output=mutation-report.json --workers=4
 
 ## Run the file-engine local dev guardrail (baseline checks).
 dev:

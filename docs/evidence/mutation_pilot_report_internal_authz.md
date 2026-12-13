@@ -123,12 +123,14 @@ All non-killed mutants from the initial baseline run were audited and classified
 
 1. **Start with an advisory CI pilot on `./internal/authz`:**  
    The post-remediation run still classified one mutant as `TIMED OUT`. Although the reported efficacy and mutator-coverage denominators are both 100%, this is not sufficient evidence for a blocking gate. Run three independent advisory campaigns using the repository's Go 1.27.5 toolchain for Gremlins, `--timeout-coefficient=5`, and `--workers=2`; retain each JSON report and log. Do not enforce thresholds until all three runs have been reviewed and timeout behavior is understood:
+
    ```bash
    gremlins unleash ./internal/authz \
      --timeout-coefficient=5 \
      --workers=2 \
      --output=mutation-report.json
    ```
+
    * The initial CI pilot runs the complete package and remains advisory; no mutation threshold is enforced.
    * Three independent attempts are retained so timeout behavior can be assessed across runs.
    * A future blocking gate must first validate changed-line selection, timeout handling, and the treatment of `TIMED OUT` and `NOT VIABLE` mutants.

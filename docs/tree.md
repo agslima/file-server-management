@@ -45,8 +45,6 @@
 │       └── Unit
 │           ├── ControllersTest.php
 │           └── TraceHeadersTest.php
-├── bin
-│   └── golangci-lint
 ├── branch-rules.json
 ├── docker-compose.yml
 ├── docs
@@ -80,8 +78,8 @@
 │   ├── deployment-profiles.md
 │   ├── errors.md
 │   ├── evidence
-│   │   ├── mutation-pilot-design.txt
-│   │   └── mutation-pilot-report.md
+│   │   ├── mutation-report-internal-authz.json
+│   │   └── mutation_pilot_report_internal_authz.md
 │   ├── generated
 │   │   ├── dashboard-references.md
 │   │   ├── endpoint-inventory.md
@@ -141,7 +139,6 @@
 │   │       ├── google
 │   │       │   └── api
 │   │       │       └── http.proto
-│   │       ├── http_annotations_test.go
 │   │       ├── proto_contract_test.go
 │   │       ├── proto_sync_test.go
 │   │       └── wire_compat_test.go
@@ -342,7 +339,6 @@
 │   │       ├── worker.go
 │   │       ├── worker_impl.go
 │   │       └── worker_test.go
-│   ├── mutation-report.json
 │   ├── proto
 │   │   ├── annotations.proto
 │   │   ├── fileengine.proto
@@ -464,4 +460,4 @@
 └── tests
     └── test_ci_pr_security_scan_change_detection.py
 
-110 directories, 355 files
+109 directories, 352 files
