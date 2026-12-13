@@ -48,6 +48,11 @@ type authzServerStream struct {
 	checked bool
 }
 
+// RecvMsg authorizes the first resource-bearing request in a stream. The current
+// mapped streaming RPC (DownloadObject) is server-streaming: it receives one
+// request and then emits response chunks. If a client-streaming or bidirectional
+// RPC is added, authorization must be repeated for each resource-bearing request
+// or bound to an immutable resource identity established by the first request.
 func (s *authzServerStream) RecvMsg(m any) error {
 	if err := s.ServerStream.RecvMsg(m); err != nil {
 		return err
