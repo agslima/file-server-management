@@ -18,6 +18,12 @@ func (a AuthContext) EffectiveActorID() string {
 }
 
 func parentPaths(path string) []string {
+	// An empty path is invalid input; treat it as the root so the walk
+	// terminates instead of looping (filepath.Dir("") == "." and
+	// filepath.Dir(".") == "." would otherwise spin forever).
+	if path == "" {
+		path = "/"
+	}
 	var paths []string
 	for {
 		paths = append(paths, path)
@@ -75,35 +81,52 @@ func decideByACL(ctx AuthContext, orderedPaths []string, perm Permission, byPath
 		}
 
 		// 1) explicit user ACL precedence
-		for _, acl := range acls {
-			if acl.PrincipalID != "user:"+ctx.UserID {
-				continue
-			}
-			if allow, ok := acl.Permissions[perm]; ok {
-				return allow, true
-			}
+		if decision, decided := findUserACLDecision(ctx, acls, perm); decided {
+			return decision, true
 		}
 
 		// 2) role ACL precedence (deny overrides allow at this level)
-		hasRoleAllow := false
-		for _, acl := range acls {
-			for _, r := range ctx.Roles {
-				if acl.PrincipalID != "role:"+r {
-					continue
-				}
-				if allow, ok := acl.Permissions[perm]; ok {
-					if !allow {
-						return false, true
-					}
-					hasRoleAllow = true
-				}
-			}
+		hasRoleAllow, denied := findRoleACLDecision(ctx, acls, perm)
+		if denied {
+			return false, true
 		}
 		if hasRoleAllow {
 			return true, true
 		}
 	}
 	return false, false
+}
+
+// findUserACLDecision returns the explicit user ACL decision if one exists.
+func findUserACLDecision(ctx AuthContext, acls []ACL, perm Permission) (bool, bool) {
+	for _, acl := range acls {
+		if acl.PrincipalID != "user:"+ctx.UserID {
+			continue
+		}
+		if allow, ok := acl.Permissions[perm]; ok {
+			return allow, true
+		}
+	}
+	return false, false
+}
+
+// findRoleACLDecision checks role ACLs. Deny overrides allow at this level.
+// Returns (hasRoleAllow, denied).
+func findRoleACLDecision(ctx AuthContext, acls []ACL, perm Permission) (hasRoleAllow bool, denied bool) {
+	for _, acl := range acls {
+		for _, r := range ctx.Roles {
+			if acl.PrincipalID != "role:"+r {
+				continue
+			}
+			if allow, ok := acl.Permissions[perm]; ok {
+				if !allow {
+					return false, true
+				}
+				hasRoleAllow = true
+			}
+		}
+	}
+	return hasRoleAllow, false
 }
 
 func decideByRBAC(ctx AuthContext, perm Permission) bool {

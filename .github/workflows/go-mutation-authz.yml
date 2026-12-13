@@ -42,7 +42,9 @@ jobs:
       - name: Install pinned Gremlins version
         id: gremlins-install
         continue-on-error: true
-        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}
+        run: |
+          go get github.com/go-gremlins/gremlins/cmd/gremlins@${{ env.GREMLINS_VERSION }}
+          go install github.com/go-gremlins/gremlins/cmd/gremlins
 
       - name: Run AuthZ mutation analysis (advisory)
         id: mutation
@@ -79,7 +81,7 @@ jobs:
             echo "- Attempt: ${{ matrix.attempt }} of 3"
             echo "- Mutation outcome: ${MUTATION_OUTCOME}"
             echo "- No mutation threshold is enforced; this job is not a merge gate."
-            echo "- Inspect the JSON report and run log, especially any `TIMED OUT` mutants."
+            echo "- Inspect the JSON report and run log, especially any $(TIMED OUT) mutants."
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload mutation evidence
