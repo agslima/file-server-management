@@ -66,9 +66,9 @@ jobs:
           MUTATION_OUTCOME: ${{ steps.mutation.outcome }}
         run: |
           mkdir -p "${RUNNER_TEMP}/mutation-artifacts"
-          printf 'Gremlins install outcome: %s\\n' "${INSTALL_OUTCOME}" \
+          printf 'Gremlins install outcome: %s\n' "${INSTALL_OUTCOME}" \
             | tee "${RUNNER_TEMP}/mutation-artifacts/install-outcome.txt"
-          printf 'Gremlins mutation outcome: %s\\n' "${MUTATION_OUTCOME}" \
+          printf 'Gremlins mutation outcome: %s\n' "${MUTATION_OUTCOME}" \
             | tee "${RUNNER_TEMP}/mutation-artifacts/mutation-outcome.txt"
           {
             echo "### AuthZ mutation pilot (advisory)"
