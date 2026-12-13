@@ -10,12 +10,16 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 )
 
+// errMissingAuthContext is the error message returned when a request lacks
+// an authenticated context. Centralized to avoid duplicating the literal.
+const errMissingAuthContext = "missing auth context"
+
 func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		perm, ok := MethodPermission[info.FullMethod]
 		if !ok {
 			if _, ok := auth.FromContext(ctx); !ok {
-				return nil, status.Error(codes.Unauthenticated, "missing auth context")
+				return nil, status.Error(codes.Unauthenticated, errMissingAuthContext)
 			}
 			// Allow unmapped methods to proceed when auth is present.
 			// This avoids breaking existing clients when new RPCs are added.
@@ -24,7 +28,7 @@ func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 
 		a, ok := auth.FromContext(ctx)
 		if !ok {
-			return nil, status.Error(codes.Unauthenticated, "missing auth context")
+			return nil, status.Error(codes.Unauthenticated, errMissingAuthContext)
 		}
 
 		path, err := ExtractPath(req)
@@ -75,7 +79,7 @@ func GRPCAuthZStreamInterceptor(store auth.ACLStore) grpc.StreamServerIntercepto
 		perm, ok := MethodPermission[info.FullMethod]
 		if !ok {
 			if _, ok := auth.FromContext(stream.Context()); !ok {
-				return status.Error(codes.Unauthenticated, "missing auth context")
+				return status.Error(codes.Unauthenticated, errMissingAuthContext)
 			}
 			// Allow unmapped methods to proceed when auth is present.
 			// This avoids breaking existing clients when new RPCs are added.
@@ -84,7 +88,7 @@ func GRPCAuthZStreamInterceptor(store auth.ACLStore) grpc.StreamServerIntercepto
 
 		a, ok := auth.FromContext(stream.Context())
 		if !ok {
-			return status.Error(codes.Unauthenticated, "missing auth context")
+			return status.Error(codes.Unauthenticated, errMissingAuthContext)
 		}
 
 		wrapped := &authzServerStream{

@@ -42,7 +42,7 @@ go test ./internal/authz
 
 # 2. Statement coverage
 go test -cover ./internal/authz
-# ok  github.com/agslima/file-server-management/file-engine/internal/authz 0.014s coverage: 50.0% of statements
+# ok  github.com/agslima/file-server-management/file-engine/internal/authz 0.014s coverage: 79.4% of statements
 
 # 3. Race detector
 go test -race ./internal/authz
