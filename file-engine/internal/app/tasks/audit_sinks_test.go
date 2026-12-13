@@ -31,7 +31,6 @@ func (f *flakySink) WriteLine(_ context.Context, _ []byte) error {
 }
 
 func TestRetryingSinkWritesDeadLetterAfterExhaustingRetries(t *testing.T) {
-	t.Parallel()
 	orig := observability.DefaultMetrics
 	observability.DefaultMetrics = observability.NewMetrics()
 	t.Cleanup(func() { observability.DefaultMetrics = orig })
