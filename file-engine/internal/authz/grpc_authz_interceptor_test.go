@@ -2,10 +2,13 @@ package authz
 
 import (
 	"context"
+	"errors"
+	"io"
 	"testing"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
@@ -61,4 +64,132 @@ func TestGRPCAuthZInterceptorListObjectsRejectsTraversal(t *testing.T) {
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("expected invalid argument, got %v", err)
 	}
+}
+
+type mockServerStream struct {
+	ctx      context.Context
+	recvMsgs []any
+	recvErr  error
+	idx      int
+}
+
+func (m *mockServerStream) SetHeader(metadata.MD) error  { return nil }
+func (m *mockServerStream) SendHeader(metadata.MD) error { return nil }
+func (m *mockServerStream) SetTrailer(metadata.MD)       {}
+func (m *mockServerStream) Context() context.Context     { return m.ctx }
+func (m *mockServerStream) SendMsg(any) error            { return nil }
+func (m *mockServerStream) RecvMsg(dst any) error {
+	if m.recvErr != nil {
+		return m.recvErr
+	}
+	if m.idx >= len(m.recvMsgs) {
+		return io.EOF
+	}
+	switch d := dst.(type) {
+	case *pb.ListObjectsRequest:
+		*d = *m.recvMsgs[m.idx].(*pb.ListObjectsRequest)
+	case *pb.UploadObjectRequest:
+		*d = *m.recvMsgs[m.idx].(*pb.UploadObjectRequest)
+	}
+	m.idx++
+	return nil
+}
+
+func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
+	store := auth.NewInMemoryACLStore()
+	aliceCtx := auth.WithAuthContext(context.Background(), auth.AuthContext{
+		UserID: "alice",
+		Roles:  []string{"viewer"},
+	})
+	bobCtx := auth.WithAuthContext(context.Background(), auth.AuthContext{
+		UserID: "bob",
+		Roles:  []string{"guest"},
+	})
+
+	interceptor := GRPCAuthZStreamInterceptor(store)
+	mappedInfo := &grpc.StreamServerInfo{FullMethod: "/fileengine.FileEngine/ListObjects"}
+
+	t.Run("rejects unauthenticated mapped stream", func(t *testing.T) {
+		ss := &mockServerStream{ctx: context.Background()}
+		err := interceptor(nil, ss, mappedInfo, func(any, grpc.ServerStream) error {
+			t.Fatal("handler should not be called")
+			return nil
+		})
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("expected unauthenticated, got %v", err)
+		}
+	})
+
+	t.Run("allows unmapped stream when authenticated", func(t *testing.T) {
+		ss := &mockServerStream{ctx: aliceCtx}
+		called := false
+		err := interceptor(nil, ss, &grpc.StreamServerInfo{FullMethod: "/fileengine.FileEngine/Unmapped"}, func(any, grpc.ServerStream) error {
+			called = true
+			return nil
+		})
+		if err != nil || !called {
+			t.Fatalf("expected allow for unmapped method, err=%v called=%v", err, called)
+		}
+	})
+
+	t.Run("propagates RecvMsg stream error", func(t *testing.T) {
+		wantErr := errors.New("stream closed")
+		ss := &mockServerStream{ctx: aliceCtx, recvErr: wantErr}
+		err := interceptor(nil, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
+			return stream.RecvMsg(&pb.ListObjectsRequest{})
+		})
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("expected %v, got %v", wantErr, err)
+		}
+	})
+
+	t.Run("rejects invalid path in RecvMsg with InvalidArgument", func(t *testing.T) {
+		ss := &mockServerStream{
+			ctx: aliceCtx,
+			recvMsgs: []any{
+				&pb.ListObjectsRequest{Prefix: "/tenants/acme/../secrets"},
+			},
+		}
+		err := interceptor(nil, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
+			return stream.RecvMsg(&pb.ListObjectsRequest{})
+		})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("expected invalid argument, got %v", err)
+		}
+	})
+
+	t.Run("rejects unauthorized first message with PermissionDenied", func(t *testing.T) {
+		ss := &mockServerStream{
+			ctx: bobCtx,
+			recvMsgs: []any{
+				&pb.ListObjectsRequest{Prefix: "/tenants/acme/projects"},
+			},
+		}
+		err := interceptor(nil, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
+			return stream.RecvMsg(&pb.ListObjectsRequest{})
+		})
+		if status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("expected permission denied, got %v", err)
+		}
+	})
+
+	t.Run("allows authorized first message and skips ACL check on subsequent messages", func(t *testing.T) {
+		ss := &mockServerStream{
+			ctx: aliceCtx,
+			recvMsgs: []any{
+				&pb.ListObjectsRequest{Prefix: "/tenants/acme/projects"},
+				&pb.ListObjectsRequest{Prefix: "/tenants/acme/../ignored-after-first"},
+			},
+		}
+		err := interceptor(nil, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
+			var req pb.ListObjectsRequest
+			if err := stream.RecvMsg(&req); err != nil {
+				return err
+			}
+			return stream.RecvMsg(&req)
+		})
+		if err != nil {
+			t.Fatalf("expected allow, got %v", err)
+		}
+	})
 }

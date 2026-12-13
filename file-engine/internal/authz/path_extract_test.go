@@ -141,3 +141,47 @@ func FuzzTenantFromPath(f *testing.F) {
 		}
 	})
 }
+
+func TestTenantFromPath_Boundary(t *testing.T) {
+	tests := []struct {
+		name    string
+		path    string
+		want    string
+		wantErr bool
+	}{
+		{
+			name:    "exact two segments valid tenant root",
+			path:    "/tenants/acme",
+			want:    "acme",
+			wantErr: false, // Fails when len(parts) < 2 is mutated to len(parts) <= 2
+		},
+		{
+			name:    "single segment rejected",
+			path:    "/tenants",
+			wantErr: true,
+		},
+		{
+			name:    "empty tenant segment rejected",
+			path:    "/tenants/",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := TenantFromPath(tc.path)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("TenantFromPath(%q) expected error, got %q", tc.path, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("TenantFromPath(%q) unexpected error: %v", tc.path, err)
+			}
+			if got != tc.want {
+				t.Fatalf("TenantFromPath(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}

@@ -30,7 +30,7 @@ fi
   <"$PROFILE" \
   >"$OUTPUT"
 
-python - "$OUTPUT" "$GOBIN_DIR/gocyclo" <<'PY'
+python3 - "$OUTPUT" "$GOBIN_DIR/gocyclo" <<'PY'
 import re
 import subprocess
 import sys
