@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GOLANG_VERSION: '1.26.x'
+  GOLANG_VERSION: '1.27.5'
   GREMLINS_VERSION: 'v0.8.0'
 
 jobs:
@@ -40,6 +40,8 @@ jobs:
           cache-dependency-path: file-engine/go.sum
 
       - name: Install pinned Gremlins version
+        id: gremlins-install
+        continue-on-error: true
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}
 
       - name: Run AuthZ mutation analysis (advisory)
@@ -68,7 +70,8 @@ jobs:
             echo "### AuthZ mutation pilot (advisory)"
             echo
             echo "- Gremlins: ${GREMLINS_VERSION}"
-            echo "- Go toolchain: ${GOLANG_VERSION}"
+            echo "- Go toolchain: ${GOLANG_VERSION} (Gremlins runtime; module go directive remains 1.26.0)"
+            echo "- Install outcome: ${INSTALL_OUTCOME}"
             echo "- Attempt: ${{ matrix.attempt }} of 3"
             echo "- Step outcome: ${OUTCOME}"
             echo "- No mutation threshold is enforced; this job is not a merge gate."
