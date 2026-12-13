@@ -43,8 +43,7 @@ jobs:
         id: gremlins-install
         continue-on-error: true
         run: |
-          go get github.com/go-gremlins/gremlins/cmd/gremlins@${{ env.GREMLINS_VERSION }}
-          go install github.com/go-gremlins/gremlins/cmd/gremlins
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@${{ env.GREMLINS_VERSION }}
 
       - name: Run AuthZ mutation analysis (advisory)
         id: mutation
