@@ -14,7 +14,7 @@ A mutation testing pilot was executed against `./internal/authz` to measure the 
 * **Initial Baseline:** Statement coverage stood at **50.0%**, with Gremlins reporting **88.89% Test Efficacy** (`8` killed, `1` lived) and **81.82% Mutator Coverage** (`2` uncovered mutants in gRPC streaming authorization).
 * **Remediation:** Triage identified two actionable gaps: an off-by-one boundary gap in `TenantFromPath` (`path_extract.go:47`) and zero unit test coverage for `GRPCAuthZStreamInterceptor` / `authzServerStream.RecvMsg` (`grpc_authz_interceptor.go:52–58`). Adding targeted table-driven tests resolved both gaps.
 * **Post-Remediation Result:** **100.00% Test Efficacy** (`10` killed, `0` lived) and **100.00% Mutator Coverage** (`0` uncovered), reducing total Gremlins runtime from `81.35s` to `27.90s`.
-* **Recommendation:** Enforce Gremlins as a PR gate scoped strictly to changed files (`--diff=origin/main`) with `--threshold-efficacy=90` and `--threshold-mcover=90` for `./internal/authz`, while onboarding subsequent packages (such as `./internal/auth`) in advisory mode first.
+* **Recommendation:** Keep the `./internal/authz` mutation workflow advisory and non-blocking. The three repeated CI campaigns now provide a reproducible scoped baseline, but this evidence alone does not justify a required PR gate or thresholds. Any future enforcement must be proposed and reviewed separately, with explicit treatment of viable, non-viable, uncovered, lived, and timed-out mutants.
 
 ---
 
@@ -119,23 +119,39 @@ All non-killed mutants from the initial baseline run were audited and classified
 
 ## 6. Pilot Recommendation & CI Rollout Plan
 
-### 6.1 Rollout Decision: Phased Gate Enforcement
+### 6.1 Rollout Decision: Advisory Baseline; Blocking Gate Deferred
 
-1. **Start with an advisory CI pilot on `./internal/authz`:**  
-   The post-remediation run still classified one mutant as `TIMED OUT`. Although the reported efficacy and mutator-coverage denominators are both 100%, this is not sufficient evidence for a blocking gate. Run three independent advisory campaigns using the repository's Go 1.27.5 toolchain for Gremlins, `--timeout-coefficient=5`, and `--workers=2`; retain each JSON report and log. Do not enforce thresholds until all three runs have been reviewed and timeout behavior is understood:
-   ```bash
-   gremlins unleash ./internal/authz \
-     --timeout-coefficient=5 \
-     --workers=2 \
-     --output=mutation-report.json
-   ```
-   * The initial CI pilot runs the complete package and remains advisory; no mutation threshold is enforced.
-   * Three independent attempts are retained so timeout behavior can be assessed across runs.
-   * A future blocking gate must first validate changed-line selection, timeout handling, and the treatment of `TIMED OUT` and `NOT VIABLE` mutants.
+The authorization mutation pilot remains **advisory and non-blocking**. Three independent CI campaigns have now completed with identical classifications and no timeouts. This is sufficient to establish a repeatable baseline for the scoped package, but not to justify making mutation analysis a required merge check.
 
-2. **Expand to Next Packages in Advisory Mode (`./internal/auth`, `./internal/server`):**  
-   When onboarding new packages, run Gremlins **without** `--threshold-efficacy` (advisory PR check uploading `mutation-report.json` as an artifact) until initial survivor triage is completed and baseline efficacy exceeds `85%`.
+- Keep the full-package campaign on `./internal/authz`; do not introduce efficacy or mutator-coverage thresholds in this phase.
+- Retain each attempt's JSON report, execution log, and step outcome as a 30-day workflow artifact.
+- Treat `NOT VIABLE` separately from `TIMED OUT`: non-viable mutants fail compilation and are excluded from the viable-mutant denominator; a timeout is an unresolved execution classification and must not be silently treated as killed.
+- Any future blocking gate requires a separate policy decision and review. That proposal must address changed-line selection, baseline drift, timeout policy, non-viable mutants, runtime/cost, and the required-check rollout.
+
+### 6.2 Reproducible CI Campaign Results
+
+**GitHub Actions run:** `49167806272`  
+**Scope:** `file-engine/internal/authz`  
+**Workflow:** `.github/workflows/go-mutation-authz.yml`  
+**Artifacts:** `authz-mutation-pilot-49167806272-attempt-1`, `authz-mutation-pilot-49167806272-attempt-2`, and `authz-mutation-pilot-49167806272-attempt-3`.
+
+All three independently executed campaigns produced the same result:
+
+| Classification / metric | Each of the three attempts |
+| :--- | :---: |
+| Mutants generated | 14 |
+| Killed | 11 |
+| Lived | 0 |
+| Not covered | 0 |
+| Timed out | 0 |
+| Not viable | 3 |
+| Test efficacy | 100% |
+| Mutator coverage | 100% |
+
+The three `NOT VIABLE` mutants were compile-invalid mutations; they are not surviving mutants and are distinct from `TIMED OUT`. All three attempts completed and retained their reports and logs. This supersedes the earlier single post-remediation run's one timeout for the purpose of describing the repeated CI baseline; the historical single-run result remains part of the investigation record above.
+
+**Assurance boundary:** these results apply only to the generated mutations in `./internal/authz` under this Gremlins/toolchain configuration. They do not establish mutation adequacy for other packages, filesystem confinement, distributed idempotency, or formal invariant conformance. The workflow remains advisory.
 
 ### 6.3 CI Pilot Acceptance Criteria
 
-The initial CI workflow is advisory and executes three independent campaigns per invocation on Go `1.27.5` for Gremlins (the application module remains Go `1.26.0`), with Gremlins `v0.8.0`, `--timeout-coefficient=5`, and `--workers=2`. Each attempt retains its JSON report and execution log. The pilot is not considered stable until the three artifacts have been reviewed, any `TIMED OUT` classifications are explained or eliminated, and the observed results are reproducible. No efficacy or mutator-coverage threshold is currently enforced. A future blocking-gate change requires a separate review and approval.
+The CI workflow is advisory and executes three independent campaigns per invocation on Go `1.27.5` for Gremlins (the application module remains Go `1.26.0`), with Gremlins `v0.8.0`, `--timeout-coefficient=5`, and `--workers=2`. Each attempt retains its JSON report and execution log. The reviewed run recorded three identical results with no timed-out or uncovered mutants. No efficacy or mutator-coverage threshold is currently enforced. A future blocking-gate change requires a separate review and approval.
