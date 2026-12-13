@@ -3,7 +3,7 @@
 **Repository:** `github.com/agslima/file-server-management` (`file-engine` module)  
 **Target Package:** `./internal/authz` (`grpc_authz_interceptor.go`, `path_extract.go`, `method_map.go`)  
 **Tooling:** Gremlins `v0.8.0`  
-**Status:** Completed — Ready for Scoped CI Enforcement  
+**Status:** Completed — Advisory CI Pilot; Blocking Gate Deferred  
 
 ---
 
@@ -42,7 +42,7 @@ go test ./internal/authz
 
 # 2. Statement coverage
 go test -cover ./internal/authz
-# ok  github.com/agslima/file-server-management/file-engine/internal/authz 0.014s coverage: 50.0% of statements
+# ok  github.com/agslima/file-server-management/file-engine/internal/authz 0.014s coverage: 79.4% of statements
 
 # 3. Race detector
 go test -race ./internal/authz
@@ -121,20 +121,21 @@ All non-killed mutants from the initial baseline run were audited and classified
 
 ### 6.1 Rollout Decision: Phased Gate Enforcement
 
-1. **Enforce Gate on `./internal/authz` (Ready Now):**  
-   Because `./internal/authz` now has **0 surviving mutants**, **0 uncovered mutants**, and a fast execution time (`~28s`), enforce Gremlins in CI for pull requests modifying `file-engine/internal/authz`:
+1. **Start with an advisory CI pilot on `./internal/authz`:**  
+   The post-remediation run still classified one mutant as `TIMED OUT`. Although the reported efficacy and mutator-coverage denominators are both 100%, this is not sufficient evidence for a blocking gate. Run three independent advisory campaigns using the repository's Go 1.27.5 toolchain for Gremlins, `--timeout-coefficient=5`, and `--workers=2`; retain each JSON report and log. Do not enforce thresholds until all three runs have been reviewed and timeout behavior is understood:
    ```bash
    gremlins unleash ./internal/authz \
-     --diff=origin/main \
-     --threshold-efficacy=90 \
-     --threshold-mcover=90 \
      --timeout-coefficient=5 \
      --workers=2 \
      --output=mutation-report.json
    ```
-   * `--diff=origin/main` ensures PRs are only gated on newly added or modified code, avoiding unrelated baseline churn.
-   * `--timeout-coefficient=5` and `--workers=2` prevent false `TIMED OUT` classifications on shared 2-vCPU GitHub Actions runners.
-   * Setting thresholds at `90%` (below the `100%` baseline) leaves a buffer for benign equivalent mutants without weakening regression protection.
+   * The initial CI pilot runs the complete package and remains advisory; no mutation threshold is enforced.
+   * Three independent attempts are retained so timeout behavior can be assessed across runs.
+   * A future blocking gate must first validate changed-line selection, timeout handling, and the treatment of `TIMED OUT` and `NOT VIABLE` mutants.
 
 2. **Expand to Next Packages in Advisory Mode (`./internal/auth`, `./internal/server`):**  
    When onboarding new packages, run Gremlins **without** `--threshold-efficacy` (advisory PR check uploading `mutation-report.json` as an artifact) until initial survivor triage is completed and baseline efficacy exceeds `85%`.
+
+### 6.3 CI Pilot Acceptance Criteria
+
+The initial CI workflow is advisory and executes three independent campaigns per invocation on Go `1.27.5` for Gremlins (the application module remains Go `1.26.0`), with Gremlins `v0.8.0`, `--timeout-coefficient=5`, and `--workers=2`. Each attempt retains its JSON report and execution log. The pilot is not considered stable until the three artifacts have been reviewed, any `TIMED OUT` classifications are explained or eliminated, and the observed results are reproducible. No efficacy or mutator-coverage threshold is currently enforced. A future blocking-gate change requires a separate review and approval.

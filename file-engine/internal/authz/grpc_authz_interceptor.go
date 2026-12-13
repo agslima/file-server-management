@@ -10,12 +10,16 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 )
 
+// errMissingAuthContext is the error message returned when a request lacks
+// an authenticated context. Centralized to avoid duplicating the literal.
+const errMissingAuthContext = "missing auth context"
+
 func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		perm, ok := MethodPermission[info.FullMethod]
 		if !ok {
 			if _, ok := auth.FromContext(ctx); !ok {
-				return nil, status.Error(codes.Unauthenticated, "missing auth context")
+				return nil, status.Error(codes.Unauthenticated, errMissingAuthContext)
 			}
 			// Allow unmapped methods to proceed when auth is present.
 			// This avoids breaking existing clients when new RPCs are added.
@@ -24,7 +28,7 @@ func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 
 		a, ok := auth.FromContext(ctx)
 		if !ok {
-			return nil, status.Error(codes.Unauthenticated, "missing auth context")
+			return nil, status.Error(codes.Unauthenticated, errMissingAuthContext)
 		}
 
 		path, err := ExtractPath(req)
@@ -48,6 +52,11 @@ type authzServerStream struct {
 	checked bool
 }
 
+// RecvMsg authorizes the first resource-bearing request in a stream. The current
+// mapped streaming RPC (DownloadObject) is server-streaming: it receives one
+// request and then emits response chunks. If a client-streaming or bidirectional
+// RPC is added, authorization must be repeated for each resource-bearing request
+// or bound to an immutable resource identity established by the first request.
 func (s *authzServerStream) RecvMsg(m any) error {
 	if err := s.ServerStream.RecvMsg(m); err != nil {
 		return err
@@ -70,7 +79,7 @@ func GRPCAuthZStreamInterceptor(store auth.ACLStore) grpc.StreamServerIntercepto
 		perm, ok := MethodPermission[info.FullMethod]
 		if !ok {
 			if _, ok := auth.FromContext(stream.Context()); !ok {
-				return status.Error(codes.Unauthenticated, "missing auth context")
+				return status.Error(codes.Unauthenticated, errMissingAuthContext)
 			}
 			// Allow unmapped methods to proceed when auth is present.
 			// This avoids breaking existing clients when new RPCs are added.
@@ -79,7 +88,7 @@ func GRPCAuthZStreamInterceptor(store auth.ACLStore) grpc.StreamServerIntercepto
 
 		a, ok := auth.FromContext(stream.Context())
 		if !ok {
-			return status.Error(codes.Unauthenticated, "missing auth context")
+			return status.Error(codes.Unauthenticated, errMissingAuthContext)
 		}
 
 		wrapped := &authzServerStream{
