@@ -46,7 +46,10 @@ type concurrentProcessorTestStorage struct {
 
 func (s *concurrentProcessorTestStorage) CreateFolder(ctx context.Context, _ string) error {
 	s.calls.Add(1)
-	close(s.started)
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
 	select {
 	case <-s.release:
 		return nil
@@ -58,7 +61,7 @@ func (s *concurrentProcessorTestStorage) CreateFolder(ctx context.Context, _ str
 func TestProcessorConcurrentDuplicateIdempotencyKeyRunsOnce(t *testing.T) {
 	st := &concurrentProcessorTestStorage{
 		processorTestStorage: &processorTestStorage{},
-		started:              make(chan struct{}),
+		started:              make(chan struct{}, 1),
 		release:              make(chan struct{}),
 	}
 	p := NewProcessorWithStorage(st)
