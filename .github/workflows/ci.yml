@@ -220,7 +220,7 @@ jobs:
 
       - name: Upload Coverage to OtterWise
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: getOtterWise/github-action@v1.0.3 #0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
+        uses: getOtterWise/github-action@v1 #0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
         with:
           token: ${{ secrets.OTTERWISE_TOKEN }}
           file: ${{ runner.temp }}/file-engine-coverage.xml
