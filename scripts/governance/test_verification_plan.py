@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 import unittest
 from pathlib import Path
@@ -92,6 +91,8 @@ class VerificationPlanTests(unittest.TestCase):
             plan["potentially_affected_invariants"],
             ["INV-AUTHZ", "INV-AUDIT", "INV-LIFECYCLE", "INV-MUTATION", "INV-PATH", "INV-TENANT"],
         )
+        self.assertIn("backend-checks", [item["id"] for item in plan["planned_verification"]])
+        self.assertIn("security-scan", [item["id"] for item in plan["planned_verification"]])
 
     def test_unknown_path_cannot_be_downgraded_by_known_low_risk_path(self) -> None:
         plan = build_plan(
@@ -103,6 +104,14 @@ class VerificationPlanTests(unittest.TestCase):
         )
         self.assertEqual(plan["risk_profile"], "R3")
         self.assertEqual(plan["minimum_gauntlet_level"], "L4")
+
+    def test_policy_files_are_classified_as_high_risk_governance_changes(self) -> None:
+        plan = build_plan(
+            [{"status": "M", "path": "docs/verification/change-mapping.json"}],
+            self.policy,
+        )
+        self.assertEqual(plan["risk_profile"], "R2")
+        self.assertIn("risk-planner-and-mapping-policy", plan["classified_paths"][0]["matched_rule_ids"])
 
     def test_empty_diff_is_explicit_and_lowest_risk(self) -> None:
         plan = build_plan([], self.policy)
