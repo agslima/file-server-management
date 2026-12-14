@@ -51,7 +51,9 @@ Risk-driven planner output (advisory only):
 - [ ] Confirmed or corrected the affected invariant IDs based on semantic code review.
 - [ ] Reviewed any unmapped-path R3/L4 fallback and its candidate invariant domains.
 
-<!-- The planner is report-only. Its output does not replace the author's risk rationale or human review. -->Capability Ledger
+<!-- The planner is report-only. Its output does not replace the author's risk rationale or human review. -->
+
+Capability Ledger
 
 Related claims:
 
