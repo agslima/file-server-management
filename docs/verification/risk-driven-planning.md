@@ -31,7 +31,7 @@ The CLI requires full commit SHAs and fails if either revision or the diff is un
 4. Resolve the Gauntlet level from the canonical risk-profile policy: R0→L1, R1→L2, R2→L3, R3→L4. Levels are cumulative.
 5. Union all matched invariant IDs and verification activity IDs; deduplicate and sort output for reproducibility.
 6. Classify both sides of a rename. A deleted path is classified using the deleted path. A rename, deletion, or copy must not evade a rule by changing the destination name.
-7. If any changed path has no explicit mapping, apply the conservative R3/L4 fallback. Mark invariant assessment as incomplete and identify all six invariant domains as candidates for reviewer triage; do not falsely claim that every invariant is definitely affected.
+7. Broad component catch-all rules preserve their baseline checks but do not count as explicit mappings. If a path matches only catch-all rules—or no rule at all—apply the conservative R3/L4 fallback. Mark invariant assessment as incomplete and identify all six invariant domains as candidates for reviewer triage; do not falsely claim that every invariant is definitely affected.
 8. If the diff cannot be read or parsed, fail the planner. Do not silently produce an empty or low-risk plan.
 9. Unknown, malformed, or future risk/check identifiers are errors, not reasons to drop requirements.
 
@@ -41,7 +41,7 @@ The planner uses the existing R0–R3 and L1–L4 policy; it does not invent a n
 
 Path mapping is intentionally conservative and cannot infer semantic impact from code content. A mapped path is a review prompt, not proof that the listed invariant is affected or that a check proves it. Reviewers must add or correct invariant IDs when the code-level change crosses a boundary not represented by the path rules.
 
-The fallback is R3/L4 because an unmapped path must never reduce the verification depth. Its candidate invariant list is a triage set, not an assertion of actual impact. New repository areas should receive explicit mappings after review rather than relying indefinitely on fallback.
+The fallback is R3/L4 because an unmapped path must never reduce the verification depth. Its candidate invariant list is a triage set, not an assertion of actual impact. New repository areas and new subpackages should receive explicit mappings after review rather than relying indefinitely on catch-all fallback.
 
 ## Verification activity catalog
 
