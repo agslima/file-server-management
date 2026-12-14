@@ -2,7 +2,7 @@
 
 [//]: # (owner: Engineering Governance)
 [//]: # (review_cadence: Per release)
-[//]: # (last_reviewed: 2026-12-11)
+[//]: # (last_reviewed: 2026-12-14)
 
 This directory defines how changes are verified before their claims are promoted or maintained. It is a policy and traceability layer over the repository's existing tests, CI workflows, threat model, architecture decisions, and Capability Ledger. It does not introduce a new implementation-status ledger.
 
