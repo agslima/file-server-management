@@ -209,8 +209,8 @@ jobs:
         run: cd file-engine && go test -coverprofile=coverage.out ./...
 
       - name: Generate Complexity/Cobertura metrics
-        run: ./scripts/go-metrics.sh coverage.out file-engine-coverage.xml
-
+        working-directory: file-engine
+        run: ./../scripts/go-metrics.sh "coverage.out" "file-engine-coverage.xml"
 
       - name: Upload Coverage to OtterWise
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
