@@ -68,19 +68,21 @@ def parse_name_status(raw: bytes) -> list[dict[str, str]]:
 
         kind = status[0]
         if kind in {"R", "C"}:
+            if not re.fullmatch(r"[RC][0-9]{1,3}", status):
+                raise PlanError(f"Malformed Git rename/copy status: {status}")
             if index + 1 >= len(tokens):
                 raise PlanError(f"Malformed Git name-status output: incomplete {status} record")
             old_path, new_path = tokens[index], tokens[index + 1]
             index += 2
             changes.append({"status": status, "old_path": old_path, "new_path": new_path})
-        elif kind in {"A", "M", "D", "T"}:
+        elif status in {"A", "M", "D", "T"}:
             if index >= len(tokens):
                 raise PlanError(f"Malformed Git name-status output: missing path for {status}")
             path = tokens[index]
             index += 1
             changes.append({"status": status, "path": path})
         else:
-            raise PlanError(f"Unsupported Git change status: {status}")
+            raise PlanError(f"Unsupported or malformed Git change status: {status}")
 
     return changes
 
