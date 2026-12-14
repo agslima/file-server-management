@@ -10,6 +10,19 @@ Stage 6C introduces deterministic, explainable planning from a pull-request diff
 
 The machine-readable path mapping is [`change-mapping.json`](change-mapping.json). The planner consumes that policy and the canonical invariant catalogue in [`invariants.md`](invariants.md). The [Capability Ledger](../capability-ledger.md) remains authoritative for implementation claims, runnable validations, execution cadence, and evidence.
 
+Run the planner locally after fetching both commits:
+
+```bash
+python3 scripts/governance/verification_plan.py \
+  --base <BASE_COMMIT_SHA> \
+  --head <HEAD_COMMIT_SHA> \
+  --output-json verification-plan.json \
+  --summary-file verification-plan.md
+python3 -m unittest scripts/governance/test_verification_plan.py -v
+```
+
+The CLI requires full commit SHAs and fails if either revision or the diff is unavailable.
+
 ## Deterministic classification contract
 
 1. Read changed paths from a three-dot base/head diff, preserving change status.
