@@ -47,7 +47,11 @@ def run_git_diff(base: str, head: str) -> list[dict[str, str]]:
 
 def parse_name_status(raw: bytes) -> list[dict[str, str]]:
     """Parse git diff --name-status -z output, including rename/copy pairs."""
-    tokens = raw.decode("utf-8", errors="surrogateescape").split("\0")
+    try:
+        decoded = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as error:
+        raise PlanError("Git diff contains a path that is not valid UTF-8") from error
+    tokens = decoded.split("\\0")
     if tokens and tokens[-1] == "":
         tokens.pop()
 
