@@ -61,7 +61,9 @@ Related claims:
 
 Related invariants:
 
-<!-- Example: INV-TENANT, INV-AUTHZ, INV-PATH; identify only guarantees materially affected. -->Ledger impact:
+<!-- Example: INV-TENANT, INV-AUTHZ, INV-PATH; identify only guarantees materially affected. -->
+
+Ledger impact:
 
 - [ ] No capability claim affected.
 - [ ] Existing capability improved or modified.
