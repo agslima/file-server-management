@@ -9,12 +9,13 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 
 RISK_ORDER = {"R0": 0, "R1": 1, "R2": 2, "R3": 3}
 LEVEL_FOR_RISK = {"R0": "L1", "R1": "L2", "R2": "L3", "R3": "L4"}
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 class PlanError(Exception):
@@ -30,6 +31,7 @@ def run_git_diff(base: str, head: str) -> list[dict[str, str]]:
             check=False,
             capture_output=True,
             text=True,
+            cwd=REPOSITORY_ROOT,
         )
         if check.returncode != 0:
             raise PlanError(f"Git revision is unavailable: {revision}")
@@ -38,6 +40,7 @@ def run_git_diff(base: str, head: str) -> list[dict[str, str]]:
         ["git", "diff", "--name-status", "-z", "--find-renames", f"{base}...{head}"],
         check=False,
         capture_output=True,
+        cwd=REPOSITORY_ROOT,
     )
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", errors="replace").strip()
@@ -90,11 +93,14 @@ def validate_path(path: str) -> str:
 
 
 def load_policy(path: str) -> dict[str, Any]:
+    mapping_path = Path(path)
+    if not mapping_path.is_absolute():
+        mapping_path = REPOSITORY_ROOT / mapping_path
     try:
-        with open(path, encoding="utf-8") as policy_file:
+        with mapping_path.open(encoding="utf-8") as policy_file:
             policy = json.load(policy_file)
     except (OSError, json.JSONDecodeError) as error:
-        raise PlanError(f"Unable to load mapping policy {path}: {error}") from error
+        raise PlanError(f"Unable to load mapping policy {mapping_path}: {error}") from error
 
     if policy.get("schema_version") != 1:
         raise PlanError("Unsupported change-mapping schema_version")
@@ -105,9 +111,26 @@ def load_policy(path: str) -> dict[str, Any]:
     if not all(isinstance(item, dict) for item in (profiles, catalog, fallback)) or not isinstance(rules, list):
         raise PlanError("Mapping policy is missing risk_profiles, check_catalog, fallback, or rules")
 
-    known_invariants = set(fallback.get("potentially_affected_invariants", []))
+    invariant_catalog = policy.get("invariant_catalog")
+    if not isinstance(invariant_catalog, str) or not invariant_catalog:
+        raise PlanError("Mapping policy must identify the canonical invariant catalogue")
+    catalog_relative = Path(invariant_catalog)
+    if catalog_relative.is_absolute() or ".." in catalog_relative.parts:
+        raise PlanError("Invariant catalogue path must remain inside the repository")
+    catalog_path = REPOSITORY_ROOT / catalog_relative
+    try:
+        catalog_text = catalog_path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise PlanError(f"Unable to read invariant catalogue {catalog_path}: {error}") from error
+    known_invariants = set(re.findall(r"\*\*(INV-[A-Z]+)\*\*", catalog_text))
     if not known_invariants:
-        raise PlanError("Fallback must list the known invariant IDs for conservative triage")
+        raise PlanError("Canonical invariant catalogue contains no recognized invariant IDs")
+    fallback_invariants = set(fallback.get("potentially_affected_invariants", []))
+    if fallback_invariants != known_invariants:
+        raise PlanError(
+            "Fallback invariant candidates must match the canonical invariant catalogue; "
+            "update change-mapping.json when invariant IDs change"
+        )
 
     for risk, profile in profiles.items():
         if risk not in RISK_ORDER or profile.get("gauntlet_level") != LEVEL_FOR_RISK[risk]:
