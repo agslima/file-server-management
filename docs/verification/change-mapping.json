@@ -38,6 +38,18 @@
       "INV-AUDIT"
     ],
     "check_ids": [
+      "backend-checks",
+      "lint-backend",
+      "frontend-checks",
+      "go-checks",
+      "go-coverage",
+      "doc-drift-check",
+      "ledger-baseline",
+      "ci-integration-e2e",
+      "oidc-profile-e2e",
+      "upload-lifecycle-e2e",
+      "security-scan",
+      "supply-chain-validation",
       "adversarial-review",
       "invariant-assurance-argument",
       "implementation-conformance-review"
@@ -152,6 +164,21 @@
     }
   },
   "rules": [
+    {
+      "id": "risk-planner-and-mapping-policy",
+      "patterns": [
+        "docs/verification/change-mapping.json",
+        "docs/verification/risk-driven-planning.md",
+        "scripts/governance/verification_plan.py",
+        "scripts/governance/test_verification_plan.py"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check",
+        "security-scan"
+      ]
+    },
     {
       "id": "critical-authentication-authorization",
       "patterns": [
