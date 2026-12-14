@@ -10,6 +10,7 @@ This directory defines how changes are verified before their claims are promoted
 
 - [The Gauntlet](gauntlet.md) — cumulative verification levels, evidence expectations, and promotion discipline.
 - [Risk Profiles](risk-profiles.md) — how to classify a change and select the minimum verification depth.
+- [Risk-Driven Verification Planning](risk-driven-planning.md) — deterministic change-to-invariant mapping, conservative fallback, planner output, and report-only rollout.
 - [Critical Domain Invariants](invariants.md) — normative definitions, safety conditions, assumptions, and initial claim mappings.
 - [Formal Methods](formal-methods.md) — modeling workflow, assurance boundaries, implementation conformance, and future tool policy.
 - [Legacy Formal Invariants entry point](formal-invariants.md) — compatibility link to the two canonical documents.
