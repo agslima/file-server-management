@@ -207,10 +207,10 @@ jobs:
 
       
       - name: Generate File Engine coverage profile
-        run: |
-          cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" -covermode=atomic ./...
-          go install github.com/boumenot/gocover-cobertura@latest
-          gocover-cobertura < "${RUNNER_TEMP}/file-engine-coverage.out" > "${RUNNER_TEMP}/file-engine-coverage.xml"
+        run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
+
+      - name: Generate Complexity/Cobertura metrics
+        run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
 
       - name: Upload Coverage to OtterWise
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
