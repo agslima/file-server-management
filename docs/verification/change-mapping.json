@@ -20,6 +20,7 @@
     "R3": {
       "gauntlet_level": "L4",
       "additional_check_ids": [
+        "adversarial-review",
         "invariant-assurance-argument",
         "implementation-conformance-review"
       ]
