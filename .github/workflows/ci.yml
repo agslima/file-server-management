@@ -213,8 +213,8 @@ jobs:
 
       - name: Fix Cobertura paths for monorepo
         run: |
-          sed -i 's|<source>.*</source>|<source>${{ github.workspace }}</source>|g' file-engine/file-engine-coverage.xml
-          sed -i 's|filename="|filename="file-engine/|g' file-engine/file-engine-coverage.xml
+          sed -i 's|<source>.*</source>|<source>${{ github.workspace }}</source>|g' "${RUNNER_TEMP}/file-engine-coverage.xml"
+          sed -i 's|filename="|filename="file-engine/|g' "${RUNNER_TEMP}/file-engine-coverage.xml"
 
       - name: Upload Coverage to OtterWise
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
