@@ -196,7 +196,9 @@
         "docs/adr/**",
         "docs/security/**",
         "docs/security-reviewers.md",
-        "scripts/governance/**"
+        "scripts/governance/**",
+        "AGENTS.md",
+        "**/AGENTS.md"
       ],
       "risk_profile": "R2",
       "invariants": [],
@@ -229,7 +231,8 @@
         "file-engine/internal/handlers/*auth*",
         "backend/app/Http/Middleware/**",
         "backend/app/Policies/**",
-        "backend/app/Services/*Auth*"
+        "backend/app/Services/*Auth*",
+        "file-engine/tests/integration/**authz**"
       ],
       "risk_profile": "R3",
       "invariants": [
@@ -433,28 +436,28 @@
     {
       "id": "backend-component",
       "patterns": [
-        "backend/**",
-        "**/*.php"
+        "backend/**"
       ],
       "risk_profile": "R1",
       "invariants": [],
       "check_ids": [
         "backend-checks",
         "lint-backend"
-      ]
+      ],
+      "catch_all": true
     },
     {
       "id": "file-engine-component",
       "patterns": [
-        "file-engine/**",
-        "**/*.go"
+        "file-engine/**"
       ],
       "risk_profile": "R1",
       "invariants": [],
       "check_ids": [
         "go-checks",
         "go-coverage"
-      ]
+      ],
+      "catch_all": true
     },
     {
       "id": "frontend-component",
@@ -491,26 +494,26 @@
     {
       "id": "general-documentation",
       "patterns": [
-        "docs/**",
-        "README.md",
-        "CHANGELOG.md"
+        "docs/**"
       ],
       "risk_profile": "R0",
       "invariants": [],
       "check_ids": [
         "doc-drift-check"
-      ]
+      ],
+      "catch_all": true
     },
     {
       "id": "general-scripts",
       "patterns": [
         "scripts/**"
       ],
-      "risk_profile": "R1",
+      "risk_profile": "R2",
       "invariants": [],
       "check_ids": [
         "doc-drift-check"
-      ]
+      ],
+      "catch_all": true
     },
     {
       "id": "root-build-and-project-config",
@@ -527,6 +530,58 @@
       "invariants": [],
       "check_ids": [
         "doc-drift-check"
+      ]
+    },
+    {
+      "id": "known-low-risk-documentation",
+      "patterns": [
+        "docs/setup.md",
+        "README.md",
+        "CHANGELOG.md"
+      ],
+      "risk_profile": "R0",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check"
+      ]
+    },
+    {
+      "id": "backend-tests",
+      "patterns": [
+        "backend/tests/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "backend-checks",
+        "ci-integration-e2e"
+      ]
+    },
+    {
+      "id": "file-engine-tests",
+      "patterns": [
+        "file-engine/tests/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "go-checks",
+        "ci-integration-e2e"
+      ]
+    },
+    {
+      "id": "observability-and-monitoring",
+      "patterns": [
+        "monitoring/**",
+        "observability/**",
+        "file-engine/internal/observability/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "go-checks",
+        "security-scan",
+        "supply-chain-validation"
       ]
     }
   ]
