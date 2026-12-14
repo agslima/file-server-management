@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import re
 import subprocess
 import sys
 from pathlib import PurePosixPath
@@ -22,6 +23,8 @@ class PlanError(Exception):
 
 def run_git_diff(base: str, head: str) -> list[dict[str, str]]:
     for revision in (base, head):
+        if not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", revision):
+            raise PlanError(f"Revision must be a full commit SHA: {revision!r}")
         check = subprocess.run(
             ["git", "rev-parse", "--verify", f"{revision}^{{commit}}"],
             check=False,
