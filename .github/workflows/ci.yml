@@ -217,7 +217,8 @@ jobs:
         uses: getOtterWise/github-action@v1 #0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
         with:
           token: ${{ secrets.OTTERWISE_TOKEN }}
-          file: file-engine/file-engine-coverage.xml
+          file: file-engine-coverage.xml
+          base-dir: file-engine
           component: file-engine
           fail-on-errors: true
       
