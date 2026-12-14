@@ -22,7 +22,7 @@ if [[ ! -x "$GOBIN_DIR/gocyclo" ]]; then
   go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
 fi
 
-# Note: Remove -ignore-non-code-lines if you want raw block-line parity with default gocover-cobertura
+# Remove -ignore-non-code-lines to get raw block-line parity with default gocover-cobertura
 "$GOBIN_DIR/gocover-cobertura" \
   -ignore-gen-files \
   -ignore-non-code-lines \
@@ -44,13 +44,11 @@ gocyclo = sys.argv[2]
 tree = ET.parse(output)
 root = tree.getroot()
 
-
 def normalize_receiver(receiver: str) -> str:
     receiver = receiver.strip()
     if receiver.startswith("(") and receiver.endswith(")"):
         receiver = receiver[1:-1]
     return receiver.removeprefix("*").strip()
-
 
 complexities: dict[tuple[str, str, str], int] = {}
 record_re = re.compile(r"^(\d+)\s+\S+\s+(.+?)\s+([^:\s]+):(\d+):(\d+)$")
