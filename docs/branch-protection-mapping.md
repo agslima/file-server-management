@@ -2,7 +2,7 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Quarterly)
-[//]: # (last_reviewed: 2026-12-10)
+[//]: # (last_reviewed: 2026-12-14)
 
 This document maps the active `main` ruleset to the workflows that produce
 the required checks. The checked-in declarative snapshot is
