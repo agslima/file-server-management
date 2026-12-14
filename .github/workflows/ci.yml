@@ -204,7 +204,6 @@ jobs:
           key: ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-${{ hashFiles('file-engine/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-
-
       
       - name: Generate File Engine coverage profile
         run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
@@ -221,16 +220,6 @@ jobs:
           base-dir: file-engine
           component: file-engine
           fail-on-errors: true
-      
-      - name: Upload coverage XML for debugging
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: file-engine-coverage-debug
-          path: ${{ runner.temp }}/file-engine-coverage.xml
-          if-no-files-found: warn
-          retention-days: 3
-
 
   lint-go:
     name: Lint Go code
