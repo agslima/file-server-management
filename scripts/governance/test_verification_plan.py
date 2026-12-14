@@ -130,6 +130,24 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(plan["risk_profile"], "R2")
         self.assertIn("risk-planner-and-mapping-policy", plan["classified_paths"][0]["matched_rule_ids"])
 
+    def test_unknown_package_inside_known_component_still_uses_fallback(self) -> None:
+        plan = build_plan(
+            [{"status": "M", "path": "file-engine/internal/newsecurity/token.go"}],
+            self.policy,
+        )
+        self.assertEqual(plan["risk_profile"], "R3")
+        self.assertEqual(plan["invariant_assessment"], "incomplete")
+        self.assertIn("file-engine-component", plan["classified_paths"][0]["matched_rule_ids"])
+        self.assertIn("file-engine/internal/newsecurity/token.go", plan["unmapped_paths"])
+
+    def test_known_setup_documentation_uses_explicit_low_risk_mapping(self) -> None:
+        plan = build_plan(
+            [{"status": "M", "path": "docs/setup.md"}],
+            self.policy,
+        )
+        self.assertEqual(plan["risk_profile"], "R0")
+        self.assertEqual(plan["unmapped_paths"], [])
+
     def test_empty_diff_is_explicit_and_lowest_risk(self) -> None:
         plan = build_plan([], self.policy)
         self.assertEqual(plan["risk_profile"], "R0")
