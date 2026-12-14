@@ -105,6 +105,17 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(plan["risk_profile"], "R3")
         self.assertEqual(plan["minimum_gauntlet_level"], "L4")
 
+    def test_storage_adapter_maps_multiple_invariants(self) -> None:
+        plan = build_plan(
+            [{"status": "M", "path": "file-engine/internal/adapters/storage/local/adapter.go"}],
+            self.policy,
+        )
+        self.assertEqual(plan["risk_profile"], "R3")
+        self.assertEqual(
+            plan["affected_invariants"],
+            ["INV-AUDIT", "INV-LIFECYCLE", "INV-MUTATION", "INV-PATH", "INV-TENANT"],
+        )
+
     def test_policy_files_are_classified_as_high_risk_governance_changes(self) -> None:
         plan = build_plan(
             [{"status": "M", "path": "docs/verification/change-mapping.json"}],
