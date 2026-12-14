@@ -177,7 +177,8 @@
       "invariants": [
         "INV-TENANT",
         "INV-AUTHZ",
-        "INV-AUDIT"
+        "INV-AUDIT",
+        "INV-MUTATION"
       ],
       "check_ids": [
         "backend-checks",
@@ -198,7 +199,8 @@
         "docs/security-reviewers.md",
         "scripts/governance/**",
         "AGENTS.md",
-        "**/AGENTS.md"
+        "**/AGENTS.md",
+        ".github/**"
       ],
       "risk_profile": "R2",
       "invariants": [],
@@ -357,16 +359,25 @@
     {
       "id": "ci-security-and-supply-chain",
       "patterns": [
-        ".github/**",
+        ".github/workflows/**",
+        ".github/actions/**",
+        ".github/dependabot.yml",
         "scripts/security/**",
         "Dockerfile*",
         "**/Dockerfile",
         "docker-compose.yml",
-        "**/*lock*",
-        "file-engine/go.mod",
-        "file-engine/go.sum",
-        "backend/composer.json",
-        "backend/composer.lock"
+        "**/package-lock.json",
+        "**/yarn.lock",
+        "**/pnpm-lock.yaml",
+        "**/bun.lockb",
+        "**/Cargo.lock",
+        "**/Pipfile.lock",
+        "**/poetry.lock",
+        "**/Gemfile.lock",
+        "**/go.mod",
+        "**/go.sum",
+        "**/composer.json",
+        "**/composer.lock"
       ],
       "risk_profile": "R2",
       "invariants": [],
