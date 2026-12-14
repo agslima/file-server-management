@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: Base commit SHA (defaults to the PR base when available)
-        required: false
+        description: Base commit SHA (required for manual dispatch)
+        required: true
         type: string
       head:
         description: Head commit SHA (defaults to the checked-out commit)
@@ -52,13 +52,16 @@ jobs:
             --base "${PR_BASE}" \
             --head "${PR_HEAD}" \
             --output-json "${RUNNER_TEMP}/verification-plan.json" \
-            --summary-file "${GITHUB_STEP_SUMMARY}"
+            --summary-file "${RUNNER_TEMP}/verification-plan.md"
+          cat "${RUNNER_TEMP}/verification-plan.md" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload verification plan
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: risk-driven-verification-plan-${{ github.run_id }}
-          path: ${{ runner.temp }}/verification-plan.json
+          path: |
+            ${{ runner.temp }}/verification-plan.json
+            ${{ runner.temp }}/verification-plan.md
           if-no-files-found: warn
           retention-days: 30
