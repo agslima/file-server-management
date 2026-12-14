@@ -132,10 +132,16 @@ def load_policy(path: str) -> dict[str, Any]:
             "update change-mapping.json when invariant IDs change"
         )
 
-    for risk, profile in profiles.items():
-        if risk not in RISK_ORDER or profile.get("gauntlet_level") != LEVEL_FOR_RISK[risk]:
-            raise PlanError(f"Invalid risk profile or Gauntlet mapping: {risk}")
-        validate_check_ids(profile.get("additional_check_ids", []), catalog, f"profile {risk}")
+    previous_level_checks: set[str] = set()
+    for risk in ("R0", "R1", "R2", "R3"):
+        profile = profiles.get(risk)
+        if not isinstance(profile, dict) or profile.get("gauntlet_level") != LEVEL_FOR_RISK[risk]:
+            raise PlanError(f"Missing or invalid risk profile or Gauntlet mapping: {risk}")
+        level_checks = set(profile.get("additional_check_ids", []))
+        if not previous_level_checks.issubset(level_checks):
+            raise PlanError(f"Risk profile {risk} drops lower-level Gauntlet requirements")
+        validate_check_ids(list(level_checks), catalog, f"profile {risk}")
+        previous_level_checks = level_checks
 
     if fallback.get("risk_profile") not in RISK_ORDER:
         raise PlanError("Fallback contains an unknown risk profile")
@@ -296,6 +302,17 @@ def build_plan(
     }
 
 
+def markdown_code(value: str) -> str:
+    """Render an untrusted path safely inside a Markdown table code span."""
+    escaped = (
+        value.replace("`", "ˋ")
+        .replace("|", "\\|")
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+    )
+    return f"`{escaped}`"
+
+
 def markdown_summary(plan: dict[str, Any]) -> str:
     lines = [
         "# Risk-driven verification plan (report-only)",
@@ -320,7 +337,7 @@ def markdown_summary(plan: dict[str, Any]) -> str:
 
     lines.extend(["", "## Planned verification activities", "", "| Activity | Availability | Source / limitation |", "|---|---|---|"])
     for check in plan["planned_verification"]:
-        source = check.get("source", "").replace("|", "\\|")
+        source = check.get("source", "").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
         lines.append(f"| {check['label']} (`{check['id']}`) | {check['availability']} | {source} |")
 
     lines.extend([
@@ -331,10 +348,10 @@ def markdown_summary(plan: dict[str, Any]) -> str:
         "|---|---|---|---|---|",
     ])
     for item in plan["classified_paths"]:
-        path = item["path"].replace("|", "\\|")
+        path = markdown_code(item["path"])
         invs = ", ".join(item["invariants"]) or "—"
         rules = ", ".join(item["matched_rule_ids"]) or "UNMAPPED"
-        lines.append(f"| {item['status']} | `{path}` | {item['risk_profile']} / {item['gauntlet_level']} | {invs} | {rules} |")
+        lines.append(f"| {item['status']} | {path} | {item['risk_profile']} / {item['gauntlet_level']} | {invs} | {rules} |")
 
     lines.extend([
         "",
