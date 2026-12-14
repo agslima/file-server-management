@@ -14,6 +14,7 @@ from verification_plan import (  # noqa: E402
     PlanError,
     build_plan,
     load_policy,
+    markdown_summary,
     parse_name_status,
 )
 
@@ -34,7 +35,10 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(plan["risk_profile"], "R3")
         self.assertEqual(plan["minimum_gauntlet_level"], "L4")
         self.assertEqual(plan["affected_invariants"], ["INV-AUTHZ", "INV-TENANT"])
-        self.assertIn("authz-mutation-pilot", [item["id"] for item in plan["planned_verification"]])
+        planned_ids = [item["id"] for item in plan["planned_verification"]]
+        self.assertIn("authz-mutation-pilot", planned_ids)
+        self.assertIn("adversarial-review", planned_ids)
+        self.assertIn("invariant-assurance-argument", planned_ids)
 
     def test_multiple_rules_union_invariants_and_checks(self) -> None:
         plan = build_plan(
@@ -137,6 +141,12 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(changes[2]["old_path"], "before.go")
         self.assertEqual(changes[2]["new_path"], "after.go")
         self.assertEqual(changes[3]["status"], "C090")
+
+    def test_markdown_summary_escapes_untrusted_path_characters(self) -> None:
+        path = "unmapped|path`name\nsecond-line"
+        plan = build_plan([{"status": "M", "path": path}], self.policy)
+        summary = markdown_summary(plan)
+        self.assertIn("unmapped\\|pathˋname\\nsecond-line", summary)
 
     def test_name_status_parser_rejects_non_utf8_path(self) -> None:
         with self.assertRaises(PlanError):
