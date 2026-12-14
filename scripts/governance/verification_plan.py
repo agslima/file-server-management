@@ -186,15 +186,19 @@ def classify_path(path: str, policy: dict[str, Any]) -> dict[str, Any]:
         if any(fnmatch.fnmatchcase(normalized, pattern) for pattern in rule["patterns"])
     ]
 
-    if not matched:
+    explicit_matches = [rule for rule in matched if not rule.get("catch_all", False)]
+    if not explicit_matches:
         fallback = policy["fallback"]
+        fallback_checks = set(fallback["check_ids"])
+        for rule in matched:
+            fallback_checks.update(rule.get("check_ids", []))
         return {
             "path": normalized,
-            "matched_rule_ids": [],
+            "matched_rule_ids": sorted(rule["id"] for rule in matched),
             "risk_profile": fallback["risk_profile"],
             "gauntlet_level": fallback["gauntlet_level"],
             "invariants": [],
-            "check_ids": list(fallback["check_ids"]),
+            "check_ids": sorted(fallback_checks),
             "unmapped": True,
         }
 
