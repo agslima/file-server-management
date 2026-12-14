@@ -32,6 +32,12 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Validate mapping policy
+        run: python3 -m json.tool docs/verification/change-mapping.json > /dev/null
+
+      - name: Run planner adversarial tests
+        run: python3 -m unittest scripts/governance/test_verification_plan.py -v
+
       - name: Generate deterministic verification plan
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
