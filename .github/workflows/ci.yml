@@ -188,7 +188,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -211,14 +211,16 @@ jobs:
       - name: Generate Complexity/Cobertura metrics
         run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
 
-      - name: Fix Cobertura paths for monorepo
+      - name: Normalize Cobertura paths to repo root
         run: |
           sed -i 's|<source>.*</source>|<source>${{ github.workspace }}</source>|g' "${RUNNER_TEMP}/file-engine-coverage.xml"
           sed -i 's|filename="|filename="file-engine/|g' "${RUNNER_TEMP}/file-engine-coverage.xml"
+          head -n 20 "${RUNNER_TEMP}/file-engine-coverage.xml"
+
 
       - name: Upload Coverage to OtterWise
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
+        uses: getOtterWise/github-action@v1.0.3 #0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
         with:
           token: ${{ secrets.OTTERWISE_TOKEN }}
           file: ${{ runner.temp }}/file-engine-coverage.xml
