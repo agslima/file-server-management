@@ -138,6 +138,10 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(changes[2]["new_path"], "after.go")
         self.assertEqual(changes[3]["status"], "C090")
 
+    def test_name_status_parser_rejects_non_utf8_path(self) -> None:
+        with self.assertRaises(PlanError):
+            parse_name_status(b"M\0\xff\0")
+
     def test_name_status_parser_rejects_truncated_rename(self) -> None:
         with self.assertRaises(PlanError):
             parse_name_status(b"R100\0only-one-path\0")
