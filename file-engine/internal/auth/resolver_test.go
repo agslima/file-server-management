@@ -1,6 +1,30 @@
 package auth
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
+
+// errBatchStoreUnavailable simulates a store outage for batch ACL lookups.
+var errBatchStoreUnavailable = errors.New("batch ACL store unavailable")
+
+// failingBatchStore wraps InMemoryACLStore and implements ACLBatchStore,
+// optionally failing all batch lookups to simulate a store outage.
+type failingBatchStore struct {
+	*InMemoryACLStore
+	fail bool
+}
+
+func (s *failingBatchStore) GetACLsForPaths(paths []string) ([]ACL, error) {
+	if s.fail {
+		return nil, errBatchStoreUnavailable
+	}
+	var result []ACL
+	for _, p := range paths {
+		result = append(result, s.GetACLs(p)...)
+	}
+	return result, nil
+}
 
 func TestRBACFallback(t *testing.T) {
 	store := NewInMemoryACLStore()
@@ -95,5 +119,57 @@ func TestDenyByDefault(t *testing.T) {
 	ctx := AuthContext{UserID: "13", Roles: nil}
 	if CanAccess(ctx, "/secret", PermRead, store) {
 		t.Fatal("access should be denied by default")
+	}
+}
+
+func TestBatchLookupErrorRejectsRBACAllowedCaller(t *testing.T) {
+	// admin has PermWrite via RBAC, but batch lookup fails → must deny (fail closed)
+	store := &failingBatchStore{InMemoryACLStore: NewInMemoryACLStore(), fail: true}
+	ctx := AuthContext{UserID: "alice", Roles: []string{"admin"}}
+
+	if CanAccess(ctx, "/tenants/acme/projects", PermWrite, store) {
+		t.Fatal("batch lookup error must reject RBAC-allowed caller (fail closed)")
+	}
+}
+
+func TestBatchLookupRecoverySucceeds(t *testing.T) {
+	store := &failingBatchStore{InMemoryACLStore: NewInMemoryACLStore(), fail: true}
+	_ = store.SetACL(ACL{Path: "/tenants/acme/projects", PrincipalID: "user:alice", Permissions: map[Permission]bool{PermWrite: true}})
+
+	ctx := AuthContext{UserID: "alice", Roles: []string{"admin"}}
+
+	// First call: batch lookup fails → denied even though user ACL would allow
+	if CanAccess(ctx, "/tenants/acme/projects", PermWrite, store) {
+		t.Fatal("first call should be denied during batch store outage")
+	}
+
+	// Recover: stop failing
+	store.fail = false
+
+	// Second call: batch lookup succeeds, user ACL allows → permitted
+	if !CanAccess(ctx, "/tenants/acme/projects", PermWrite, store) {
+		t.Fatal("after store recovery, allowed user ACL should grant access")
+	}
+}
+
+func TestDuplicateUserAllowDenyDeniesRegardlessOfOrder(t *testing.T) {
+	ctx := AuthContext{UserID: "alice", Roles: nil}
+
+	// Order 1: allow first, deny second → deny wins
+	store1 := NewInMemoryACLStore()
+	_ = store1.SetACL(ACL{Path: "/tenants/acme", PrincipalID: "user:alice", Permissions: map[Permission]bool{PermWrite: true}})
+	_ = store1.SetACL(ACL{Path: "/tenants/acme", PrincipalID: "user:alice", Permissions: map[Permission]bool{PermWrite: false}})
+
+	if CanAccess(ctx, "/tenants/acme/docs", PermWrite, store1) {
+		t.Fatal("deny must win when allow entry precedes deny entry")
+	}
+
+	// Order 2: deny first, allow second → deny wins
+	store2 := NewInMemoryACLStore()
+	_ = store2.SetACL(ACL{Path: "/tenants/acme", PrincipalID: "user:alice", Permissions: map[Permission]bool{PermWrite: false}})
+	_ = store2.SetACL(ACL{Path: "/tenants/acme", PrincipalID: "user:alice", Permissions: map[Permission]bool{PermWrite: true}})
+
+	if CanAccess(ctx, "/tenants/acme/docs", PermWrite, store2) {
+		t.Fatal("deny must win when deny entry precedes allow entry")
 	}
 }

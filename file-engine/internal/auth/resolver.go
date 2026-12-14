@@ -1,6 +1,9 @@
 package auth
 
-import "path/filepath"
+import (
+	"path"
+	"strings"
+)
 
 type AuthContext struct {
 	UserID  string
@@ -17,14 +20,27 @@ func (a AuthContext) EffectiveActorID() string {
 	return a.UserID
 }
 
-func parentPaths(path string) []string {
+// parentPaths returns the canonical path and all ancestor paths up to "/".
+// Guaranteed to terminate for any input string.
+func parentPaths(rawPath string) []string {
+	clean := strings.TrimSpace(strings.ReplaceAll(rawPath, "\\", "/"))
+	if clean == "" || !strings.HasPrefix(clean, "/") {
+		clean = "/" + strings.TrimLeft(clean, "/")
+	}
+	clean = path.Clean(clean)
+
 	var paths []string
+	current := clean
 	for {
-		paths = append(paths, path)
-		if path == "/" {
+		paths = append(paths, current)
+		if current == "/" {
 			break
 		}
-		path = filepath.Dir(path)
+		parent := path.Dir(current)
+		if parent == current {
+			break
+		}
+		current = parent
 	}
 	return paths
 }
@@ -35,31 +51,34 @@ type ACLBatchStore interface {
 }
 
 // CanAccess applies explicit precedence:
-// 1) User ACL on closest matching path (allow/deny)
+// 1) User ACL on closest matching path (deny wins over allow)
 // 2) Role ACL on closest matching path (deny wins over allow)
 // 3) RBAC fallback
-// 4) Deny by default
-func CanAccess(ctx AuthContext, path string, perm Permission, store ACLStore) bool {
-	paths := parentPaths(path)
+// 4) Deny by default (and fail-closed on store errors)
+func CanAccess(ctx AuthContext, targetPath string, perm Permission, store ACLStore) bool {
+	if store == nil {
+		return false
+	}
+
+	paths := parentPaths(targetPath)
+	byPath := make(map[string][]ACL, len(paths))
 
 	if bs, ok := store.(ACLBatchStore); ok {
 		acls, err := bs.GetACLsForPaths(paths)
-		if err == nil {
-			byPath := map[string][]ACL{}
-			for _, a := range acls {
-				byPath[a.Path] = append(byPath[a.Path], a)
-			}
-			if decision, decided := decideByACL(ctx, paths, perm, byPath); decided {
-				return decision
-			}
-			return decideByRBAC(ctx, perm)
+		if err != nil {
+			// Fail closed: do not fall back to RBAC if ACL lookup fails,
+			// as an explicit deny ACL in the store would be bypassed.
+			return false
+		}
+		for _, a := range acls {
+			byPath[a.Path] = append(byPath[a.Path], a)
+		}
+	} else {
+		for _, p := range paths {
+			byPath[p] = store.GetACLs(p)
 		}
 	}
 
-	byPath := map[string][]ACL{}
-	for _, p := range paths {
-		byPath[p] = store.GetACLs(p)
-	}
 	if decision, decided := decideByACL(ctx, paths, perm, byPath); decided {
 		return decision
 	}
@@ -74,34 +93,76 @@ func decideByACL(ctx AuthContext, orderedPaths []string, perm Permission, byPath
 			continue
 		}
 
-		// 1) explicit user ACL precedence
-		for _, acl := range acls {
-			if acl.PrincipalID != "user:"+ctx.UserID {
-				continue
-			}
-			if allow, ok := acl.Permissions[perm]; ok {
-				return allow, true
-			}
+		// 1) Explicit user ACL precedence (deny overrides allow at this level)
+		if decision, decided := findUserACLDecision(ctx, acls, perm); decided {
+			return decision, true
 		}
 
-		// 2) role ACL precedence (deny overrides allow at this level)
-		hasRoleAllow := false
-		for _, acl := range acls {
-			for _, r := range ctx.Roles {
-				if acl.PrincipalID != "role:"+r {
-					continue
-				}
-				if allow, ok := acl.Permissions[perm]; ok {
-					if !allow {
-						return false, true
-					}
-					hasRoleAllow = true
-				}
+		// 2) Role ACL precedence (deny overrides allow at this level)
+		if decision, decided := findRoleACLDecision(ctx, acls, perm); decided {
+			return decision, true
+		}
+	}
+	return false, false
+}
+
+// findUserACLDecision checks user ACLs at a single path level.
+// Deny overrides allow if duplicate entries exist for the same user and permission.
+func findUserACLDecision(ctx AuthContext, acls []ACL, perm Permission) (bool, bool) {
+	if ctx.UserID == "" {
+		return false, false
+	}
+	targetPrincipal := "user:" + ctx.UserID
+	hasAllow := false
+
+	for _, acl := range acls {
+		if acl.PrincipalID != targetPrincipal {
+			continue
+		}
+		if allow, ok := acl.Permissions[perm]; ok {
+			if !allow {
+				return false, true
 			}
+			hasAllow = true
 		}
-		if hasRoleAllow {
-			return true, true
+	}
+	if hasAllow {
+		return true, true
+	}
+	return false, false
+}
+
+// findRoleACLDecision checks role ACLs at a single path level.
+// Deny overrides allow across all roles held by the caller.
+func findRoleACLDecision(ctx AuthContext, acls []ACL, perm Permission) (bool, bool) {
+	if len(ctx.Roles) == 0 {
+		return false, false
+	}
+
+	roleSet := make(map[string]struct{}, len(ctx.Roles))
+	for _, r := range ctx.Roles {
+		if r != "" {
+			roleSet["role:"+r] = struct{}{}
 		}
+	}
+	if len(roleSet) == 0 {
+		return false, false
+	}
+
+	hasRoleAllow := false
+	for _, acl := range acls {
+		if _, matched := roleSet[acl.PrincipalID]; !matched {
+			continue
+		}
+		if allow, ok := acl.Permissions[perm]; ok {
+			if !allow {
+				return false, true
+			}
+			hasRoleAllow = true
+		}
+	}
+	if hasRoleAllow {
+		return true, true
 	}
 	return false, false
 }

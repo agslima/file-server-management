@@ -223,6 +223,56 @@ func TestCrossTenantPolicyCoverageWithTableDrivenCases(t *testing.T) {
 	}
 }
 
+func TestWhitespacePathRejectedBeforeMutation(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	storage := localstorage.New(root)
+	objectService := services.NewObjectService(storage)
+	h := handlers.NewGRPCHandler(integrationQueueStub{}, objectService, nil, auth.NewInMemoryACLStore(), tenantResolverSeed(), nil, nil)
+
+	ctx := auth.WithAuthContext(context.Background(), auth.AuthContext{UserID: "alice", Roles: []string{"admin"}})
+
+	// A whitespace segment must be rejected before any protected work
+	// (no folder created, no object written, no task enqueued).
+	cases := []struct {
+		name string
+		run  func(context.Context) error
+	}{
+		{
+			name: "list whitespace prefix",
+			run: func(ctx context.Context) error {
+				_, err := h.ListObjects(ctx, &pb.ListObjectsRequest{Prefix: "/tenants/acme/docs/ /."})
+				return err
+			},
+		},
+		{
+			name: "upload whitespace path",
+			run: func(ctx context.Context) error {
+				_, err := h.UploadObject(ctx, &pb.UploadObjectRequest{Path: "/tenants/acme/docs/ /.", Content: []byte("payload")})
+				return err
+			},
+		},
+		{
+			name: "create folder whitespace path",
+			run: func(ctx context.Context) error {
+				_, err := h.CreateFolder(ctx, &pb.CreateFolderRequest{ParentPath: "/tenants/acme/docs", FolderName: " /."})
+				return err
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.run(ctx)
+			if status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("expected invalid argument for whitespace path, got %v", err)
+			}
+		})
+	}
+}
+
 func TestEngineBoundaryDeniesCrossTenantEvenWithBuggyUpstreamInputs(t *testing.T) {
 	t.Parallel()
 

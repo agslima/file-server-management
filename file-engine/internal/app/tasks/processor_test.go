@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +36,73 @@ func (s *processorTestStorage) List(context.Context, string) ([]storage.ObjectIn
 }
 
 func (s *processorTestStorage) Open(context.Context, string) (io.ReadCloser, error) { return nil, nil }
+
+type concurrentProcessorTestStorage struct {
+	*processorTestStorage
+	started chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (s *concurrentProcessorTestStorage) CreateFolder(ctx context.Context, _ string) error {
+	s.calls.Add(1)
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-s.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestProcessorConcurrentDuplicateIdempotencyKeyRunsOnce(t *testing.T) {
+	st := &concurrentProcessorTestStorage{
+		processorTestStorage: &processorTestStorage{},
+		started:              make(chan struct{}, 1),
+		release:              make(chan struct{}),
+	}
+	p := NewProcessorWithStorage(st)
+	task := &redisq.TaskPayload{Type: "create_folder", Params: map[string]string{
+		"parent":          "tenants/acme",
+		"name":            "docs",
+		"idempotency_key": "idem-concurrent",
+	}}
+
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- p.Process(t.Context(), task)
+	}()
+
+	select {
+	case <-st.started:
+	case <-time.After(time.Second):
+		t.Fatal("first task did not enter storage operation")
+	}
+
+	secondDone := make(chan error, 1)
+	go func() {
+		secondDone <- p.Process(t.Context(), task)
+	}()
+	select {
+	case err := <-secondDone:
+		if err != nil {
+			t.Fatalf("concurrent duplicate should be safely ignored, got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("concurrent duplicate did not return while first execution was in flight")
+	}
+
+	close(st.release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first task execution failed: %v", err)
+	}
+	if got := st.calls.Load(); got != 1 {
+		t.Fatalf("expected exactly one storage execution for concurrent duplicate delivery, got %d", got)
+	}
+}
 
 func TestProcessorIdempotencyMarksSeenOnlyAfterSuccess(t *testing.T) {
 	st := &processorTestStorage{createErr: errors.New("boom")}
