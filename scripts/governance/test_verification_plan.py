@@ -35,6 +35,8 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(plan["risk_profile"], "R3")
         self.assertEqual(plan["minimum_gauntlet_level"], "L4")
         self.assertEqual(plan["affected_invariants"], ["INV-AUTHZ", "INV-TENANT"])
+        self.assertIn("critical-authentication-authorization", plan["classified_paths"][0]["matched_rule_ids"])
+        self.assertIn("file-engine-component", plan["classified_paths"][0]["matched_rule_ids"])
         planned_ids = [item["id"] for item in plan["planned_verification"]]
         self.assertIn("authz-mutation-pilot", planned_ids)
         self.assertIn("adversarial-review", planned_ids)
@@ -155,6 +157,10 @@ class VerificationPlanTests(unittest.TestCase):
     def test_name_status_parser_rejects_truncated_rename(self) -> None:
         with self.assertRaises(PlanError):
             parse_name_status(b"R100\0only-one-path\0")
+
+    def test_name_status_parser_rejects_malformed_rename_status(self) -> None:
+        with self.assertRaises(PlanError):
+            parse_name_status(b"R\\0old.go\\0new.go\\0")
 
     def test_name_status_parser_rejects_unknown_status(self) -> None:
         with self.assertRaises(PlanError):
