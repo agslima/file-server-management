@@ -204,7 +204,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-${{ hashFiles('file-engine/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-
-
+      
       - name: Generate File Engine coverage profile
         run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
 
@@ -217,6 +217,7 @@ jobs:
         with:
           token: ${{ secrets.OTTERWISE_TOKEN }}
           file: ${{ runner.temp }}/file-engine-coverage.xml
+          base-dir: file-engine
           component: file-engine
           fail-on-errors: true
 

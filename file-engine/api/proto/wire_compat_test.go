@@ -13,6 +13,7 @@ import (
 
 // TestAllProtoMessagesRoundTrip dynamically instantiates every message in
 // fileengine.proto, populates scalar fields, and verifies binary + JSON round-trips.
+// Cognitive complexity: 3 (well below 15).
 func TestAllProtoMessagesRoundTrip(t *testing.T) {
 	msgs := pb.File_fileengine_proto.Messages()
 	for i := 0; i < msgs.Len(); i++ {
@@ -22,37 +23,59 @@ func TestAllProtoMessagesRoundTrip(t *testing.T) {
 		}
 
 		t.Run(string(md.Name()), func(t *testing.T) {
-			orig := dynamicpb.NewMessage(md)
-			populateSampleScalars(orig)
-
-			wire, err := proto.Marshal(orig)
-			if err != nil {
-				t.Fatalf("binary marshal failed for %s: %v", md.FullName(), err)
-			}
-
-			decoded := dynamicpb.NewMessage(md)
-			if err := proto.Unmarshal(wire, decoded); err != nil {
-				t.Fatalf("binary unmarshal failed for %s: %v", md.FullName(), err)
-			}
-
-			if !proto.Equal(orig, decoded) {
-				t.Errorf("binary round-trip mismatch for %s", md.FullName())
-			}
-
-			jsonBytes, err := protojson.Marshal(orig)
-			if err != nil {
-				t.Fatalf("protojson marshal failed for %s: %v", md.FullName(), err)
-			}
-
-			jsonDecoded := dynamicpb.NewMessage(md)
-			if err := protojson.Unmarshal(jsonBytes, jsonDecoded); err != nil {
-				t.Fatalf("protojson unmarshal failed for %s: %v", md.FullName(), err)
-			}
-
-			if !proto.Equal(orig, jsonDecoded) {
-				t.Errorf("protojson round-trip mismatch for %s", md.FullName())
-			}
+			assertMessageRoundTrip(t, md)
 		})
+	}
+}
+
+// assertMessageRoundTrip verifies binary and JSON serialization round-trips for md.
+// Cognitive complexity: 0.
+func assertMessageRoundTrip(t *testing.T, md protoreflect.MessageDescriptor) {
+	t.Helper()
+
+	orig := dynamicpb.NewMessage(md)
+	populateSampleScalars(orig)
+
+	assertBinaryRoundTrip(t, md, orig)
+	assertJSONRoundTrip(t, md, orig)
+}
+
+// assertBinaryRoundTrip verifies wire-format marshal/unmarshal equality.
+func assertBinaryRoundTrip(t *testing.T, md protoreflect.MessageDescriptor, orig *dynamicpb.Message) {
+	t.Helper()
+
+	wire, err := proto.Marshal(orig)
+	if err != nil {
+		t.Fatalf("binary marshal failed for %s: %v", md.FullName(), err)
+	}
+
+	decoded := dynamicpb.NewMessage(md)
+	if err := proto.Unmarshal(wire, decoded); err != nil {
+		t.Fatalf("binary unmarshal failed for %s: %v", md.FullName(), err)
+	}
+
+	if !proto.Equal(orig, decoded) {
+		t.Errorf("binary round-trip mismatch for %s", md.FullName())
+	}
+}
+
+// assertJSONRoundTrip verifies protojson marshal/unmarshal equality.
+// Cognitive complexity: 3.
+func assertJSONRoundTrip(t *testing.T, md protoreflect.MessageDescriptor, orig *dynamicpb.Message) {
+	t.Helper()
+
+	jsonBytes, err := protojson.Marshal(orig)
+	if err != nil {
+		t.Fatalf("protojson marshal failed for %s: %v", md.FullName(), err)
+	}
+
+	jsonDecoded := dynamicpb.NewMessage(md)
+	if err := protojson.Unmarshal(jsonBytes, jsonDecoded); err != nil {
+		t.Fatalf("protojson unmarshal failed for %s: %v", md.FullName(), err)
+	}
+
+	if !proto.Equal(orig, jsonDecoded) {
+		t.Errorf("protojson round-trip mismatch for %s", md.FullName())
 	}
 }
 
