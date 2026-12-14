@@ -59,7 +59,7 @@ The planner reports availability; it does not assert that any activity ran for t
 ## Rollout and safety boundaries
 
 - Phase 1: deterministic local planner and adversarial unit fixtures; no CI changes.
-- Phase 2: report-only pull-request workflow that uploads JSON and Markdown plans; existing checks remain unchanged.
+- Phase 2: report-only job in the existing pull-request CI workflow that uploads JSON and Markdown plans; it is intentionally excluded from the PR Merge Gate dependencies.
 - Phase 3: compare planned activities with actual workflow/job outcomes and review false positives/false negatives over multiple PRs.
 - Phase 4: only after evidence and an explicit governance decision, consider targeted required checks. Do not automatically promote planner recommendations into required status checks.
 
