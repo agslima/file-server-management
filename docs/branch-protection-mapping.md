@@ -63,6 +63,11 @@ The aggregate evaluator lives at
 predicates, or E2E conditions must update the evaluator and this mapping in
 the same PR.
 
+
+## Report-only verification planning
+
+The existing `.github/workflows/ci.yml` also runs `Verification Plan (report-only)` on pull requests. It publishes a deterministic change-to-risk/invariant plan and is intentionally **not** listed in the `PR Merge Gate` job's `needs` dependencies. It is not a required status context and does not alter the active ruleset. Its output is advisory planning evidence, not proof that any recommended activity ran or passed.
+
 ## Documentation and ADR drift contract
 
 The always-on `Doc Drift Check` validates the canonical documentation set:
