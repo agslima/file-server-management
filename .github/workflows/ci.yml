@@ -209,7 +209,7 @@ jobs:
         run: cd file-engine && go test -coverprofile=coverage.out ./...
 
       - name: Generate Complexity/Cobertura metrics
-        run: ./scripts/go-metrics.sh ./file-engine/coverage.out ./file-engine/file-engine-coverage.xml
+        run: ./scripts/go-metrics.sh coverage.out file-engine-coverage.xml
 
 
       - name: Upload Coverage to OtterWise
@@ -226,7 +226,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: file-engine-coverage-debug
-          path: file-engine/file-engine-coverage.xml
+          path: file-engine-coverage.xml
           if-no-files-found: warn
           retention-days: 3
 
