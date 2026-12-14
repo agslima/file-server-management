@@ -95,7 +95,7 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(plan["invariant_assessment"], "incomplete")
         self.assertEqual(
             plan["potentially_affected_invariants"],
-            ["INV-AUTHZ", "INV-AUDIT", "INV-LIFECYCLE", "INV-MUTATION", "INV-PATH", "INV-TENANT"],
+            ["INV-AUDIT", "INV-AUTHZ", "INV-LIFECYCLE", "INV-MUTATION", "INV-PATH", "INV-TENANT"],
         )
         self.assertIn("backend-checks", [item["id"] for item in plan["planned_verification"]])
         self.assertIn("security-scan", [item["id"] for item in plan["planned_verification"]])
