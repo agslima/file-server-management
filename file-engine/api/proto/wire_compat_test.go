@@ -41,7 +41,6 @@ func assertMessageRoundTrip(t *testing.T, md protoreflect.MessageDescriptor) {
 }
 
 // assertBinaryRoundTrip verifies wire-format marshal/unmarshal equality.
-// Cognitive complexity: 3.
 func assertBinaryRoundTrip(t *testing.T, md protoreflect.MessageDescriptor, orig *dynamicpb.Message) {
 	t.Helper()
 
