@@ -1,0 +1,39 @@
+[project]
+name = "file-server-management-scripts"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["scripts"]
+
+[tool.ruff.lint]
+select = [
+  "E",    # pycodestyle errors
+  "F",    # pyflakes
+  "W",    # pycodestyle warnings
+  "I",    # isort import sorting
+  "UP",   # pyupgrade modern syntax
+  "B",    # flake8-bugbear
+  "S",    # flake8-bandit security checks (subprocess, paths, exec)
+  "C90",  # mccabe complexity
+  "SIM",  # flake8-simplify
+  "RUF",  # Ruff-specific rules
+  "PT",   # flake8-pytest-style
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"**/test_*.py" = ["S101", "S603", "S607"]
+"**/*_test.py" = ["S101", "S603", "S607"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["scripts"]
+strict = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true

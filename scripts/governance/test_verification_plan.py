@@ -18,7 +18,6 @@ from verification_plan import (  # noqa: E402
     parse_name_status,
 )
 
-
 POLICY = ROOT / "docs" / "verification" / "change-mapping.json"
 
 
@@ -35,8 +34,13 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(plan["risk_profile"], "R3")
         self.assertEqual(plan["minimum_gauntlet_level"], "L4")
         self.assertEqual(plan["affected_invariants"], ["INV-AUTHZ", "INV-TENANT"])
-        self.assertIn("critical-authentication-authorization", plan["classified_paths"][0]["matched_rule_ids"])
-        self.assertIn("file-engine-component", plan["classified_paths"][0]["matched_rule_ids"])
+        self.assertIn(
+            "critical-authentication-authorization",
+            plan["classified_paths"][0]["matched_rule_ids"],
+        )
+        self.assertIn(
+            "file-engine-component", plan["classified_paths"][0]["matched_rule_ids"]
+        )
         planned_ids = [item["id"] for item in plan["planned_verification"]]
         self.assertIn("authz-mutation-pilot", planned_ids)
         self.assertIn("adversarial-review", planned_ids)
@@ -44,7 +48,12 @@ class VerificationPlanTests(unittest.TestCase):
 
     def test_multiple_rules_union_invariants_and_checks(self) -> None:
         plan = build_plan(
-            [{"status": "M", "path": "file-engine/internal/services/upload/complete.go"}],
+            [
+                {
+                    "status": "M",
+                    "path": "file-engine/internal/services/upload/complete.go",
+                }
+            ],
             self.policy,
         )
         self.assertEqual(plan["risk_profile"], "R2")
@@ -52,7 +61,10 @@ class VerificationPlanTests(unittest.TestCase):
             plan["affected_invariants"],
             ["INV-AUDIT", "INV-LIFECYCLE", "INV-MUTATION"],
         )
-        self.assertIn("upload-lifecycle-e2e", [item["id"] for item in plan["planned_verification"]])
+        self.assertIn(
+            "upload-lifecycle-e2e",
+            [item["id"] for item in plan["planned_verification"]],
+        )
 
     def test_highest_risk_wins_across_files(self) -> None:
         plan = build_plan(
@@ -68,11 +80,20 @@ class VerificationPlanTests(unittest.TestCase):
 
     def test_rename_classifies_both_old_and_new_paths(self) -> None:
         plan = build_plan(
-            [{"status": "R100", "old_path": "file-engine/internal/authz/old.go", "new_path": "misc/renamed.go"}],
+            [
+                {
+                    "status": "R100",
+                    "old_path": "file-engine/internal/authz/old.go",
+                    "new_path": "misc/renamed.go",
+                }
+            ],
             self.policy,
         )
         self.assertEqual(plan["risk_profile"], "R3")
-        self.assertIn("file-engine/internal/authz/old.go", [item["path"] for item in plan["classified_paths"]])
+        self.assertIn(
+            "file-engine/internal/authz/old.go",
+            [item["path"] for item in plan["classified_paths"]],
+        )
         self.assertIn("misc/renamed.go", plan["unmapped_paths"])
         self.assertEqual(plan["invariant_assessment"], "incomplete")
 
@@ -95,10 +116,21 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(plan["invariant_assessment"], "incomplete")
         self.assertEqual(
             plan["potentially_affected_invariants"],
-            ["INV-AUDIT", "INV-AUTHZ", "INV-LIFECYCLE", "INV-MUTATION", "INV-PATH", "INV-TENANT"],
+            [
+                "INV-AUDIT",
+                "INV-AUTHZ",
+                "INV-LIFECYCLE",
+                "INV-MUTATION",
+                "INV-PATH",
+                "INV-TENANT",
+            ],
         )
-        self.assertIn("backend-checks", [item["id"] for item in plan["planned_verification"]])
-        self.assertIn("security-scan", [item["id"] for item in plan["planned_verification"]])
+        self.assertIn(
+            "backend-checks", [item["id"] for item in plan["planned_verification"]]
+        )
+        self.assertIn(
+            "security-scan", [item["id"] for item in plan["planned_verification"]]
+        )
 
     def test_unknown_path_cannot_be_downgraded_by_known_low_risk_path(self) -> None:
         plan = build_plan(
@@ -113,7 +145,12 @@ class VerificationPlanTests(unittest.TestCase):
 
     def test_storage_adapter_maps_multiple_invariants(self) -> None:
         plan = build_plan(
-            [{"status": "M", "path": "file-engine/internal/adapters/storage/local/adapter.go"}],
+            [
+                {
+                    "status": "M",
+                    "path": "file-engine/internal/adapters/storage/local/adapter.go",
+                }
+            ],
             self.policy,
         )
         self.assertEqual(plan["risk_profile"], "R3")
@@ -128,7 +165,10 @@ class VerificationPlanTests(unittest.TestCase):
             self.policy,
         )
         self.assertEqual(plan["risk_profile"], "R2")
-        self.assertIn("risk-planner-and-mapping-policy", plan["classified_paths"][0]["matched_rule_ids"])
+        self.assertIn(
+            "risk-planner-and-mapping-policy",
+            plan["classified_paths"][0]["matched_rule_ids"],
+        )
 
     def test_unknown_package_inside_known_component_still_uses_fallback(self) -> None:
         plan = build_plan(
@@ -137,8 +177,12 @@ class VerificationPlanTests(unittest.TestCase):
         )
         self.assertEqual(plan["risk_profile"], "R3")
         self.assertEqual(plan["invariant_assessment"], "incomplete")
-        self.assertIn("file-engine-component", plan["classified_paths"][0]["matched_rule_ids"])
-        self.assertIn("file-engine/internal/newsecurity/token.go", plan["unmapped_paths"])
+        self.assertIn(
+            "file-engine-component", plan["classified_paths"][0]["matched_rule_ids"]
+        )
+        self.assertIn(
+            "file-engine/internal/newsecurity/token.go", plan["unmapped_paths"]
+        )
 
     def test_known_setup_documentation_uses_explicit_low_risk_mapping(self) -> None:
         plan = build_plan(

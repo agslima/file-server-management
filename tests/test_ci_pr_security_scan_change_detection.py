@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import Iterable
 
-
 # Keep these patterns in sync with .github/workflows/ci-pr-security-scan.yaml
 FILTERS = {
     "backend": ["backend/**"],
@@ -59,15 +58,21 @@ def compute_outputs(
             "frontend": True,
             "file_engine": True,
             "docker": True,
-            "docker_files": sorted([f for f in docker_scan_files if matches_any(f, DOCKER_FILES_GLOBS)]),
+            "docker_files": sorted(
+                [f for f in docker_scan_files if matches_any(f, DOCKER_FILES_GLOBS)]
+            ),
         }
 
     outputs = {
         "backend": any(matches_any(f, FILTERS["backend"]) for f in changed_files),
         "frontend": any(matches_any(f, FILTERS["frontend"]) for f in changed_files),
-        "file_engine": any(matches_any(f, FILTERS["file_engine"]) for f in changed_files),
+        "file_engine": any(
+            matches_any(f, FILTERS["file_engine"]) for f in changed_files
+        ),
         "docker": any(matches_any(f, FILTERS["docker"]) for f in changed_files),
-        "docker_files": sorted([f for f in changed_files if matches_any(f, DOCKER_FILES_GLOBS)]),
+        "docker_files": sorted(
+            [f for f in changed_files if matches_any(f, DOCKER_FILES_GLOBS)]
+        ),
     }
     return outputs
 
@@ -82,11 +87,13 @@ def run_case(
     got = compute_outputs(changed, event_name=event_name, repo_files=repo_files)
     # Compare booleans
     for key in ("backend", "frontend", "file_engine", "docker"):
-        assert got[key] == expected[key], f"{name}: {key} expected {expected[key]} got {got[key]}"
+        assert (
+            got[key] == expected[key]
+        ), f"{name}: {key} expected {expected[key]} got {got[key]}"
     # Compare docker file list
-    assert got["docker_files"] == expected["docker_files"], (
-        f"{name}: docker_files expected {expected['docker_files']} got {got['docker_files']}"
-    )
+    assert (
+        got["docker_files"] == expected["docker_files"]
+    ), f"{name}: docker_files expected {expected['docker_files']} got {got['docker_files']}"
 
 
 def main() -> None:
@@ -94,46 +101,99 @@ def main() -> None:
         (
             "no relevant changes",
             ["README.md", "docs/guide.md"],
-            dict(backend=False, frontend=False, file_engine=False, docker=False, docker_files=[]),
+            dict(
+                backend=False,
+                frontend=False,
+                file_engine=False,
+                docker=False,
+                docker_files=[],
+            ),
         ),
         (
             "backend scoped change",
             ["backend/README.md"],
-            dict(backend=True, frontend=False, file_engine=False, docker=False, docker_files=[]),
+            dict(
+                backend=True,
+                frontend=False,
+                file_engine=False,
+                docker=False,
+                docker_files=[],
+            ),
         ),
         (
             "frontend scoped change",
             ["frontend/README.md"],
-            dict(backend=False, frontend=True, file_engine=False, docker=False, docker_files=[]),
+            dict(
+                backend=False,
+                frontend=True,
+                file_engine=False,
+                docker=False,
+                docker_files=[],
+            ),
         ),
         (
             "file-engine scoped change",
             ["file-engine/README.md"],
-            dict(backend=False, frontend=False, file_engine=True, docker=False, docker_files=[]),
+            dict(
+                backend=False,
+                frontend=False,
+                file_engine=True,
+                docker=False,
+                docker_files=[],
+            ),
         ),
         (
             "root docker-compose change",
             ["docker-compose.yml"],
-            dict(backend=False, frontend=False, file_engine=False, docker=True, docker_files=["docker-compose.yml"]),
+            dict(
+                backend=False,
+                frontend=False,
+                file_engine=False,
+                docker=True,
+                docker_files=["docker-compose.yml"],
+            ),
         ),
         (
             "root Dockerfile change",
             ["Dockerfile"],
-            dict(backend=False, frontend=False, file_engine=False, docker=True, docker_files=["Dockerfile"]),
+            dict(
+                backend=False,
+                frontend=False,
+                file_engine=False,
+                docker=True,
+                docker_files=["Dockerfile"],
+            ),
         ),
         (
             "nested dockerfile change",
             ["file-engine/api/Dockerfile"],
-            dict(backend=False, frontend=False, file_engine=True, docker=True, docker_files=["file-engine/api/Dockerfile"]),
+            dict(
+                backend=False,
+                frontend=False,
+                file_engine=True,
+                docker=True,
+                docker_files=["file-engine/api/Dockerfile"],
+            ),
         ),
         (
             "dockerfile wildcard (Dockerfile.gen) change",
             ["file-engine/Dockerfile.gen"],
-            dict(backend=False, frontend=False, file_engine=True, docker=True, docker_files=["file-engine/Dockerfile.gen"]),
+            dict(
+                backend=False,
+                frontend=False,
+                file_engine=True,
+                docker=True,
+                docker_files=["file-engine/Dockerfile.gen"],
+            ),
         ),
         (
             "multiple areas",
-            ["backend/README.md", "frontend/README.md", "file-engine/worker/Dockerfile", "docker-compose.yml"],
+            [
+                "backend/README.md",
+                "frontend/README.md",
+                "file-engine/worker/Dockerfile",
+                "docker-compose.yml",
+            ],
             dict(
                 backend=True,
                 frontend=True,
@@ -150,15 +210,28 @@ def main() -> None:
     run_case(
         "workflow_dispatch forces all areas true",
         ["README.md"],
-        dict(backend=True, frontend=True, file_engine=True, docker=True, docker_files=["Dockerfile", "docker-compose.yml", "frontend/Dockerfile"]),
+        dict(
+            backend=True,
+            frontend=True,
+            file_engine=True,
+            docker=True,
+            docker_files=["Dockerfile", "docker-compose.yml", "frontend/Dockerfile"],
+        ),
         event_name="workflow_dispatch",
-        repo_files=["README.md", "Dockerfile", "docker-compose.yml", "frontend/Dockerfile"],
+        repo_files=[
+            "README.md",
+            "Dockerfile",
+            "docker-compose.yml",
+            "frontend/Dockerfile",
+        ],
     )
 
     run_case(
         "workflow_dispatch remains docker true even without docker files",
         ["README.md"],
-        dict(backend=True, frontend=True, file_engine=True, docker=True, docker_files=[]),
+        dict(
+            backend=True, frontend=True, file_engine=True, docker=True, docker_files=[]
+        ),
         event_name="workflow_dispatch",
         repo_files=["README.md", "docs/guide.md"],
     )
