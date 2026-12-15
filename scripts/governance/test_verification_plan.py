@@ -46,6 +46,29 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertIn("adversarial-review", planned_ids)
         self.assertIn("invariant-assurance-argument", planned_ids)
 
+    def test_area_mapping_is_aggregated_deterministically(self) -> None:
+        plan = build_plan(
+            [
+                {"status": "M", "path": "backend/app/Http/Controllers/UploadController.php"},
+                {"status": "M", "path": "file-engine/internal/services/upload/complete.go"},
+            ],
+            self.policy,
+        )
+        self.assertEqual(
+            plan["affected_areas"],
+            ["backend", "file-engine", "upload"],
+        )
+        self.assertEqual(plan["affected_areas"], sorted(set(plan["affected_areas"])))
+
+    def test_unmapped_paths_do_not_invent_affected_areas(self) -> None:
+        plan = build_plan(
+            [{"status": "M", "path": "unclassified/new-component/file.txt"}],
+            self.policy,
+        )
+        self.assertEqual(plan["affected_areas"], [])
+        self.assertEqual(plan["affected_invariants"], [])
+        self.assertEqual(plan["risk_profile"], "R3")
+
     def test_multiple_rules_union_invariants_and_checks(self) -> None:
         plan = build_plan(
             [
