@@ -270,6 +270,7 @@ def _validate_rules(
     rules: list[Any],
     profiles: dict[str, Any],
     catalog: dict[str, Any],
+    area_catalog: dict[str, Any],
     known_invariants: set[str],
 ) -> None:
     seen_rule_ids: set[str] = set()
@@ -295,6 +296,14 @@ def _validate_rules(
         ):
             raise PlanError(f"Rule {rule_id} must define non-empty path patterns")
 
+        areas = rule.get("areas", [])
+        if not isinstance(areas, list) or not all(
+            isinstance(area, str) and area for area in areas
+        ):
+            raise PlanError(f"Rule {rule_id} must define a list of non-empty areas")
+        if not set(areas).issubset(area_catalog):
+            raise PlanError(f"Rule {rule_id} references an unknown area")
+
         invariants = rule.get("invariants", [])
         if not set(invariants).issubset(known_invariants):
             raise PlanError(f"Rule {rule_id} references an unknown invariant ID")
@@ -306,9 +315,11 @@ def load_policy(path: str) -> dict[str, Any]:
     profiles = policy.get("risk_profiles")
     rules = policy.get("rules")
     catalog = policy.get("check_catalog")
+    area_catalog = policy.get("area_catalog")
     fallback = policy.get("fallback")
     if not all(
-        isinstance(item, dict) for item in (profiles, catalog, fallback)
+        isinstance(item, dict)
+        for item in (profiles, catalog, area_catalog, fallback)
     ) or not isinstance(rules, list):
         raise PlanError(
             "Mapping policy is missing risk_profiles, check_catalog, fallback, or rules"
@@ -317,7 +328,7 @@ def load_policy(path: str) -> dict[str, Any]:
     known_invariants = _load_and_validate_invariants(policy, fallback)
     _validate_risk_profiles(profiles, catalog)
     _validate_fallback(fallback, catalog)
-    _validate_rules(rules, profiles, catalog, known_invariants)
+    _validate_rules(rules, profiles, catalog, area_catalog, known_invariants)
     return policy
 
 
@@ -351,6 +362,7 @@ def classify_path(path: str, policy: dict[str, Any]) -> dict[str, Any]:
             "risk_profile": fallback["risk_profile"],
             "gauntlet_level": fallback["gauntlet_level"],
             "invariants": [],
+            "areas": [],
             "check_ids": sorted(fallback_checks),
             "unmapped": True,
         }
@@ -358,8 +370,10 @@ def classify_path(path: str, policy: dict[str, Any]) -> dict[str, Any]:
     risk = max((rule["risk_profile"] for rule in matched), key=RISK_ORDER.__getitem__)
     check_ids = set(policy["risk_profiles"][risk]["additional_check_ids"])
     invariants: set[str] = set()
+    areas: set[str] = set()
     for rule in matched:
         invariants.update(rule.get("invariants", []))
+        areas.update(rule.get("areas", []))
         check_ids.update(rule.get("check_ids", []))
 
     return {
@@ -368,6 +382,7 @@ def classify_path(path: str, policy: dict[str, Any]) -> dict[str, Any]:
         "risk_profile": risk,
         "gauntlet_level": LEVEL_FOR_RISK[risk],
         "invariants": sorted(invariants),
+        "areas": sorted(areas),
         "check_ids": sorted(check_ids),
         "unmapped": False,
     }
@@ -414,6 +429,7 @@ def build_plan(
     all_paths: list[dict[str, Any]] = []
     unmapped_paths: set[str] = set()
     invariants: set[str] = set()
+    affected_areas: set[str] = set()
     check_ids: set[str] = set()
     highest_risk = "R0"
 
@@ -423,6 +439,7 @@ def build_plan(
         for item in tagged_paths:
             all_paths.append(item)
             invariants.update(item["invariants"])
+            affected_areas.update(item["areas"])
             check_ids.update(item["check_ids"])
             if item["unmapped"]:
                 unmapped_paths.add(item["path"])
@@ -455,6 +472,7 @@ def build_plan(
         "risk_profile": highest_risk,
         "minimum_gauntlet_level": LEVEL_FOR_RISK[highest_risk],
         "affected_invariants": sorted(invariants),
+        "affected_areas": sorted(affected_areas),
         "invariant_assessment": "incomplete" if unmapped_paths else "mapped_paths_only",
         "potentially_affected_invariants": (
             sorted(policy["fallback"]["potentially_affected_invariants"])
