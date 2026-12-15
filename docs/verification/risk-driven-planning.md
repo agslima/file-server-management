@@ -6,7 +6,7 @@
 
 ## Purpose
 
-Stage 6C introduces deterministic, explainable planning from a pull-request diff to affected invariant domains, a minimum risk profile, a cumulative Gauntlet level, and verification activities. The planner is a recommendation and traceability aid; it is not an authorization engine, a capability-status ledger, or a merge gate.
+To introduce deterministic, explainable planning from a pull-request diff to affected invariant domains, a minimum risk profile, a cumulative Gauntlet level, and verification activities. The planner is a recommendation and traceability aid; it is not an authorization engine, a capability-status ledger, or a merge gate.
 
 The machine-readable path mapping is [`change-mapping.json`](change-mapping.json). The planner consumes that policy and the canonical invariant catalogue in [`invariants.md`](invariants.md). The [Capability Ledger](../capability-ledger.md) remains authoritative for implementation claims, runnable validations, execution cadence, and evidence.
 
@@ -80,4 +80,4 @@ The test suite must cover:
 
 ## Explicit non-goals
 
-Stage 6C does not introduce a universal risk score, a new capability ledger, automatic risk approval, automatic reviewer assignment, required-check changes, global coverage/mutation thresholds, a Gherkin framework, or a claim that all invariant checks are automated.
+To introduce a universal risk score, a new capability ledger, automatic risk approval, automatic reviewer assignment, required-check changes, global coverage/mutation thresholds, a Gherkin framework, or a claim that all invariant checks are automated.
