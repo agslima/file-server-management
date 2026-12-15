@@ -186,6 +186,10 @@
         "ci-integration-e2e",
         "oidc-profile-e2e",
         "audit-integrity-validation"
+      ],
+      "areas": [
+        "backend",
+        "file-engine"
       ]
     },
     {
@@ -207,6 +211,9 @@
       "check_ids": [
         "doc-drift-check",
         "security-scan"
+      ],
+      "areas": [
+        "governance"
       ]
     },
     {
@@ -222,6 +229,9 @@
       "check_ids": [
         "doc-drift-check",
         "security-scan"
+      ],
+      "areas": [
+        "governance"
       ]
     },
     {
@@ -247,6 +257,11 @@
         "go-fuzz-seed-corpus",
         "go-fuzz-campaign",
         "authz-mutation-pilot"
+      ],
+      "areas": [
+        "authz",
+        "backend",
+        "file-engine"
       ]
     },
     {
@@ -271,6 +286,10 @@
         "go-fuzz-seed-corpus",
         "go-fuzz-campaign",
         "storage-confinement-validation"
+      ],
+      "areas": [
+        "storage",
+        "file-engine"
       ]
     },
     {
@@ -294,6 +313,11 @@
         "backend-checks",
         "upload-lifecycle-e2e",
         "audit-integrity-validation"
+      ],
+      "areas": [
+        "upload",
+        "backend",
+        "file-engine"
       ]
     },
     {
@@ -318,6 +342,11 @@
         "ci-integration-e2e",
         "task-idempotency-regression",
         "audit-integrity-validation"
+      ],
+      "areas": [
+        "tasks",
+        "backend",
+        "file-engine"
       ]
     },
     {
@@ -336,6 +365,11 @@
         "go-checks",
         "backend-checks",
         "audit-integrity-validation"
+      ],
+      "areas": [
+        "audit",
+        "backend",
+        "file-engine"
       ]
     },
     {
@@ -354,6 +388,10 @@
         "backend-checks",
         "ci-integration-e2e",
         "audit-integrity-validation"
+      ],
+      "areas": [
+        "database",
+        "backend"
       ]
     },
     {
@@ -384,6 +422,10 @@
       "check_ids": [
         "security-scan",
         "supply-chain-validation"
+      ],
+      "areas": [
+        "infrastructure",
+        "governance"
       ]
     },
     {
@@ -404,6 +446,9 @@
       "check_ids": [
         "doc-drift-check",
         "ledger-baseline"
+      ],
+      "areas": [
+        "governance"
       ]
     },
     {
@@ -419,6 +464,9 @@
       "invariants": [],
       "check_ids": [
         "doc-drift-check"
+      ],
+      "areas": [
+        "governance"
       ]
     },
     {
@@ -431,6 +479,9 @@
       "check_ids": [
         "doc-drift-check",
         "ledger-baseline"
+      ],
+      "areas": [
+        "governance"
       ]
     },
     {
@@ -442,6 +493,9 @@
       "invariants": [],
       "check_ids": [
         "doc-drift-check"
+      ],
+      "areas": [
+        "governance"
       ]
     },
     {
@@ -455,7 +509,10 @@
         "backend-checks",
         "lint-backend"
       ],
-      "catch_all": true
+      "catch_all": true,
+      "areas": [
+        "backend"
+      ]
     },
     {
       "id": "file-engine-component",
@@ -468,7 +525,10 @@
         "go-checks",
         "go-coverage"
       ],
-      "catch_all": true
+      "catch_all": true,
+      "areas": [
+        "file-engine"
+      ]
     },
     {
       "id": "frontend-component",
@@ -480,6 +540,9 @@
       "invariants": [],
       "check_ids": [
         "frontend-checks"
+      ],
+      "areas": [
+        "frontend"
       ]
     },
     {
@@ -500,6 +563,9 @@
         "security-scan",
         "supply-chain-validation",
         "ci-integration-e2e"
+      ],
+      "areas": [
+        "infrastructure"
       ]
     },
     {
@@ -512,7 +578,10 @@
       "check_ids": [
         "doc-drift-check"
       ],
-      "catch_all": true
+      "catch_all": true,
+      "areas": [
+        "governance"
+      ]
     },
     {
       "id": "general-scripts",
@@ -524,7 +593,10 @@
       "check_ids": [
         "doc-drift-check"
       ],
-      "catch_all": true
+      "catch_all": true,
+      "areas": [
+        "governance"
+      ]
     },
     {
       "id": "root-build-and-project-config",
@@ -541,6 +613,9 @@
       "invariants": [],
       "check_ids": [
         "doc-drift-check"
+      ],
+      "areas": [
+        "infrastructure"
       ]
     },
     {
@@ -554,6 +629,9 @@
       "invariants": [],
       "check_ids": [
         "doc-drift-check"
+      ],
+      "areas": [
+        "governance"
       ]
     },
     {
@@ -566,6 +644,9 @@
       "check_ids": [
         "backend-checks",
         "ci-integration-e2e"
+      ],
+      "areas": [
+        "backend"
       ]
     },
     {
@@ -578,6 +659,9 @@
       "check_ids": [
         "go-checks",
         "ci-integration-e2e"
+      ],
+      "areas": [
+        "file-engine"
       ]
     },
     {
@@ -593,7 +677,49 @@
         "go-checks",
         "security-scan",
         "supply-chain-validation"
+      ],
+      "areas": [
+        "observability",
+        "file-engine"
       ]
     }
-  ]
+  ],
+  "area_catalog": {
+    "backend": {
+      "label": "Backend control plane"
+    },
+    "file-engine": {
+      "label": "Go File Engine"
+    },
+    "frontend": {
+      "label": "Frontend"
+    },
+    "authz": {
+      "label": "Authentication and authorization"
+    },
+    "storage": {
+      "label": "Storage and filesystem confinement"
+    },
+    "upload": {
+      "label": "Upload and scanning lifecycle"
+    },
+    "tasks": {
+      "label": "Asynchronous tasks and workers"
+    },
+    "audit": {
+      "label": "Audit and compliance"
+    },
+    "database": {
+      "label": "Database and migrations"
+    },
+    "infrastructure": {
+      "label": "Infrastructure and deployment"
+    },
+    "governance": {
+      "label": "Governance and verification policy"
+    },
+    "observability": {
+      "label": "Observability and monitoring"
+    }
+  }
 }
