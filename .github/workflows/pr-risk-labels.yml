@@ -19,6 +19,10 @@ concurrency:
 jobs:
   plan-and-reconcile:
     name: Plan advisory PR labels
+    if: >-
+      github.repository == 'agslima/file-server-management' &&
+      github.event.pull_request.head.sha != '' &&
+      github.event.pull_request.base.sha != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -35,7 +39,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Read current PR size and verify event head
         id: pr-metadata
