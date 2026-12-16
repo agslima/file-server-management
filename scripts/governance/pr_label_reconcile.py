@@ -79,8 +79,10 @@ def build_reconciliation(
 
     current_managed = {label for label in current if is_managed_label(label)}
     desired_managed = set(desired)
-    additions = sorted(desired_managed - current_managed)
-    removals = sorted(current_managed - desired_managed)
+    current_keys = {label.lower() for label in current_managed}
+    desired_keys = {label.lower() for label in desired_managed}
+    additions = sorted(label for label in desired_managed if label.lower() not in current_keys)
+    removals = sorted(label for label in current_managed if label.lower() not in desired_keys)
 
     return {
         "schema_version": 1,
