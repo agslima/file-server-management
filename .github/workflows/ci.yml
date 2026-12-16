@@ -596,6 +596,7 @@ jobs:
         run: python3 -m unittest scripts/governance/test_verification_plan_from_api.py -v
 
       - name: Generate deterministic verification plan
+        shell: bash
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
