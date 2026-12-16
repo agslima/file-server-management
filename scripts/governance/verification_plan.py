@@ -235,9 +235,19 @@ def _read_regular_utf8_file(resolved_path: Path, label: str) -> str:
         raise PlanError(f"Unable to decode {label} as UTF-8") from error
 
 
+def _allowed_output_roots() -> tuple[Path, ...]:
+    """Return canonical directories permitted for generated plan artifacts."""
+    roots = [REPOSITORY_ROOT, Path(tempfile.gettempdir()).resolve()]
+    runner_temp = os.environ.get("RUNNER_TEMP", "").strip()
+    if runner_temp and "\x00" not in runner_temp:
+        runner_temp_path = Path(runner_temp)
+        if runner_temp_path.is_absolute() and ".." not in runner_temp_path.parts:
+            roots.append(runner_temp_path.resolve())
+    return tuple(dict.fromkeys(roots))
+
+
 def _resolve_output_path(raw_path: str, label: str) -> Path:
-    """Resolve an output artifact path within REPOSITORY_ROOT or the system
-    temp directory."""
+    """Resolve an output artifact path within REPOSITORY_ROOT, temp dir, or RUNNER_TEMP."""
     if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
         raise PlanError(f"{label} path must be a non-empty string")
     candidate = Path(raw_path)
@@ -248,10 +258,7 @@ def _resolve_output_path(raw_path: str, label: str) -> Path:
     resolved = (
         candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
     ).resolve()
-    temp_root = Path(tempfile.gettempdir()).resolve()
-    if not (
-        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
-    ):
+    if not any(resolved.is_relative_to(root) for root in _allowed_output_roots()):
         raise PlanError(
             f"{label} path must be inside the repository or temp directory: {raw_path!r}"
         )
