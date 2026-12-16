@@ -42,7 +42,18 @@ Minimum Gauntlet level (cumulative):
 
 Risk rationale:
 
-<!-- Explain the potential impact and affected trust boundaries. -->Capability Ledger
+<!-- Explain the potential impact and affected trust boundaries. -->
+
+Risk-driven planner output (advisory only):
+
+- Planner artifact / Actions run:
+- [ ] Reviewed the generated path-to-invariant recommendations.
+- [ ] Confirmed or corrected the affected invariant IDs based on semantic code review.
+- [ ] Reviewed any unmapped-path R3/L4 fallback and its candidate invariant domains.
+
+<!-- The planner is report-only. Its output does not replace the author's risk rationale or human review. -->
+
+Capability Ledger
 
 Related claims:
 
@@ -50,7 +61,9 @@ Related claims:
 
 Related invariants:
 
-<!-- Example: INV-TENANT, INV-AUTHZ, INV-PATH; identify only guarantees materially affected. -->Ledger impact:
+<!-- Example: INV-TENANT, INV-AUTHZ, INV-PATH; identify only guarantees materially affected. -->
+
+Ledger impact:
 
 - [ ] No capability claim affected.
 - [ ] Existing capability improved or modified.

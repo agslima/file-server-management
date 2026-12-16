@@ -1,0 +1,726 @@
+{
+  "schema_version": 1,
+  "policy": "docs/verification/risk-driven-planning.md",
+  "invariant_catalog": "docs/verification/invariants.md",
+  "risk_profiles": {
+    "R0": {
+      "gauntlet_level": "L1",
+      "additional_check_ids": []
+    },
+    "R1": {
+      "gauntlet_level": "L2",
+      "additional_check_ids": []
+    },
+    "R2": {
+      "gauntlet_level": "L3",
+      "additional_check_ids": [
+        "adversarial-review"
+      ]
+    },
+    "R3": {
+      "gauntlet_level": "L4",
+      "additional_check_ids": [
+        "adversarial-review",
+        "invariant-assurance-argument",
+        "implementation-conformance-review"
+      ]
+    }
+  },
+  "fallback": {
+    "risk_profile": "R3",
+    "gauntlet_level": "L4",
+    "invariant_assessment": "incomplete",
+    "potentially_affected_invariants": [
+      "INV-TENANT",
+      "INV-AUTHZ",
+      "INV-PATH",
+      "INV-LIFECYCLE",
+      "INV-MUTATION",
+      "INV-AUDIT"
+    ],
+    "check_ids": [
+      "backend-checks",
+      "lint-backend",
+      "frontend-checks",
+      "go-checks",
+      "go-coverage",
+      "doc-drift-check",
+      "ledger-baseline",
+      "ci-integration-e2e",
+      "oidc-profile-e2e",
+      "upload-lifecycle-e2e",
+      "security-scan",
+      "supply-chain-validation",
+      "adversarial-review",
+      "invariant-assurance-argument",
+      "implementation-conformance-review"
+    ],
+    "rationale": "At least one changed path has no explicit mapping. Do not infer that no invariant is affected; require conservative review of all critical invariant domains."
+  },
+  "check_catalog": {
+    "backend-checks": {
+      "label": "Backend tests and static checks",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — Test Backend"
+    },
+    "lint-backend": {
+      "label": "Backend lint/static analysis",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — Lint Backend"
+    },
+    "frontend-checks": {
+      "label": "Frontend validation",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — Test Frontend"
+    },
+    "go-checks": {
+      "label": "File Engine Go checks",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — File Engine Go Checks"
+    },
+    "go-coverage": {
+      "label": "File Engine coverage and complexity report",
+      "availability": "automated_diagnostic",
+      "source": ".github/workflows/ci.yml — File Engine Coverage; diagnostic, not a standalone quality gate"
+    },
+    "doc-drift-check": {
+      "label": "Documentation drift and governance checks",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — Doc Drift Check"
+    },
+    "ledger-baseline": {
+      "label": "Capability Ledger baseline validation",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — Ledger Baseline Gate"
+    },
+    "ci-integration-e2e": {
+      "label": "Cross-service integration acceptance",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — CL-020 Docker E2E"
+    },
+    "oidc-profile-e2e": {
+      "label": "OIDC identity and tenant-mapping acceptance",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — OIDC Profile E2E"
+    },
+    "upload-lifecycle-e2e": {
+      "label": "Upload lifecycle acceptance",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — Upload Lifecycle E2E"
+    },
+    "go-fuzz-seed-corpus": {
+      "label": "Go fuzz seed-corpus regression checks",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci.yml — File Engine Go Checks"
+    },
+    "go-fuzz-campaign": {
+      "label": "Bounded Go fuzz campaign",
+      "availability": "automated_advisory",
+      "source": ".github/workflows/go-fuzz.yml — Go Fuzz Campaign; periodic/manual, not a required PR gate"
+    },
+    "authz-mutation-pilot": {
+      "label": "AuthZ mutation analysis",
+      "availability": "automated_advisory",
+      "source": ".github/workflows/go-mutation-authz.yml — AuthZ mutation pilot; scoped and non-blocking"
+    },
+    "task-idempotency-regression": {
+      "label": "In-process duplicate task delivery regression",
+      "availability": "automated_existing",
+      "source": "CL-076 focused test included in File Engine Go checks; distributed idempotency is not established"
+    },
+    "security-scan": {
+      "label": "Secret, dependency, and infrastructure scanning",
+      "availability": "automated_existing",
+      "source": ".github/workflows/ci-pr-security-scan.yaml — Gitleaks and Trivy"
+    },
+    "supply-chain-validation": {
+      "label": "CodeQL and supply-chain/security validation",
+      "availability": "automated_existing",
+      "source": ".github/workflows/codeql.yml and promoted security validation"
+    },
+    "storage-confinement-validation": {
+      "label": "Storage-root and tenant namespace confinement review",
+      "availability": "partial_manual",
+      "source": "Lexical path fuzzing exists; symlink/TOCTOU and adapter conformance are not comprehensively automated"
+    },
+    "audit-integrity-validation": {
+      "label": "Audit attribution, durability, and append-only validation",
+      "availability": "partial_existing",
+      "source": "Focused tests and claims exist; planner does not assert a single comprehensive audit gate"
+    },
+    "adversarial-review": {
+      "label": "Risk-scaled adversarial review",
+      "availability": "manual_required",
+      "source": "docs/verification/adversarial-review.md"
+    },
+    "invariant-assurance-argument": {
+      "label": "Invariant-focused L4 assurance argument",
+      "availability": "manual_required",
+      "source": "docs/verification/gauntlet.md and docs/verification/formal-methods.md"
+    },
+    "implementation-conformance-review": {
+      "label": "Review implementation evidence against invariant assumptions",
+      "availability": "manual_required",
+      "source": "docs/verification/formal-methods.md"
+    }
+  },
+  "rules": [
+    {
+      "id": "request-and-execution-boundaries",
+      "patterns": [
+        "backend/app/Http/Controllers/**",
+        "backend/app/Services/FileEngineService.php",
+        "file-engine/internal/handlers/**",
+        "file-engine/internal/server/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-TENANT",
+        "INV-AUTHZ",
+        "INV-AUDIT",
+        "INV-MUTATION"
+      ],
+      "check_ids": [
+        "backend-checks",
+        "go-checks",
+        "ci-integration-e2e",
+        "oidc-profile-e2e",
+        "audit-integrity-validation"
+      ],
+      "areas": [
+        "backend",
+        "file-engine"
+      ]
+    },
+    {
+      "id": "repository-governance-policy",
+      "patterns": [
+        "docs/governance.md",
+        "docs/branch-protection-mapping.md",
+        "docs/ownership-backup-matrix.md",
+        "docs/adr/**",
+        "docs/security/**",
+        "docs/security-reviewers.md",
+        "scripts/governance/**",
+        "AGENTS.md",
+        "**/AGENTS.md",
+        ".github/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check",
+        "security-scan"
+      ],
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "risk-planner-and-mapping-policy",
+      "patterns": [
+        "docs/verification/change-mapping.json",
+        "docs/verification/risk-driven-planning.md",
+        "scripts/governance/verification_plan.py",
+        "scripts/governance/test_verification_plan.py"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check",
+        "security-scan"
+      ],
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "critical-authentication-authorization",
+      "patterns": [
+        "file-engine/internal/auth/**",
+        "file-engine/internal/authz/**",
+        "file-engine/internal/server/*auth*",
+        "file-engine/internal/handlers/*auth*",
+        "backend/app/Http/Middleware/**",
+        "backend/app/Policies/**",
+        "backend/app/Services/*Auth*",
+        "file-engine/tests/integration/**authz**"
+      ],
+      "risk_profile": "R3",
+      "invariants": [
+        "INV-TENANT",
+        "INV-AUTHZ"
+      ],
+      "check_ids": [
+        "go-checks",
+        "oidc-profile-e2e",
+        "go-fuzz-seed-corpus",
+        "go-fuzz-campaign",
+        "authz-mutation-pilot"
+      ],
+      "areas": [
+        "authz",
+        "backend",
+        "file-engine"
+      ]
+    },
+    {
+      "id": "critical-path-and-storage-confinement",
+      "patterns": [
+        "file-engine/internal/adapters/storage/**",
+        "file-engine/internal/storage/**",
+        "file-engine/internal/security/**",
+        "file-engine/internal/path/**",
+        "file-engine/internal/paths/**"
+      ],
+      "risk_profile": "R3",
+      "invariants": [
+        "INV-TENANT",
+        "INV-PATH",
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "go-checks",
+        "go-fuzz-seed-corpus",
+        "go-fuzz-campaign",
+        "storage-confinement-validation"
+      ],
+      "areas": [
+        "storage",
+        "file-engine"
+      ]
+    },
+    {
+      "id": "upload-and-scanning-lifecycle",
+      "patterns": [
+        "file-engine/internal/services/upload/**",
+        "file-engine/internal/scanner/**",
+        "file-engine/internal/quarantine/**",
+        "backend/app/Http/Controllers/UploadController.php",
+        "backend/app/Services/Upload*",
+        "backend/app/Jobs/*Upload*"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "go-checks",
+        "backend-checks",
+        "upload-lifecycle-e2e",
+        "audit-integrity-validation"
+      ],
+      "areas": [
+        "upload",
+        "backend",
+        "file-engine"
+      ]
+    },
+    {
+      "id": "asynchronous-tasks-and-workers",
+      "patterns": [
+        "file-engine/internal/app/tasks/**",
+        "file-engine/internal/worker/**",
+        "file-engine/internal/app/worker/**",
+        "backend/app/Jobs/**",
+        "backend/app/Services/*Task*"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-TENANT",
+        "INV-AUTHZ",
+        "INV-MUTATION",
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "go-checks",
+        "backend-checks",
+        "ci-integration-e2e",
+        "task-idempotency-regression",
+        "audit-integrity-validation"
+      ],
+      "areas": [
+        "tasks",
+        "backend",
+        "file-engine"
+      ]
+    },
+    {
+      "id": "audit-evidence",
+      "patterns": [
+        "file-engine/internal/audit/**",
+        "file-engine/internal/observability/audit/**",
+        "backend/app/Services/Audit/**",
+        "backend/database/migrations/*audit*"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "go-checks",
+        "backend-checks",
+        "audit-integrity-validation"
+      ],
+      "areas": [
+        "audit",
+        "backend",
+        "file-engine"
+      ]
+    },
+    {
+      "id": "database-integrity-and-migrations",
+      "patterns": [
+        "backend/database/migrations/**",
+        "backend/database/factories/**",
+        "backend/database/seeders/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-MUTATION",
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "backend-checks",
+        "ci-integration-e2e",
+        "audit-integrity-validation"
+      ],
+      "areas": [
+        "database",
+        "backend"
+      ]
+    },
+    {
+      "id": "ci-security-and-supply-chain",
+      "patterns": [
+        ".github/workflows/**",
+        ".github/actions/**",
+        ".github/dependabot.yml",
+        "scripts/security/**",
+        "Dockerfile*",
+        "**/Dockerfile",
+        "docker-compose.yml",
+        "**/package-lock.json",
+        "**/yarn.lock",
+        "**/pnpm-lock.yaml",
+        "**/bun.lockb",
+        "**/Cargo.lock",
+        "**/Pipfile.lock",
+        "**/poetry.lock",
+        "**/Gemfile.lock",
+        "**/go.mod",
+        "**/go.sum",
+        "**/composer.json",
+        "**/composer.lock"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "security-scan",
+        "supply-chain-validation"
+      ],
+      "areas": [
+        "infrastructure",
+        "governance"
+      ]
+    },
+    {
+      "id": "critical-invariant-policy",
+      "patterns": [
+        "docs/verification/invariants.md",
+        "docs/threat-model.md"
+      ],
+      "risk_profile": "R3",
+      "invariants": [
+        "INV-TENANT",
+        "INV-AUTHZ",
+        "INV-PATH",
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "doc-drift-check",
+        "ledger-baseline"
+      ],
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "verification-policy",
+      "patterns": [
+        "docs/verification/risk-profiles.md",
+        "docs/verification/gauntlet.md",
+        "docs/verification/formal-methods.md",
+        "docs/verification/adversarial-review.md",
+        "docs/verification/agent-workflows.md"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check"
+      ],
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "capability-ledger",
+      "patterns": [
+        "docs/capability-ledger.md"
+      ],
+      "risk_profile": "R1",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check",
+        "ledger-baseline"
+      ],
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "verification-documentation",
+      "patterns": [
+        "docs/verification/**"
+      ],
+      "risk_profile": "R1",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check"
+      ],
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "backend-component",
+      "patterns": [
+        "backend/**"
+      ],
+      "risk_profile": "R1",
+      "invariants": [],
+      "check_ids": [
+        "backend-checks",
+        "lint-backend"
+      ],
+      "catch_all": true,
+      "areas": [
+        "backend"
+      ]
+    },
+    {
+      "id": "file-engine-component",
+      "patterns": [
+        "file-engine/**"
+      ],
+      "risk_profile": "R1",
+      "invariants": [],
+      "check_ids": [
+        "go-checks",
+        "go-coverage"
+      ],
+      "catch_all": true,
+      "areas": [
+        "file-engine"
+      ]
+    },
+    {
+      "id": "frontend-component",
+      "patterns": [
+        "frontend/**",
+        "ui/**"
+      ],
+      "risk_profile": "R1",
+      "invariants": [],
+      "check_ids": [
+        "frontend-checks"
+      ],
+      "catch_all": true,
+      "areas": [
+        "frontend"
+      ]
+    },
+    {
+      "id": "infrastructure-and-deployment",
+      "patterns": [
+        "infra/**",
+        "deploy/**",
+        "k8s/**",
+        "terraform/**",
+        "scripts/e2e/**",
+        "scripts/drills/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-MUTATION"
+      ],
+      "check_ids": [
+        "security-scan",
+        "supply-chain-validation",
+        "ci-integration-e2e"
+      ],
+      "areas": [
+        "infrastructure"
+      ]
+    },
+    {
+      "id": "general-documentation",
+      "patterns": [
+        "docs/**"
+      ],
+      "risk_profile": "R0",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check"
+      ],
+      "catch_all": true,
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "general-scripts",
+      "patterns": [
+        "scripts/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check"
+      ],
+      "catch_all": true,
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "root-build-and-project-config",
+      "patterns": [
+        "Makefile",
+        "composer.json",
+        "composer.lock",
+        "go.work",
+        "go.work.sum",
+        ".gitignore",
+        ".editorconfig"
+      ],
+      "risk_profile": "R1",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check"
+      ],
+      "areas": [
+        "infrastructure"
+      ]
+    },
+    {
+      "id": "known-low-risk-documentation",
+      "patterns": [
+        "docs/setup.md",
+        "README.md",
+        "CHANGELOG.md"
+      ],
+      "risk_profile": "R0",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check"
+      ],
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "backend-tests",
+      "patterns": [
+        "backend/tests/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "backend-checks",
+        "ci-integration-e2e"
+      ],
+      "areas": [
+        "backend"
+      ]
+    },
+    {
+      "id": "file-engine-tests",
+      "patterns": [
+        "file-engine/tests/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "go-checks",
+        "ci-integration-e2e"
+      ],
+      "areas": [
+        "file-engine"
+      ]
+    },
+    {
+      "id": "observability-and-monitoring",
+      "patterns": [
+        "monitoring/**",
+        "observability/**",
+        "file-engine/internal/observability/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "go-checks",
+        "security-scan",
+        "supply-chain-validation"
+      ],
+      "areas": [
+        "observability",
+        "file-engine"
+      ]
+    }
+  ],
+  "area_catalog": {
+    "backend": {
+      "label": "Backend control plane"
+    },
+    "file-engine": {
+      "label": "Go File Engine"
+    },
+    "frontend": {
+      "label": "Frontend"
+    },
+    "authz": {
+      "label": "Authentication and authorization"
+    },
+    "storage": {
+      "label": "Storage and filesystem confinement"
+    },
+    "upload": {
+      "label": "Upload and scanning lifecycle"
+    },
+    "tasks": {
+      "label": "Asynchronous tasks and workers"
+    },
+    "audit": {
+      "label": "Audit and compliance"
+    },
+    "database": {
+      "label": "Database and migrations"
+    },
+    "infrastructure": {
+      "label": "Infrastructure and deployment"
+    },
+    "governance": {
+      "label": "Governance and verification policy"
+    },
+    "observability": {
+      "label": "Observability and monitoring"
+    }
+  }
+}

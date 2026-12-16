@@ -1,0 +1,140 @@
+mutation pilot design
+
+1. Establish the baseline
+Environment & Exact Command. Record the Go version, gremlins version (gremlins --version), target git commit SHA, and the exact CLI invocation.
+   
+> Preserve the current unit-test and fuzz-test results. Record the Go version, commit SHA, package, command, duration, and execution environment.
+
+go version go1.27.5 linux/amd64
+174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+
+gremlins v0.8.0
+f5764b6970f39363dad65fa4c30f0d8b34468f41
+
+>> tests
+
+go test ./internal/authz
+
+go test -race ./...
+
+go test -race ./internal/server -run TestGatewayCreateFolderAndGetTaskStatusRoutes -v
+
+go test -cover ./internal/authz
+
+go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
+
+>> fuzz-test 
+
+go test ./internal/authz -run '^$' -fuzz '^FuzzNormalizePath$' -fuzztime=60s 2>&1 | tee "${RUNNER_TEMP}/go-fuzz-logs/normalize-path.log"
+
+go test ./internal/authz -run '^$' -fuzz '^FuzzTenantFromPath$' -fuzztime=60s 2>&1 | tee "${RUNNER_TEMP}/go-fuzz-logs/tenant-from-path.log"
+
+>> mutation-test 
+
+gremlins unleash ./internal/authz \
+  --output=mutation-report.json \
+  --workers=4
+
+---
+Results:
+
+go test ./internal/authz
+ok  	github.com/agslima/file-server-management/file-engine/internal/authz	(cached)
+
+go test -cover ./internal/authz
+ok  	github.com/agslima/file-server-management/file-engine/internal/authz	0.014s	coverage: 50.0% of statements
+
+go test -race ./internal/authz
+ok  	github.com/agslima/file-server-management/file-engine/internal/authz	1.049s
+
+go test ./internal/authz -run '^$' -fuzz '^FuzzNormalizePath$' -fuzztime=60s 2>&1 | tee "${RUNNER_TEMP}/go-fuzz-logs/normalize-path.log"
+fuzz: elapsed: 0s, gathering baseline coverage: 0/11 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 11/11 completed, now fuzzing with 2 workers
+fuzz: elapsed: 3s, execs: 7321 (2440/sec), new interesting: 20 (total: 31)
+fuzz: elapsed: 6s, execs: 15700 (2792/sec), new interesting: 32 (total: 43)
+fuzz: elapsed: 9s, execs: 29915 (4741/sec), new interesting: 48 (total: 59)
+fuzz: elapsed: 12s, execs: 43122 (4401/sec), new interesting: 57 (total: 68)
+fuzz: elapsed: 15s, execs: 53885 (3589/sec), new interesting: 63 (total: 74)
+fuzz: elapsed: 18s, execs: 72808 (6306/sec), new interesting: 73 (total: 84)
+fuzz: elapsed: 21s, execs: 84748 (3978/sec), new interesting: 75 (total: 86)
+fuzz: elapsed: 24s, execs: 97619 (4291/sec), new interesting: 83 (total: 94)
+fuzz: elapsed: 27s, execs: 109834 (4073/sec), new interesting: 84 (total: 95)
+fuzz: elapsed: 30s, execs: 123703 (4622/sec), new interesting: 87 (total: 98)
+fuzz: elapsed: 33s, execs: 136227 (4174/sec), new interesting: 87 (total: 98)
+fuzz: elapsed: 36s, execs: 148716 (4163/sec), new interesting: 92 (total: 103)
+fuzz: elapsed: 39s, execs: 159709 (3665/sec), new interesting: 92 (total: 103)
+fuzz: elapsed: 42s, execs: 171312 (3866/sec), new interesting: 94 (total: 105)
+fuzz: elapsed: 45s, execs: 184738 (4478/sec), new interesting: 96 (total: 107)
+fuzz: elapsed: 48s, execs: 197283 (4182/sec), new interesting: 97 (total: 108)
+fuzz: elapsed: 51s, execs: 210987 (4560/sec), new interesting: 98 (total: 109)
+fuzz: elapsed: 54s, execs: 224275 (4438/sec), new interesting: 98 (total: 109)
+fuzz: elapsed: 57s, execs: 237760 (4496/sec), new interesting: 98 (total: 109)
+fuzz: elapsed: 1m0s, execs: 250612 (4284/sec), new interesting: 98 (total: 109)
+fuzz: elapsed: 1m0s, execs: 250612 (0/sec), new interesting: 98 (total: 109)
+PASS
+ok  	github.com/agslima/file-server-management/file-engine/internal/authz	60.537s
+
+gremlins unleash ./internal/authz \
+  --output=mutation-report.json \
+  --workers=4
+Starting...
+Gathering coverage... done in 1m19.952884848s
+ NOT COVERED CONDITIONALS_NEGATION at grpc_authz_interceptor.go:52:43 [internal/authz/grpc_authz_interceptor.go:authzServerStream.RecvMsg:CONDITIONALS_NEGATION#1]
+ NOT COVERED CONDITIONALS_NEGATION at grpc_authz_interceptor.go:58:10 [internal/authz/grpc_authz_interceptor.go:authzServerStream.RecvMsg:CONDITIONALS_NEGATION#2]
+  NOT VIABLE ARITHMETIC_BASE at path_extract.go:19:11 [internal/authz/path_extract.go:normalize:ARITHMETIC_BASE#1]
+      KILLED CONDITIONALS_NEGATION at path_extract.go:30:30 [internal/authz/path_extract.go:normalize:CONDITIONALS_NEGATION#3]
+      KILLED CONDITIONALS_NEGATION at path_extract.go:15:7 [internal/authz/path_extract.go:normalize:CONDITIONALS_NEGATION#1]
+      KILLED CONDITIONALS_NEGATION at grpc_authz_interceptor.go:31:10 [internal/authz/grpc_authz_interceptor.go:GRPCAuthZInterceptor:CONDITIONALS_NEGATION#1]
+      KILLED CONDITIONALS_NEGATION at path_extract.go:25:11 [internal/authz/path_extract.go:normalize:CONDITIONALS_NEGATION#2]
+      KILLED CONDITIONALS_NEGATION at path_extract.go:43:9 [internal/authz/path_extract.go:TenantFromPath:CONDITIONALS_NEGATION#1]
+      KILLED CONDITIONALS_NEGATION at path_extract.go:47:16 [internal/authz/path_extract.go:TenantFromPath:CONDITIONALS_NEGATION#2]
+       LIVED CONDITIONALS_BOUNDARY at path_extract.go:47:16 [internal/authz/path_extract.go:TenantFromPath:CONDITIONALS_BOUNDARY#1]
+  NOT VIABLE ARITHMETIC_BASE at path_extract.go:72:33 [internal/authz/path_extract.go:ExtractPath:ARITHMETIC_BASE#1]
+  NOT VIABLE ARITHMETIC_BASE at path_extract.go:72:27 [internal/authz/path_extract.go:ExtractPath:ARITHMETIC_BASE#2]
+      KILLED CONDITIONALS_NEGATION at path_extract.go:47:32 [internal/authz/path_extract.go:TenantFromPath:CONDITIONALS_NEGATION#3]
+      KILLED CONDITIONALS_NEGATION at path_extract.go:47:76 [internal/authz/path_extract.go:TenantFromPath:CONDITIONALS_NEGATION#4]
+
+Mutation testing completed in 1 minute 21 seconds
+Killed: 8, Lived: 1, Not covered: 2
+Timed out: 0, Not viable: 3, Skipped: 0, Errored: 0
+Test efficacy: 88.89%
+Mutator coverage: 81.82%
+
+----
+
+2. Select the mutation scope
+   
+I star with internal/authz
+
+---
+3. Evaluate mutation tooling
+   
+> Plese assist me with those:
+Compare available Go mutation-testing tools for compatibility with the project's Go version, reproducibility, mutation operators, CI integration, and reporting.
+
+---
+4. Run report-only
+   
+> Record killed mutants, surviving mutants, equivalent mutants, timeouts, and execution failures.
+
+---
+5. Survivor Triage Log. A table mapping each LIVED mutant's file, line number, mutation diff, classification (Actionable, Equivalent, or Irrelevant), and justification.
+
+---
+5. Review surviving mutants
+   
+> I need to determine whether each surviving mutant represents a missing test, an unimportant implementation change, or an equivalent behavior.
+
+Pilot Recommendation. A brief conclusion on whether to enforce a threshold gate (--threshold-efficacy) on changed files in CI or keep it as an advisory PR check.
+
+---
+
+
+Record the Reproducible Command & Evidence
+
+[] Save a standardized pilot artifact (e.g., docs/mutation-pilot-report.md alongside the raw mutation-report.json) containing:
+[Ok]. Environment & Exact Command. Record the Go version, gremlins version (gremlins --version), target git commit SHA, and the exact CLI invocation.
+
+[Ok]. Raw Metrics Summary. Total mutants generated, Killed (KILLED), Survived (LIVED), Timed Out (TIMED OUT), Not Covered (NOT COVERED), and total execution time.
+[] Survivor Triage Log. A table mapping each LIVED mutant's file, line number, mutation diff, classification (Actionable, Equivalent, or Irrelevant), and justification.
+[ ] Pilot Recommendation. A brief conclusion on whether to enforce a threshold gate (--threshold-efficacy) on changed files in CI or keep it as an advisory PR check.

@@ -1,0 +1,293 @@
+name: PR Risk Labels
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Trusted-base workflow only. PR-head changes are read as API metadata, never fetched or checked out.
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: pr-risk-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  plan-and-reconcile:
+    name: Plan advisory PR labels
+    if: >-
+      github.repository == 'agslima/file-server-management' &&
+      github.event.pull_request.head.sha != '' &&
+      github.event.pull_request.base.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      FILES_JSON_PATH: ${{ github.workspace }}/.git/pr-files.json
+      PLAN_PATH: ${{ github.workspace }}/.git/verification-plan.json
+      LABEL_PLAN_PATH: ${{ github.workspace }}/.git/pr-label-plan.json
+      RECONCILER_PATH: scripts/governance/pr_label_reconcile.py
+
+    steps:
+      - name: Checkout trusted base revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Read PR metadata and changed paths through GitHub API
+        id: pr-metadata
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
+          FILES_JSON_PATH: ${{ env.FILES_JSON_PATH }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pull_number = context.issue.number;
+            const pr = await github.rest.pulls.get({ owner, repo, pull_number });
+
+            if (pr.data.head.sha !== process.env.EXPECTED_HEAD_SHA ||
+                pr.data.base.sha !== process.env.EXPECTED_BASE_SHA) {
+              throw new Error('PR refs changed before planning; this run is stale.');
+            }
+            if (!Number.isSafeInteger(pr.data.changed_files) ||
+                pr.data.changed_files < 0 || pr.data.changed_files >= 3000) {
+              throw new Error('PR file count is invalid or reaches the GitHub API 3000-file limit.');
+            }
+            for (const field of ['additions', 'deletions']) {
+              if (!Number.isSafeInteger(pr.data[field]) || pr.data[field] < 0) {
+                throw new Error('GitHub returned invalid PR ' + field + ' metadata.');
+              }
+              core.setOutput(field, String(pr.data[field]));
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number, per_page: 100,
+            });
+            if (files.length !== pr.data.changed_files || files.length >= 3000) {
+              throw new Error('GitHub changed-file response is incomplete or truncated.');
+            }
+
+            const current = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (current.data.head.sha !== process.env.EXPECTED_HEAD_SHA ||
+                current.data.base.sha !== process.env.EXPECTED_BASE_SHA) {
+              throw new Error('PR refs changed while reading file metadata; this run is stale.');
+            }
+
+            // The REST response may include patch text; discard it. Only filenames/statuses
+            // are persisted or passed to the classifier. No PR-supplied content is executed.
+            const normalized = files.map(file => ({
+              filename: file.filename,
+              status: file.status,
+              ...(file.previous_filename ? { previous_filename: file.previous_filename } : {}),
+            }));
+            fs.writeFileSync(process.env.FILES_JSON_PATH, JSON.stringify(normalized), {
+              mode: 0o600,
+              flag: 'wx',
+            });
+            core.info('Retrieved ' + files.length + ' changed paths through the GitHub API.');
+
+      - name: Generate Stage 6C verification plan from API metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/governance/verification_plan_from_api.py \
+            --base "$BASE_SHA" \
+            --head "$EXPECTED_HEAD_SHA" \
+            --files-json "$FILES_JSON_PATH" \
+            --output-json "$PLAN_PATH"
+
+      - name: Generate deterministic advisory label plan
+        shell: bash
+        env:
+          PR_ADDITIONS: ${{ steps.pr-metadata.outputs.additions }}
+          PR_DELETIONS: ${{ steps.pr-metadata.outputs.deletions }}
+        run: |
+          set -euo pipefail
+          python3 scripts/governance/pr_label_plan.py \
+            --plan "$PLAN_PATH" \
+            --additions "$PR_ADDITIONS" \
+            --deletions "$PR_DELETIONS" > "$LABEL_PLAN_PATH"
+
+      - name: Publish label plan summary
+        shell: bash
+        run: |
+          python3 - "$LABEL_PLAN_PATH" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              plan = json.load(stream)
+          print("## Advisory PR label plan")
+          print()
+          print("- Classification head: " + plan["source"]["head"])
+          print("- Changed paths came from the GitHub PR files API; no PR-head Git objects were fetched.")
+          print("- Advisory only; not execution evidence or a merge gate.")
+          print("- Potentially affected invariants are not emitted as confirmed invariant labels.")
+          print()
+          print("### Desired bot-managed labels")
+          print()
+          for label in plan["labels"]:
+              print("- " + label)
+          print()
+          print("Label writes remain disabled unless PR_LABEL_WRITES_ENABLED is exactly true.")
+          PY
+
+      - name: Preview reconciliation (read-only)
+        if: vars.PR_LABEL_WRITES_ENABLED != 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
+          PR_NUMBER: ${{ env.PR_NUMBER }}
+          LABEL_PLAN_PATH: ${{ env.LABEL_PLAN_PATH }}
+          RECONCILER_PATH: ${{ env.RECONCILER_PATH }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+            const issue_number = Number(process.env.PR_NUMBER);
+            const expectedHead = process.env.EXPECTED_HEAD_SHA;
+            const expectedBase = process.env.EXPECTED_BASE_SHA;
+            const pr = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+            if (pr.data.head.sha !== expectedHead || pr.data.base.sha !== expectedBase) {
+              throw new Error('Stale dry-run plan; current PR head/base no longer match the classified revisions.');
+            }
+            const [currentLabels, repositoryLabels] = await Promise.all([
+              github.paginate(github.rest.issues.listLabelsOnIssue, { owner, repo, issue_number, per_page: 100 }),
+              github.paginate(github.rest.issues.listLabelsForRepo, { owner, repo, per_page: 100 }),
+            ]);
+            const labelPlan = JSON.parse(fs.readFileSync(process.env.LABEL_PLAN_PATH, 'utf8'));
+            const currentPath = process.env.RUNNER_TEMP + '/current-pr-labels.json';
+            fs.writeFileSync(currentPath, JSON.stringify(currentLabels.map(label => label.name)), { mode: 0o600 });
+            const output = execFileSync('python3', [
+              process.env.RECONCILER_PATH,
+              '--plan', process.env.LABEL_PLAN_PATH,
+              '--current-labels', currentPath,
+              '--expected-head-sha', expectedHead,
+              '--observed-head-sha', pr.data.head.sha,
+            ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+            const operations = JSON.parse(output);
+            const available = new Set(repositoryLabels.map(label => label.name.toLowerCase()));
+            const missing = labelPlan.labels.filter(label => !available.has(label.toLowerCase()));
+            core.summary.addHeading('Read-only reconciliation preview', 2);
+            core.summary.addList([
+              'Proposed additions: ' + (operations.add.join(', ') || 'none'),
+              'Proposed removals: ' + (operations.remove.join(', ') || 'none'),
+              'Preserved human labels: ' + (operations.preserved_human_labels.join(', ') || 'none'),
+              'Missing catalog labels: ' + (missing.join(', ') || 'none'),
+              'No GitHub label writes were performed.',
+            ]);
+            await core.summary.write();
+            if (missing.length) core.warning('Catalog incomplete: ' + missing.join(', '));
+
+      - name: Create narrowly scoped GitHub App token
+        if: vars.PR_LABEL_WRITES_ENABLED == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+
+      - name: Reconcile bot-owned labels
+        if: vars.PR_LABEL_WRITES_ENABLED == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          READ_TOKEN: ${{ github.token }}
+          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
+          PR_NUMBER: ${{ env.PR_NUMBER }}
+          LABEL_PLAN_PATH: ${{ env.LABEL_PLAN_PATH }}
+          RECONCILER_PATH: ${{ env.RECONCILER_PATH }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+            const issue_number = Number(process.env.PR_NUMBER);
+            const expectedHead = process.env.EXPECTED_HEAD_SHA;
+            const expectedBase = process.env.EXPECTED_BASE_SHA;
+            const apiBase = process.env.GITHUB_API_URL || 'https://api.github.com';
+            const headers = {
+              Accept: 'application/vnd.github+json',
+              Authorization: 'Bearer ' + process.env.READ_TOKEN,
+              'X-GitHub-Api-Version': '2022-11-28',
+            };
+
+            async function readJson(path) {
+              const response = await fetch(apiBase + path, { headers });
+              if (!response.ok) throw new Error('GitHub API read failed: ' + response.status);
+              return response.json();
+            }
+            async function readAllPages(path) {
+              const items = [];
+              for (let page = 1; ; page += 1) {
+                const batch = await readJson(path + '?per_page=100&page=' + page);
+                items.push(...batch);
+                if (batch.length < 100) return items;
+              }
+            }
+            async function readPullRequest() {
+              return readJson('/repos/' + owner + '/' + repo + '/pulls/' + issue_number);
+            }
+            async function readIssueLabels() {
+              return readAllPages('/repos/' + owner + '/' + repo + '/issues/' + issue_number + '/labels');
+            }
+            function reconcile(currentLabels, observedHead) {
+              const currentPath = process.env.RUNNER_TEMP + '/current-pr-labels.json';
+              fs.writeFileSync(currentPath, JSON.stringify(currentLabels), { mode: 0o600 });
+              const output = execFileSync('python3', [
+                process.env.RECONCILER_PATH,
+                '--plan', process.env.LABEL_PLAN_PATH,
+                '--current-labels', currentPath,
+                '--expected-head-sha', expectedHead,
+                '--observed-head-sha', observedHead,
+              ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+              return JSON.parse(output);
+            }
+            async function assertCurrentHead() {
+              const pr = await readPullRequest();
+              if (pr.head.sha !== expectedHead || pr.base.sha !== expectedBase) {
+                throw new Error('Stale label plan; current PR head/base no longer match the classified revisions.');
+              }
+              return pr;
+            }
+
+            const labelPlan = JSON.parse(fs.readFileSync(process.env.LABEL_PLAN_PATH, 'utf8'));
+            const desired = labelPlan.labels;
+            const availableLabels = await readAllPages('/repos/' + owner + '/' + repo + '/labels');
+            const availableNames = new Set(availableLabels.map(label => label.name.toLowerCase()));
+            const missing = desired.filter(label => !availableNames.has(label.toLowerCase()));
+            if (missing.length) throw new Error('Catalog incomplete; no labels changed: ' + missing.join(', '));
+
+            let pr = await assertCurrentHead();
+            let currentLabels = await readIssueLabels();
+            let operations = reconcile(currentLabels.map(label => label.name), pr.head.sha);
+            if (operations.add.length) {
+              await assertCurrentHead();
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: operations.add });
+              core.info('Added labels: ' + operations.add.join(', '));
+            }
+            for (const label of operations.remove) {
+              pr = await assertCurrentHead();
+              currentLabels = await readIssueLabels();
+              operations = reconcile(currentLabels.map(item => item.name), pr.head.sha);
+              if (!operations.remove.includes(label)) continue;
+              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: label });
+              core.info('Removed stale label: ' + label);
+            }
+            core.notice('Reconciliation complete. Human labels preserved; labels remain advisory.');

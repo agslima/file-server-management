@@ -88,7 +88,7 @@ jobs:
         run: |
           ./scripts/generate-threat-model-diff-prompt.sh
           ./scripts/security-regression-suite.sh
-          ./scripts/supply-chain-checks.sh
+          ./scripts/security/supply-chain/supply-chain-checks.sh
           ./scripts/drills/rotate-secrets-drill.sh
 
   cl071-performance:
@@ -137,7 +137,7 @@ jobs:
         
       - name: Validate CL-073 command
         run: |
-          ./scripts/architecture-conformance-check.sh
+          ./scripts/governance/architecture-conformance-check.sh
           ./scripts/generate-doc-artifacts.sh
           make bootstrap
           make demo

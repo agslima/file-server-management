@@ -2,7 +2,7 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Quarterly)
-[//]: # (last_reviewed: 2026-12-10)
+[//]: # (last_reviewed: 2026-12-14)
 
 This document maps the active `main` ruleset to the workflows that produce
 the required checks. The checked-in declarative snapshot is
@@ -62,6 +62,11 @@ The aggregate evaluator lives at
 `scripts/governance/pr-merge-gate.sh`. Any change to CI job IDs, path
 predicates, or E2E conditions must update the evaluator and this mapping in
 the same PR.
+
+
+## Report-only verification planning
+
+The existing `.github/workflows/ci.yml` also runs `Verification Plan (report-only)` on pull requests. It publishes a deterministic change-to-risk/invariant plan and is intentionally **not** listed in the `PR Merge Gate` job's `needs` dependencies. It is not a required status context and does not alter the active ruleset. Its output is advisory planning evidence, not proof that any recommended activity ran or passed.
 
 ## Documentation and ADR drift contract
 
