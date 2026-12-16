@@ -2,6 +2,7 @@ name: PR Risk Labels
 
 on:
   pull_request_target:
+    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
 
 # pull_request_target runs the workflow from the trusted base branch. Never
