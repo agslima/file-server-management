@@ -2,7 +2,7 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Per release)
-[//]: # (last_reviewed: 2026-12-16)
+[//]: # (last_reviewed: 2026-12-15)
 
 This ledger is the canonical claim-to-validation source for the repository.
 
