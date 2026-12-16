@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "ownership": "The PR label bot exclusively owns labels in area:, size:, profile:, invariant:, and triage: namespaces.",
+  "labels": [
+    {
+      "name": "area: backend",
+      "color": "1D76DB",
+      "description": "Changes in the Laravel backend control plane."
+    },
+    {
+      "name": "area: file-engine",
+      "color": "1D76DB",
+      "description": "Changes in the Go File Engine."
+    },
+    {
+      "name": "area: frontend",
+      "color": "1D76DB",
+      "description": "Changes in the frontend or user interface."
+    },
+    {
+      "name": "area: authz",
+      "color": "1D76DB",
+      "description": "Changes in authentication or authorization boundaries."
+    },
+    {
+      "name": "area: storage",
+      "color": "1D76DB",
+      "description": "Changes in storage adapters or filesystem confinement."
+    },
+    {
+      "name": "area: upload",
+      "color": "1D76DB",
+      "description": "Changes in upload, quarantine, scanning, or publication lifecycle."
+    },
+    {
+      "name": "area: tasks",
+      "color": "1D76DB",
+      "description": "Changes in asynchronous tasks, queues, or workers."
+    },
+    {
+      "name": "area: audit",
+      "color": "1D76DB",
+      "description": "Changes in audit events, attribution, or evidence."
+    },
+    {
+      "name": "area: database",
+      "color": "1D76DB",
+      "description": "Changes in database schemas, migrations, or integrity."
+    },
+    {
+      "name": "area: infrastructure",
+      "color": "1D76DB",
+      "description": "Changes in infrastructure, deployment, or runtime configuration."
+    },
+    {
+      "name": "area: governance",
+      "color": "1D76DB",
+      "description": "Changes in repository governance, verification, or policy."
+    },
+    {
+      "name": "area: observability",
+      "color": "1D76DB",
+      "description": "Changes in telemetry, logging, metrics, or monitoring."
+    },
+    {
+      "name": "size: XS",
+      "color": "0E8A16",
+      "description": "PR changes fewer than 10 lines (additions plus deletions)."
+    },
+    {
+      "name": "size: S",
+      "color": "0E8A16",
+      "description": "PR changes 10–49 lines (additions plus deletions)."
+    },
+    {
+      "name": "size: M",
+      "color": "0E8A16",
+      "description": "PR changes 50–199 lines (additions plus deletions)."
+    },
+    {
+      "name": "size: L",
+      "color": "0E8A16",
+      "description": "PR changes 200–499 lines (additions plus deletions)."
+    },
+    {
+      "name": "size: XL",
+      "color": "0E8A16",
+      "description": "PR changes 500 or more lines (additions plus deletions)."
+    },
+    {
+      "name": "profile: R0 / L1",
+      "color": "5319E7",
+      "description": "Risk profile R0; minimum Gauntlet verification level L1."
+    },
+    {
+      "name": "profile: R1 / L2",
+      "color": "5319E7",
+      "description": "Risk profile R1; minimum Gauntlet verification level L2."
+    },
+    {
+      "name": "profile: R2 / L3",
+      "color": "5319E7",
+      "description": "Risk profile R2; minimum Gauntlet verification level L3."
+    },
+    {
+      "name": "profile: R3 / L4",
+      "color": "5319E7",
+      "description": "Risk profile R3; minimum Gauntlet verification level L4."
+    },
+    {
+      "name": "invariant: INV-TENANT",
+      "color": "B60205",
+      "description": "Confirmed affected invariant: trusted tenant resolution and isolation."
+    },
+    {
+      "name": "invariant: INV-AUTHZ",
+      "color": "B60205",
+      "description": "Confirmed affected invariant: final authorization before protected effects."
+    },
+    {
+      "name": "invariant: INV-PATH",
+      "color": "B60205",
+      "description": "Confirmed affected invariant: storage-root and tenant-namespace confinement."
+    },
+    {
+      "name": "invariant: INV-LIFECYCLE",
+      "color": "B60205",
+      "description": "Confirmed affected invariant: scan-gated upload publication."
+    },
+    {
+      "name": "invariant: INV-MUTATION",
+      "color": "B60205",
+      "description": "Confirmed affected invariant: exclusive mutation boundary and truthful commit visibility."
+    },
+    {
+      "name": "invariant: INV-AUDIT",
+      "color": "B60205",
+      "description": "Confirmed affected invariant: attributable, durable, append-only audit evidence."
+    },
+    {
+      "name": "triage: unmapped-paths",
+      "color": "FBCA04",
+      "description": "At least one changed path lacks an explicit risk-mapping rule; conservative review required."
+    }
+  ]
+}
