@@ -150,6 +150,7 @@ install-shellcheck: ## Install pinned ShellCheck into $(GOBIN_DIR)
 			*) echo "" ;; \
 		esac); \
 		if [ -z "$$_arch" ]; then echo "unsupported platform: $$(uname -s)-$$(uname -m)"; exit 1; fi; \
+		mkdir -p "$(GOBIN_DIR)"; \
 		tmp=$$(mktemp -d); \
 		curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/$(SHELLCHECK_VERSION)/shellcheck-$(SHELLCHECK_VERSION).$$_arch.tar.xz" | tar -xJ -C "$$tmp"; \
 		install -m 0755 "$$tmp/shellcheck-$(SHELLCHECK_VERSION)/shellcheck" "$(SHELLCHECK)"; \
@@ -197,13 +198,15 @@ go-fmt: ## Format Go files in $(GO_DIR)
 	@cd $(GO_DIR) && gofmt -w .
 
 go-fmt-check: ## Check Go formatting in $(GO_DIR) (read-only)
-	@cd $(GO_DIR) && unformatted=$$(gofmt -l $$(find . -name '*.go')); \
+	@set -euo pipefail; \
+	cd "$(GO_DIR)"; \
+	unformatted=$$(find . -name '*.go' -exec gofmt -l {} +); \
 	if [ -n "$$unformatted" ]; then \
 		echo "gofmt found unformatted files:"; \
 		echo "$$unformatted"; \
 		exit 1; \
-	fi
-	@echo "[go-fmt-check] gofmt clean"
+	fi; \
+	echo "[go-fmt-check] gofmt clean"
 
 go-vet: ## Run go vet in $(GO_DIR)
 	@cd $(GO_DIR) && $(GO) vet ./...
@@ -284,7 +287,7 @@ php-lint-test: php-fmt-check php-lint php-test php-audit ## Run all PHP formatti
 # ------------------------------------------------------------------------------
 # Python Targets (scripts/)
 # ------------------------------------------------------------------------------
-.PHONY: python-fmt python-fmt-check python-lint python-typecheck python-test python-audit python-lint-test
+.PHONY: python-fmt python-fmt-check python-lint python-lint-fix python-typecheck python-test python-audit python-lint-test
 
 python-fmt: ## Format Python scripts with Ruff and Black
 	@$(RUFF) format $(PY_DIR)
@@ -293,11 +296,11 @@ python-fmt: ## Format Python scripts with Ruff and Black
 python-fmt-check: ## Check Python formatting with Black (read-only)
 	@$(BLACK) --check --diff $(PY_DIR)
 
-python-lint: ## Lint Python scripts with Ruff | mypy scripts/ | ruff check --select E,F,W,I,UP,B,S,C90,SIM,RUF scripts/governance/verification_plan.py
-	@$(RUFF) check $(PY_DIR)
-	
-
+python-typecheck: ## Static type-check Python scripts with Mypy
 	@$(MYPY) $(PY_DIR)
+
+python-lint: python-typecheck ## Lint Python scripts with Ruff | mypy scripts/ | ruff check --select E,F,W,I,UP,B,S,C90,SIM,RUF scripts/governance/verification_plan.py
+	@$(RUFF) check $(PY_DIR)
 
 python-lint-fix: ## Auto-fix Python linting issues with Ruff | ruff check --select PT009,PT027 --unsafe-fixes --fix scripts/governance/
 	@$(RUFF) check --fix $(PY_DIR)
@@ -322,7 +325,7 @@ python-lint-test: python-fmt-check python-lint python-typecheck python-test ## R
 shell-fmt: install-shfmt ## Format shell scripts with shfmt (2-space indent, switch case indent)
 	@find $(SHELL_DIRS) -type f -name '*.sh' 2>/dev/null | xargs -r $(SHFMT) -w -i 2 -ci
 
-shell-fmt-check: ## Check shell script formatting with shfmt (read-only)
+shell-fmt-check: install-shfmt ## Check shell script formatting with shfmt (read-only)
 	@find $(SHELL_DIRS) -type f -name '*.sh' 2>/dev/null | xargs -r $(SHFMT) -d -i 2 -ci
 
 shell-lint: shell-fmt-check install-shellcheck install-shfmt ## Lint all shell scripts with ShellCheck and shfmt
