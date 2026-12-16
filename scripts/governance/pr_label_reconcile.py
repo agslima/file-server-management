@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +24,48 @@ class ReconciliationError(ValueError):
     """Raised when label state or the classification revision is unsafe."""
 
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 FULL_SHA = re.compile(r"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
+
+
+def _resolve_json_artifact_path(raw_path: str, label: str) -> Path:
+    """Validate and resolve a JSON CLI path within REPOSITORY_ROOT or the temp directory."""
+    if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
+        raise ReconciliationError(f"{label} path must be a non-empty string")
+
+    candidate = Path(raw_path)
+    if ".." in candidate.parts:
+        raise ReconciliationError(f"{label} path must not contain traversal segments")
+    if candidate.suffix.lower() != ".json":
+        raise ReconciliationError(f"{label} path must end with .json")
+
+    resolved = (
+        candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
+    ).resolve(strict=False)
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if not (
+        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
+    ):
+        raise ReconciliationError(
+            f"{label} path must reside inside the repository or temp directory"
+        )
+    return resolved
+
+
+def _read_regular_utf8_file(resolved_path: Path, label: str) -> str:
+    """Read a regular UTF-8 file with O_NOFOLLOW to prevent symlink escapes."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(resolved_path, flags)
+        with os.fdopen(fd, encoding="utf-8") as handle:
+            file_stat = os.fstat(handle.fileno())
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise ReconciliationError(f"{label} path must reference a regular file")
+            return handle.read()
+    except OSError as error:
+        raise ReconciliationError(
+            f"unable to read {label} file: {error.strerror or 'I/O error'}"
+        ) from error
 
 
 def _validate_sha(value: Any, field: str) -> str:
@@ -100,22 +144,24 @@ def build_reconciliation(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plan", required=True, type=Path)
-    parser.add_argument("--current-labels", required=True, type=Path)
+    parser.add_argument("--plan", required=True, type=str)
+    parser.add_argument("--current-labels", required=True, type=str)
     parser.add_argument("--expected-head-sha", required=True)
     parser.add_argument("--observed-head-sha", required=True)
     args = parser.parse_args()
 
     try:
-        label_plan = json.loads(args.plan.read_text(encoding="utf-8"))
-        current_labels = json.loads(args.current_labels.read_text(encoding="utf-8"))
+        plan_path = _resolve_json_artifact_path(args.plan, "plan")
+        labels_path = _resolve_json_artifact_path(args.current_labels, "current-labels")
+        label_plan = json.loads(_read_regular_utf8_file(plan_path, "plan"))
+        current_labels = json.loads(_read_regular_utf8_file(labels_path, "current-labels"))
         result = build_reconciliation(
             label_plan,
             current_labels,
             args.expected_head_sha,
             args.observed_head_sha,
         )
-    except (OSError, json.JSONDecodeError, ReconciliationError) as error:
+    except (json.JSONDecodeError, ReconciliationError) as error:
         print(f"PR label reconciliation error: {error}", file=sys.stderr)
         return 2
 
