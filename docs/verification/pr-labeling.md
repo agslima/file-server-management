@@ -52,7 +52,7 @@ The catalog contains 28 reserved labels:
 
 Provisioning is a separate, manually dispatched operation through `.github/workflows/provision-pr-label-catalog.yml`. The operator must type `PROVISION`. The workflow validates the manifest, mints a repository-scoped `yuk1otoko` App token with `issues: write` only, creates missing labels, and verifies the resulting catalog. It is idempotent: matching existing definitions are left unchanged. If an existing reserved label has different color or description, the workflow fails rather than silently overwriting it. It never renames or deletes labels.
 
-The provisioning workflow is deliberately not triggered by PR events. Merge the catalog PR to the intended default branch, then dispatch **Provision PR Label Catalog** from that branch with the explicit confirmation. Keep `PR_LABEL_WRITES_ENABLED` unset until provisioning has completed and the dry-run reconciliation preview has been reviewed.
+The provisioning workflow is deliberately not triggered by PR events. Merge the catalog PR into `main`, then dispatch **Provision PR Label Catalog** from `main` with the explicit confirmation. Keep `PR_LABEL_WRITES_ENABLED` unset until provisioning has completed and the dry-run reconciliation preview has been reviewed.
 
 ## Workflow trust boundary
 
