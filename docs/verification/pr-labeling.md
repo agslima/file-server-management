@@ -38,6 +38,18 @@ Labels use the current planner vocabulary, for example:
 
 Size is additions plus deletions: XS (<10), S (<50), M (<200), L (<500), and XL (500 or more).
 
+## Required label catalog
+
+Before enabling writes, provision these exact names in the repository. The workflow checks every desired label exists before making any mutation and never creates labels automatically.
+
+| Namespace | Required names |
+|---|---|
+| `area:` | `area: backend`, `area: file-engine`, `area: frontend`, `area: authz`, `area: storage`, `area: upload`, `area: tasks`, `area: audit`, `area: database`, `area: infrastructure`, `area: governance`, `area: observability` |
+| `size:` | `size: XS`, `size: S`, `size: M`, `size: L`, `size: XL` |
+| `profile:` | `profile: R0 / L1`, `profile: R1 / L2`, `profile: R2 / L3`, `profile: R3 / L4` |
+| `invariant:` | `invariant: INV-TENANT`, `invariant: INV-AUTHZ`, `invariant: INV-PATH`, `invariant: INV-LIFECYCLE`, `invariant: INV-MUTATION`, `invariant: INV-AUDIT` |
+| `triage:` | `triage: unmapped-paths` |
+
 ## Workflow trust boundary
 
 The workflow uses `pull_request_target` so the workflow definition and checked-out code come from the trusted PR base revision. It never checks out, imports, sources, or executes code from the PR head. The PR head is fetched only as Git object data so the Stage 6C planner can inspect the diff.
@@ -47,7 +59,7 @@ The workflow:
 1. checks out the event's base SHA;
 2. fetches `refs/pull/<number>/head` and verifies it matches the event head SHA;
 3. runs the Stage 6C planner and the deterministic label planner;
-4. publishes a summary with the desired labels;
+4. publishes the desired labels and, while writes are disabled, a read-only reconciliation preview (proposed additions/removals, preserved human labels, and missing catalog labels);
 5. only when explicitly enabled, checks the current PR head and label catalog before writing;
 6. adds desired labels before removing stale bot-owned labels, re-reading the current PR head before writes.
 
