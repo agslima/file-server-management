@@ -2,7 +2,7 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Per release)
-[//]: # (last_reviewed: 2026-12-14)
+[//]: # (last_reviewed: 2026-12-15)
 
 This ledger is the canonical claim-to-validation source for the repository.
 
@@ -94,6 +94,7 @@ This ledger is the canonical claim-to-validation source for the repository.
 | `CL-074` | Native Go fuzz targets exercise lexical path normalization and tenant-path invariants for the File Engine | ⚠️ | `cd file-engine && go test ./internal/authz ./internal/security && go test ./internal/authz -run '^$' -fuzz '^FuzzNormalizePath$' -fuzztime=60s && go test ./internal/authz -run '^$' -fuzz '^FuzzTenantFromPath$' -fuzztime=60s && go test ./internal/security -run '^$' -fuzz '^FuzzNormalizeTenantPath$' -fuzztime=60s` | Seed corpus runs in the File Engine Go checks; weekly/manual fuzz campaigns run for 60 seconds per target and retain logs. Scope is lexical normalization only; filesystem symlink/TOCTOU confinement remains separately verified. |
 | `CL-075` | A bounded Gremlins mutation-analysis pilot measures test sensitivity in `file-engine/internal/authz`; three repeated CI campaigns establish a reproducible scoped baseline while automation remains advisory | ⚠️ | `.github/workflows/go-mutation-authz.yml` — PR changes under `file-engine/internal/authz/**` or manual dispatch; inspect `authz-mutation-pilot-${run_id}-attempt-${attempt}` artifacts | Run `49167806272`: each of three attempts reported 14 generated, 11 killed, 0 lived, 0 uncovered, 0 timed out, and 3 not viable; efficacy and mutator coverage were both 100%. Go 1.27.5 is used only for Gremlins v0.8.0 (the application module remains Go 1.26). No thresholds are enforced; this evidence is scoped to the target package and does not justify a blocking merge gate. |
 | `CL-076` | The task processor suppresses a concurrent duplicate delivery carrying the same idempotency key while the first execution is in flight | ⚠️ | `cd file-engine && go test ./internal/app/tasks -run '^TestProcessorConcurrentDuplicateIdempotencyKeyRunsOnce$' -count=10` | Regression test asserts overlapping calls produce exactly one storage execution. Scope is one in-process Processor instance; cross-process/multi-worker delivery and distributed idempotency remain unproven. |
+| `CL-077` | PR label automation derives advisory area, size, risk/Gauntlet, confirmed-invariant, and triage labels from the Stage 6C planner; a trusted-base workflow reconciles only reserved namespaces, preserves human-owned labels, and keeps writes disabled by default pending catalog and security review | ⚠️ | `python3 scripts/governance/test_pr_label_plan.py && python3 scripts/governance/test_pr_label_reconcile.py && python3 -m py_compile scripts/governance/verification_plan.py scripts/governance/pr_label_plan.py scripts/governance/pr_label_reconcile.py && git diff --check` | Planner/reconciler tests and Python compilation validate deterministic logic. Workflow execution and App-backed label writes remain unverified until the workflow is present on the PR base branch, the label catalog is provisioned, and the explicit enablement variable is set. Labels are advisory, not verification evidence or a merge gate. |
 
 ## Validation cadence declarations (promoted claims)
 
@@ -176,6 +177,8 @@ This section summarizes capability status by domain with ownership, acceptance t
 A claim's **Runnable validation** is the reproducible command for checking that claim. It is not a promise that the command is executed on every PR, and a green status icon is not a live CI signal.
 
 Current automated execution is limited to these explicit paths:
+
+- The PR `PR Risk Labels` workflow runs on `pull_request_target` opened/synchronize/reopened/ready-for-review events for PRs targeting `main`, after its definition and Stage 6C/6D dependencies are present on that base branch. It computes advisory labels from the trusted base revision; label writes remain disabled unless `PR_LABEL_WRITES_ENABLED=true`, and the workflow does not execute from the PR that first introduces it.
 
 - The path-scoped PR `File Engine Go Checks` job runs `./file-engine/scripts/dev.sh`, which exercises CL-001 through CL-007, plus its explicit gateway-route test.
 - The PR `Ledger Baseline Gate` invokes `./scripts/ledger-baseline.sh` for the path scopes defined in `.github/workflows/ci.yml`; the script runs its curated validations for CL-003, CL-008, CL-018, CL-031, CL-022, CL-032, CL-025, CL-033, CL-035, CL-037, CL-011, CL-066 through CL-068, and CL-020 when `RUN_CL020=1`. Note that CL-001's additional `make proto` drift check and CL-002's module-tidiness check are implementation details of this runner, not substitutes for the ledger's local commands.
