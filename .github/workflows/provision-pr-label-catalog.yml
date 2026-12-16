@@ -18,13 +18,28 @@ concurrency:
 jobs:
   provision:
     name: Create missing reserved labels
-    if: inputs.confirmation == 'PROVISION'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout workflow revision
+      - name: Require explicit confirmation and default branch
+        shell: bash
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Dispatch this workflow from the default branch (main)."
+            exit 1
+          fi
+          if [[ "$CONFIRMATION" != "PROVISION" ]]; then
+            echo "::error::Type PROVISION exactly to authorize label creation."
+            exit 1
+          fi
+
+      - name: Checkout trusted default branch revision
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: main
           persist-credentials: false
 
       - name: Validate catalog contract
