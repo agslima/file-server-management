@@ -6,15 +6,15 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
 
 from pr_label_reconcile import ReconciliationError, build_reconciliation  # noqa: E402
-import pytest
 
 HEAD = "a" * 40
-PLAN = {
+PLAN: dict[str, Any] = {
     "schema_version": 1,
     "source": {"planner": "risk-driven-verification", "base": "b" * 40, "head": HEAD},
     "labels": [
@@ -29,7 +29,7 @@ PLAN = {
 
 
 class PRLabelReconciliationTests(unittest.TestCase):
-    def test_adds_missing_and_removes_stale_only_in_managed_namespaces(self):
+    def test_adds_missing_and_removes_stale_only_in_managed_namespaces(self) -> None:
         result = build_reconciliation(
             PLAN,
             [
@@ -51,14 +51,16 @@ class PRLabelReconciliationTests(unittest.TestCase):
         assert result["preserved_human_labels"] == ["backend", "bug"]
         assert result["operation_order"] == ["add", "remove"]
 
-    def test_reconciliation_is_idempotent(self):
+    def test_reconciliation_is_idempotent(self) -> None:
         current = ["bug", *PLAN["labels"]]
         result = build_reconciliation(PLAN, current, HEAD, HEAD)
         assert result["add"] == []
         assert result["remove"] == []
         assert not result["changed"]
 
-    def test_human_labels_are_never_removed_even_if_they_look_like_areas(self):
+    def test_human_labels_are_never_removed_even_if_they_look_like_areas(
+        self,
+    ) -> None:
         current = ["backend", "file-engine", "bug", "security-review"]
         result = build_reconciliation(PLAN, current, HEAD, HEAD)
         assert result["preserved_human_labels"] == [
@@ -69,35 +71,48 @@ class PRLabelReconciliationTests(unittest.TestCase):
         ]
         assert "backend" not in result["remove"]
 
-    def test_stale_observed_head_is_rejected(self):
-        with pytest.raises(ReconciliationError, match="stale classification"):
+    def test_stale_observed_head_is_rejected(self) -> None:
+        with self.assertRaisesRegex(  # noqa: PT027
+            ReconciliationError, "stale classification"
+        ):
             build_reconciliation(PLAN, [], HEAD, "c" * 40)
 
-    def test_plan_for_different_head_is_rejected(self):
-        with pytest.raises(ReconciliationError, match="stale classification"):
+    def test_plan_for_different_head_is_rejected(self) -> None:
+        with self.assertRaisesRegex(  # noqa: PT027
+            ReconciliationError, "stale classification"
+        ):
             build_reconciliation(PLAN, [], "c" * 40, "c" * 40)
 
-    def test_rejects_short_or_malformed_shas(self):
-        with pytest.raises(ReconciliationError):
+    def test_rejects_short_or_malformed_shas(self) -> None:
+        with self.assertRaises(ReconciliationError):  # noqa: PT027
             build_reconciliation(PLAN, [], "not-a-sha", HEAD)
 
-    def test_rejects_non_advisory_or_malformed_plan(self):
-        with pytest.raises(ReconciliationError):
-            build_reconciliation({**PLAN, "advisory": False}, [], HEAD, HEAD)
-        with pytest.raises(ReconciliationError):
-            build_reconciliation({"schema_version": 2}, [], HEAD, HEAD)
+    def test_rejects_non_advisory_or_malformed_plan(self) -> None:
+        for bad_plan in ({**PLAN, "advisory": False}, {"schema_version": 2}):
+            with (
+                self.subTest(plan=bad_plan),
+                self.assertRaises(ReconciliationError),  # noqa: PT027
+            ):
+                build_reconciliation(bad_plan, [], HEAD, HEAD)
 
-    def test_rejects_desired_labels_outside_owned_namespaces(self):
-        with pytest.raises(ReconciliationError, match="outside bot-owned"):
-            build_reconciliation({**PLAN, "labels": ["bug"]}, [], HEAD, HEAD)
+    def test_rejects_desired_labels_outside_owned_namespaces(self) -> None:
+        bad_plan = {**PLAN, "labels": ["bug"]}
+        with self.assertRaisesRegex(  # noqa: PT027
+            ReconciliationError, "outside bot-owned"
+        ):
+            build_reconciliation(bad_plan, [], HEAD, HEAD)
 
-    def test_rejects_duplicate_or_malformed_current_labels(self):
-        with pytest.raises(ReconciliationError):
-            build_reconciliation(PLAN, ["bug", "bug"], HEAD, HEAD)
-        with pytest.raises(ReconciliationError):
-            build_reconciliation(PLAN, [" "], HEAD, HEAD)
+    def test_rejects_duplicate_or_malformed_current_labels(self) -> None:
+        for labels in (["bug", "bug"], [" "]):
+            with (
+                self.subTest(labels=labels),
+                self.assertRaises(ReconciliationError),  # noqa: PT027
+            ):
+                build_reconciliation(PLAN, labels, HEAD, HEAD)
 
-    def test_unknown_labels_inside_reserved_prefix_are_bot_managed_and_removed(self):
+    def test_unknown_labels_inside_reserved_prefix_are_bot_managed_and_removed(
+        self,
+    ) -> None:
         result = build_reconciliation(
             PLAN, ["triage: obsolete", "human-note"], HEAD, HEAD
         )

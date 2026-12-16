@@ -6,16 +6,16 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
 
 from pr_label_plan import LabelPlanError, build_label_plan, size_label  # noqa: E402
-import pytest
 
 
-def sample_plan(**overrides):
-    plan = {
+def sample_plan(**overrides: Any) -> dict[str, Any]:
+    plan: dict[str, Any] = {
         "schema_version": 1,
         "planner": "risk-driven-verification",
         "planner_mode": "report_only",
@@ -33,7 +33,7 @@ def sample_plan(**overrides):
 
 
 class PRLabelPlanTests(unittest.TestCase):
-    def test_generates_sorted_area_invariant_profile_and_size_labels(self):
+    def test_generates_sorted_area_invariant_profile_and_size_labels(self) -> None:
         result = build_label_plan(sample_plan(), additions=20, deletions=10)
         assert result["labels"] == [
             "area: backend",
@@ -46,7 +46,7 @@ class PRLabelPlanTests(unittest.TestCase):
         assert result["advisory"]
         assert "profile:" in result["managed_prefixes"]
 
-    def test_unmapped_paths_add_triage_but_never_label_candidates(self):
+    def test_unmapped_paths_add_triage_but_never_label_candidates(self) -> None:
         result = build_label_plan(
             sample_plan(
                 risk_profile="R3",
@@ -64,7 +64,7 @@ class PRLabelPlanTests(unittest.TestCase):
         assert "invariant: INV-PATH" not in result["labels"]
         assert "profile: R3 / L4" in result["labels"]
 
-    def test_size_boundaries_match_reference_thresholds(self):
+    def test_size_boundaries_match_reference_thresholds(self) -> None:
         expected = {
             0: "size: XS",
             9: "size: XS",
@@ -80,33 +80,51 @@ class PRLabelPlanTests(unittest.TestCase):
             with self.subTest(total=total):
                 assert size_label(total, 0) == label
 
-    def test_rejects_unknown_area_and_invariant_ids(self):
-        with pytest.raises(LabelPlanError):
-            build_label_plan(sample_plan(affected_areas=["unknown"]), 1, 1)
-        with pytest.raises(LabelPlanError):
-            build_label_plan(sample_plan(affected_invariants=["INV-UNKNOWN"]), 1, 1)
+    def test_rejects_unknown_area_and_invariant_ids(self) -> None:
+        for plan in (
+            sample_plan(affected_areas=["unknown"]),
+            sample_plan(affected_invariants=["INV-UNKNOWN"]),
+        ):
+            with (
+                self.subTest(plan=plan),
+                self.assertRaises(LabelPlanError),  # noqa: PT027
+            ):
+                build_label_plan(plan, 1, 1)
 
-    def test_rejects_inconsistent_profile_and_level(self):
-        with pytest.raises(LabelPlanError):
-            build_label_plan(sample_plan(minimum_gauntlet_level="L2"), 1, 1)
+    def test_rejects_inconsistent_profile_and_level(self) -> None:
+        plan = sample_plan(minimum_gauntlet_level="L2")
+        with self.assertRaises(LabelPlanError):  # noqa: PT027
+            build_label_plan(plan, 1, 1)
 
-    def test_rejects_non_report_only_or_unknown_planner(self):
-        with pytest.raises(LabelPlanError):
-            build_label_plan(sample_plan(planner_mode="enforcing"), 1, 1)
-        with pytest.raises(LabelPlanError):
-            build_label_plan(sample_plan(planner="other"), 1, 1)
+    def test_rejects_non_report_only_or_unknown_planner(self) -> None:
+        for plan in (
+            sample_plan(planner_mode="enforcing"),
+            sample_plan(planner="other"),
+        ):
+            with (
+                self.subTest(plan=plan),
+                self.assertRaises(LabelPlanError),  # noqa: PT027
+            ):
+                build_label_plan(plan, 1, 1)
 
-    def test_rejects_duplicate_ids_and_malformed_unmapped_paths(self):
-        with pytest.raises(LabelPlanError):
-            build_label_plan(sample_plan(affected_areas=["backend", "backend"]), 1, 1)
-        with pytest.raises(LabelPlanError):
-            build_label_plan(sample_plan(unmapped_paths=[""]), 1, 1)
+    def test_rejects_duplicate_ids_and_malformed_unmapped_paths(self) -> None:
+        for plan in (
+            sample_plan(affected_areas=["backend", "backend"]),
+            sample_plan(unmapped_paths=[""]),
+        ):
+            with (
+                self.subTest(plan=plan),
+                self.assertRaises(LabelPlanError),  # noqa: PT027
+            ):
+                build_label_plan(plan, 1, 1)
 
-    def test_rejects_negative_or_boolean_size_inputs(self):
-        with pytest.raises(LabelPlanError):
-            size_label(-1, 0)
-        with pytest.raises(LabelPlanError):
-            size_label(True, 0)
+    def test_rejects_negative_or_boolean_size_inputs(self) -> None:
+        for additions in (-1, True):
+            with (
+                self.subTest(additions=additions),
+                self.assertRaises(LabelPlanError),  # noqa: PT027
+            ):
+                size_label(additions, 0)
 
 
 if __name__ == "__main__":

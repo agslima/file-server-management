@@ -6,8 +6,10 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,13 @@ from typing import Any
 RISK_ORDER = {"R0": 0, "R1": 1, "R2": 2, "R3": 3}
 LEVEL_FOR_RISK = {"R0": "L1", "R1": "L2", "R2": "L3", "R3": "L4"}
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+ALLOWED_POLICY_DIR = REPOSITORY_ROOT / "docs" / "verification"
+UNRESOLVED_POLICY_DIR = (
+    Path(os.path.normpath(os.path.abspath(__file__))).parents[2]
+    / "docs"
+    / "verification"
+)
+CANONICAL_INVARIANT_CATALOG = "docs/verification/invariants.md"
 COMMIT_SHA_RE = re.compile(r"\A([0-9a-fA-F]{40}|[0-9a-fA-F]{64})\Z")
 
 
@@ -150,21 +159,80 @@ def validate_path(path: str) -> str:
     return candidate.as_posix()
 
 
-def _resolve_repo_path(raw_path: str, label: str) -> Path:
-    """Resolve a path and ensure it remains strictly within REPOSITORY_ROOT."""
-    if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
+def _resolve_repo_path(
+    raw_path: str,
+    label: str,
+    *,
+    allowed_suffixes: tuple[str, ...] = (".json", ".md"),
+) -> Path:
+    """Validate a policy-tree path lexically within ALLOWED_POLICY_DIR."""
+    if (
+        not isinstance(raw_path, str)
+        or not raw_path.strip()
+        or "\x00" in raw_path
+        or "\\" in raw_path
+    ):
         raise PlanError(f"{label} path must be a non-empty string")
     candidate = Path(raw_path)
     if ".." in candidate.parts:
-        raise PlanError(
-            f"{label} path must not contain traversal segments: {raw_path!r}"
+        raise PlanError(f"{label} path must not contain traversal segments")
+
+    normalized = Path(
+        os.path.normpath(
+            candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
         )
-    resolved = (
-        candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
-    ).resolve()
-    if not resolved.is_relative_to(REPOSITORY_ROOT):
-        raise PlanError(f"{label} path must remain inside the repository: {raw_path!r}")
-    return resolved
+    )
+    if normalized.is_relative_to(ALLOWED_POLICY_DIR):
+        rel_path = normalized.relative_to(ALLOWED_POLICY_DIR)
+    elif normalized.is_relative_to(UNRESOLVED_POLICY_DIR):
+        rel_path = normalized.relative_to(UNRESOLVED_POLICY_DIR)
+    else:
+        raise PlanError(f"{label} path must remain inside docs/verification/")
+
+    if not rel_path.parts or rel_path == Path("."):
+        raise PlanError(f"{label} path must reference a file")
+    if allowed_suffixes and normalized.suffix.lower() not in allowed_suffixes:
+        raise PlanError(f"{label} path has an unsupported file extension")
+    return ALLOWED_POLICY_DIR / rel_path
+
+
+def _open_confined_regular_file(resolved_path: Path, label: str) -> int:
+    """Open a regular file inside ALLOWED_POLICY_DIR without following symlinks."""
+    if not resolved_path.is_relative_to(ALLOWED_POLICY_DIR):
+        raise PlanError(f"{label} path must remain inside docs/verification/")
+    rel_parts = resolved_path.relative_to(ALLOWED_POLICY_DIR).parts
+    if not rel_parts:
+        raise PlanError(f"{label} path must reference a file")
+
+    dir_flags = (
+        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    )
+    file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+
+    current_fd = os.open(ALLOWED_POLICY_DIR, dir_flags)
+    try:
+        for part in rel_parts[:-1]:
+            next_fd = os.open(part, dir_flags, dir_fd=current_fd)
+            os.close(current_fd)
+            current_fd = next_fd
+        return os.open(rel_parts[-1], file_flags, dir_fd=current_fd)
+    finally:
+        os.close(current_fd)
+
+
+def _read_regular_utf8_file(resolved_path: Path, label: str) -> str:
+    """Read a regular UTF-8 file inside ALLOWED_POLICY_DIR without symlink traversal."""
+    try:
+        fd = _open_confined_regular_file(resolved_path, label)
+        with os.fdopen(fd, encoding="utf-8") as handle:
+            file_stat = os.fstat(handle.fileno())
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise PlanError(f"{label} must reference a regular file")
+            return handle.read()
+    except OSError as error:
+        raise PlanError(f"Unable to read {label}") from error
+    except UnicodeDecodeError as error:
+        raise PlanError(f"Unable to decode {label} as UTF-8") from error
 
 
 def _resolve_output_path(raw_path: str, label: str) -> Path:
@@ -191,14 +259,13 @@ def _resolve_output_path(raw_path: str, label: str) -> Path:
 
 
 def _read_policy_json(path: str) -> dict[str, Any]:
-    mapping_path = _resolve_repo_path(path, "Mapping policy")
+    mapping_path = _resolve_repo_path(
+        path, "Mapping policy", allowed_suffixes=(".json",)
+    )
     try:
-        with mapping_path.open(encoding="utf-8") as policy_file:
-            policy = json.load(policy_file)
-    except (OSError, json.JSONDecodeError) as error:
-        raise PlanError(
-            f"Unable to load mapping policy {mapping_path}: {error}"
-        ) from error
+        policy = json.loads(_read_regular_utf8_file(mapping_path, "Mapping policy"))
+    except json.JSONDecodeError as error:
+        raise PlanError(f"Unable to parse mapping policy JSON: {error}") from error
 
     if not isinstance(policy, dict) or policy.get("schema_version") != 1:
         raise PlanError("Unsupported change-mapping schema_version")
@@ -209,18 +276,20 @@ def _load_and_validate_invariants(
     policy: dict[str, Any], fallback: dict[str, Any]
 ) -> set[str]:
     invariant_catalog = policy.get("invariant_catalog")
-    if not isinstance(invariant_catalog, str) or not invariant_catalog:
+    if (
+        not isinstance(invariant_catalog, str)
+        or invariant_catalog != CANONICAL_INVARIANT_CATALOG
+    ):
         raise PlanError(
             "Mapping policy must identify the canonical invariant catalogue"
         )
 
-    catalog_path = _resolve_repo_path(invariant_catalog, "Invariant catalogue")
-    try:
-        catalog_text = catalog_path.read_text(encoding="utf-8")
-    except OSError as error:
-        raise PlanError(
-            f"Unable to read invariant catalogue {catalog_path}: {error}"
-        ) from error
+    catalog_path = _resolve_repo_path(
+        CANONICAL_INVARIANT_CATALOG,
+        "Invariant catalogue",
+        allowed_suffixes=(".md",),
+    )
+    catalog_text = _read_regular_utf8_file(catalog_path, "Invariant catalogue")
 
     known_invariants = set(re.findall(r"\*\*(INV-[A-Z]+)\*\*", catalog_text))
     if not known_invariants:
@@ -343,9 +412,13 @@ def load_policy(path: str) -> dict[str, Any]:
     catalog = policy.get("check_catalog")
     area_catalog = policy.get("area_catalog")
     fallback = policy.get("fallback")
-    if not all(
-        isinstance(item, dict) for item in (profiles, catalog, area_catalog, fallback)
-    ) or not isinstance(rules, list):
+    if (
+        not isinstance(profiles, dict)
+        or not isinstance(catalog, dict)
+        or not isinstance(area_catalog, dict)
+        or not isinstance(fallback, dict)
+        or not isinstance(rules, list)
+    ):
         raise PlanError(
             "Mapping policy is missing risk_profiles, check_catalog, fallback, or rules"
         )
@@ -520,7 +593,12 @@ def build_plan(
 
 def markdown_code(value: str) -> str:
     """Render an untrusted path safely inside a Markdown table code span."""
-    escaped = value.replace("|", "\\|").replace("\r", "\\r").replace("\n", "\\n")
+    escaped = (
+        value.replace("`", "\u02cb")
+        .replace("|", "\\|")
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+    )
     return f"`{escaped}`"
 
 

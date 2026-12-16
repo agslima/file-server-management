@@ -6,6 +6,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "docs/verification/pr-label-catalog.json"
@@ -14,13 +15,17 @@ INVARIANTS = ROOT / "docs/verification/invariants.md"
 
 
 class PRLabelCatalogTests(unittest.TestCase):
+    catalog: dict[str, Any]
+    mapping: dict[str, Any]
+    names: list[str]
+
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         cls.mapping = json.loads(MAPPING.read_text(encoding="utf-8"))
         cls.names = [item["name"] for item in cls.catalog["labels"]]
 
-    def test_catalog_has_exactly_28_unique_reserved_labels(self):
+    def test_catalog_has_exactly_28_unique_reserved_labels(self) -> None:
         assert len(self.names) == 28
         assert len(set(self.names)) == len(self.names)
         assert all(
@@ -30,12 +35,12 @@ class PRLabelCatalogTests(unittest.TestCase):
             for name in self.names
         )
 
-    def test_area_labels_match_mapping_catalog(self):
+    def test_area_labels_match_mapping_catalog(self) -> None:
         expected = {f"area: {area}" for area in self.mapping["area_catalog"]}
         actual = {name for name in self.names if name.startswith("area: ")}
         assert actual == expected
 
-    def test_invariant_labels_match_normative_catalog(self):
+    def test_invariant_labels_match_normative_catalog(self) -> None:
         source = INVARIANTS.read_text(encoding="utf-8")
         expected_ids = set(re.findall(r"\| \*\*(INV-[A-Z]+)\*\* \|", source))
         actual_ids = {
@@ -45,7 +50,7 @@ class PRLabelCatalogTests(unittest.TestCase):
         }
         assert actual_ids == expected_ids
 
-    def test_size_and_profile_vocabularies_match_planner(self):
+    def test_size_and_profile_vocabularies_match_planner(self) -> None:
         assert {name for name in self.names if name.startswith("size: ")} == {
             f"size: {value}" for value in ("XS", "S", "M", "L", "XL")
         }
@@ -56,7 +61,7 @@ class PRLabelCatalogTests(unittest.TestCase):
             "triage: unmapped-paths"
         }
 
-    def test_each_definition_has_valid_github_metadata(self):
+    def test_each_definition_has_valid_github_metadata(self) -> None:
         for item in self.catalog["labels"]:
             with self.subTest(label=item.get("name")):
                 assert re.search(r"^[0-9a-fA-F]{6}$", item["color"])

@@ -3,26 +3,33 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
 
+import verification_plan  # noqa: E402
 from verification_plan import (  # noqa: E402
     PlanError,
+    _resolve_repo_path,
     build_plan,
     load_policy,
     markdown_summary,
     parse_name_status,
 )
-import pytest
 
 POLICY = ROOT / "docs" / "verification" / "change-mapping.json"
 
 
 class VerificationPlanTests(unittest.TestCase):
+    policy: dict[str, Any]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.policy = load_policy(str(POLICY))
@@ -230,27 +237,109 @@ class VerificationPlanTests(unittest.TestCase):
         path = "unmapped|path`name\nsecond-line"
         plan = build_plan([{"status": "M", "path": path}], self.policy)
         summary = markdown_summary(plan)
-        assert "unmapped\\|pathˋname\\nsecond-line" in summary
+        assert "unmapped\\|path\u02cbname\\nsecond-line" in summary
 
     def test_name_status_parser_rejects_non_utf8_path(self) -> None:
-        with pytest.raises(PlanError):
+        with self.assertRaises(PlanError):  # noqa: PT027
             parse_name_status(b"M\0\xff\0")
 
     def test_name_status_parser_rejects_truncated_rename(self) -> None:
-        with pytest.raises(PlanError):
+        with self.assertRaises(PlanError):  # noqa: PT027
             parse_name_status(b"R100\0only-one-path\0")
 
     def test_name_status_parser_rejects_malformed_rename_status(self) -> None:
-        with pytest.raises(PlanError):
+        with self.assertRaises(PlanError):  # noqa: PT027
             parse_name_status(b"R\\0old.go\\0new.go\\0")
 
     def test_name_status_parser_rejects_unknown_status(self) -> None:
-        with pytest.raises(PlanError):
+        with self.assertRaises(PlanError):  # noqa: PT027
             parse_name_status(b"Z\0path.txt\0")
 
     def test_invalid_repository_path_fails_closed(self) -> None:
-        with pytest.raises(PlanError):
+        with self.assertRaises(PlanError):  # noqa: PT027
             build_plan([{"status": "M", "path": "../outside.txt"}], self.policy)
+
+    def test_resolve_repo_path_rejects_paths_outside_policy_dir(self) -> None:
+        bad_paths = [
+            "",
+            "   ",
+            "docs/verification/change-mapping.json\x00.txt",
+            "docs\\verification\\change-mapping.json",
+            "docs/verification/../invariants.md",
+            "/etc/passwd",
+            "README.md",
+            "docs/verification",
+            "docs/verification/.",
+            "docs/verification/script.py",
+        ]
+        for bad_path in bad_paths:
+            with (
+                self.subTest(path=bad_path),
+                self.assertRaises(PlanError),  # noqa: PT027
+            ):
+                _resolve_repo_path(bad_path, "Mapping policy")
+
+    def test_load_policy_rejects_non_canonical_invariant_catalog_and_symlinks(
+        self,
+    ) -> None:
+        policy_data = json.loads(POLICY.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_root = Path(tmpdir).resolve()
+            policy_dir = repo_root / "docs" / "verification"
+            policy_dir.mkdir(parents=True)
+            invariants_target = policy_dir / "invariants.md"
+            invariants_target.write_text(
+                (ROOT / "docs" / "verification" / "invariants.md").read_text(
+                    encoding="utf-8"
+                ),
+                encoding="utf-8",
+            )
+            outside_file = repo_root / "secret.json"
+            outside_file.write_text(json.dumps(policy_data), encoding="utf-8")
+
+            with mock.patch.multiple(
+                verification_plan,
+                REPOSITORY_ROOT=repo_root,
+                ALLOWED_POLICY_DIR=policy_dir,
+                UNRESOLVED_POLICY_DIR=policy_dir,
+            ):
+                for bad_catalog in (
+                    "/etc/passwd",
+                    "README.md",
+                    "docs/verification/other.md",
+                    "docs/verification/../verification/invariants.md",
+                ):
+                    bad_policy = policy_dir / "bad-mapping.json"
+                    bad_policy.write_text(
+                        json.dumps({**policy_data, "invariant_catalog": bad_catalog}),
+                        encoding="utf-8",
+                    )
+                    with (
+                        self.subTest(catalog=bad_catalog),
+                        self.assertRaisesRegex(  # noqa: PT027
+                            PlanError, "canonical invariant catalogue"
+                        ),
+                    ):
+                        load_policy("docs/verification/bad-mapping.json")
+
+                symlink_policy = policy_dir / "symlink-mapping.json"
+                symlink_policy.symlink_to(outside_file)
+                with self.assertRaisesRegex(  # noqa: PT027
+                    PlanError, "Unable to read Mapping policy"
+                ):
+                    load_policy("docs/verification/symlink-mapping.json")
+
+                symlink_dir = policy_dir / "nested"
+                symlink_dir.symlink_to(repo_root)
+                with self.assertRaisesRegex(  # noqa: PT027
+                    PlanError, "Unable to read Mapping policy"
+                ):
+                    load_policy("docs/verification/nested/secret.json")
+
+                valid_policy = policy_dir / "change-mapping.json"
+                valid_policy.write_text(json.dumps(policy_data), encoding="utf-8")
+                loaded = load_policy("docs/verification/change-mapping.json")
+                assert loaded["schema_version"] == 1
 
 
 if __name__ == "__main__":
