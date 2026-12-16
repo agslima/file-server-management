@@ -24,8 +24,6 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      PR_ADDITIONS: ${{ github.event.pull_request.additions }}
-      PR_DELETIONS: ${{ github.event.pull_request.deletions }}
       PLAN_PATH: ${{ github.workspace }}/.git/verification-plan.json
       LABEL_PLAN_PATH: ${{ github.workspace }}/.git/pr-label-plan.json
       RECONCILER_PATH: scripts/governance/pr_label_reconcile.py
@@ -37,6 +35,28 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: true
+
+      - name: Read current PR size and verify event head
+        id: pr-metadata
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+        with:
+          script: |
+            const pr = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+            });
+            if (pr.data.head.sha !== process.env.EXPECTED_HEAD_SHA) {
+              throw new Error('PR head changed before planning; this run is stale.');
+            }
+            for (const field of ['additions', 'deletions']) {
+              if (!Number.isSafeInteger(pr.data[field]) || pr.data[field] < 0) {
+                throw new Error(`GitHub returned invalid PR ${field} metadata.`);
+              }
+              core.setOutput(field, String(pr.data[field]));
+            }
 
       - name: Fetch PR head as Git data only
         shell: bash
@@ -64,6 +84,9 @@ jobs:
 
       - name: Generate deterministic advisory label plan
         shell: bash
+        env:
+          PR_ADDITIONS: ${{ steps.pr-metadata.outputs.additions }}
+          PR_DELETIONS: ${{ steps.pr-metadata.outputs.deletions }}
         run: |
           set -euo pipefail
           python3 scripts/governance/pr_label_plan.py \
