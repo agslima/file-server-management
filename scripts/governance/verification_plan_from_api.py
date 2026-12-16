@@ -41,6 +41,8 @@ def parse_github_files(payload: Any) -> list[dict[str, str]]:
         if not isinstance(item, dict):
             raise PlanError(f"GitHub PR file entry {index} must be an object")
         api_status = item.get("status")
+        if not isinstance(api_status, str):
+            raise PlanError(f"GitHub PR file entry {index} has an invalid status")
         status = STATUS_MAP.get(api_status)
         if status is None:
             raise PlanError(f"Unsupported GitHub PR file status at entry {index}: {api_status!r}")
