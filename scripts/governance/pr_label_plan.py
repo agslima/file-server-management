@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +17,7 @@ class LabelPlanError(ValueError):
     """Raised when planner output or PR size metadata is invalid."""
 
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 LEVEL_FOR_RISK = {"R0": "L1", "R1": "L2", "R2": "L3", "R3": "L4"}
 AREA_IDS = {
     "backend", "file-engine", "frontend", "authz", "storage", "upload",
@@ -26,6 +30,42 @@ INVARIANT_IDS = {
 }
 OWNED_PREFIXES = ("area:", "size:", "profile:", "invariant:", "triage:")
 SIZE_LABELS = ((10, "XS"), (50, "S"), (200, "M"), (500, "L"))
+
+
+def _resolve_plan_path(raw_path: str) -> Path:
+    """Validate and resolve --plan within REPOSITORY_ROOT or the temp directory."""
+    if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
+        raise LabelPlanError("plan path must be a non-empty string")
+
+    candidate = Path(raw_path)
+    if ".." in candidate.parts:
+        raise LabelPlanError("plan path must not contain traversal segments")
+    if candidate.suffix.lower() != ".json":
+        raise LabelPlanError("plan path must end with .json")
+
+    resolved = (
+        candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
+    ).resolve(strict=False)
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if not (
+        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
+    ):
+        raise LabelPlanError("plan path must reside inside the repository or temp directory")
+    return resolved
+
+
+def _read_regular_utf8_file(resolved_path: Path) -> str:
+    """Read a regular UTF-8 file with O_NOFOLLOW to prevent symlink escapes."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(resolved_path, flags)
+        with os.fdopen(fd, encoding="utf-8") as handle:
+            file_stat = os.fstat(handle.fileno())
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise LabelPlanError("plan path must reference a regular file")
+            return handle.read()
+    except OSError as error:
+        raise LabelPlanError(f"unable to read plan file: {error.strerror or 'I/O error'}") from error
 
 
 def _validated_ids(value: Any, allowed: set[str], field: str) -> list[str]:
@@ -93,15 +133,16 @@ def build_label_plan(plan: dict[str, Any], additions: int, deletions: int) -> di
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plan", required=True, type=Path, help="Stage 6C JSON plan")
+    parser.add_argument("--plan", required=True, type=str, help="Stage 6C JSON plan")
     parser.add_argument("--additions", required=True, type=int)
     parser.add_argument("--deletions", required=True, type=int)
     args = parser.parse_args()
 
     try:
-        plan = json.loads(args.plan.read_text(encoding="utf-8"))
+        plan_path = _resolve_plan_path(args.plan)
+        plan = json.loads(_read_regular_utf8_file(plan_path))
         result = build_label_plan(plan, args.additions, args.deletions)
-    except (OSError, json.JSONDecodeError, LabelPlanError) as error:
+    except (json.JSONDecodeError, LabelPlanError) as error:
         print(f"PR label planner error: {error}", file=sys.stderr)
         return 2
 
