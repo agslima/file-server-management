@@ -26,8 +26,8 @@ jobs:
       EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_ADDITIONS: ${{ github.event.pull_request.additions }}
       PR_DELETIONS: ${{ github.event.pull_request.deletions }}
-      PLAN_PATH: ${{ runner.temp }}/verification-plan.json
-      LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
+      PLAN_PATH: ${{ github.workspace }}/.git/verification-plan.json
+      LABEL_PLAN_PATH: ${{ github.workspace }}/.git/pr-label-plan.json
       RECONCILER_PATH: scripts/governance/pr_label_reconcile.py
 
     steps:
