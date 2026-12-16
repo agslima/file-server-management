@@ -84,7 +84,8 @@ jobs:
               throw new Error('PR refs changed while reading file metadata; this run is stale.');
             }
 
-            // Only filenames/statuses are retained. No patches or PR file contents are downloaded.
+            // The REST response may include patch text; discard it. Only filenames/statuses
+            // are persisted or passed to the classifier. No PR-supplied content is executed.
             const normalized = files.map(file => ({
               filename: file.filename,
               status: file.status,
