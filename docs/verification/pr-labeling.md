@@ -2,7 +2,7 @@
 
 ## Purpose and authority
 
-The PR label workflow turns the existing Stage 6C risk-driven verification plan into advisory triage labels. It does not introduce a second risk classifier, change merge requirements, select or execute verification jobs, or claim that planned checks ran.
+The PR label workflow turns the existing risk-driven verification plan into advisory triage labels. It does not introduce a second risk classifier, change merge requirements, select or execute verification jobs, or claim that planned checks ran.
 
 The source of classification remains:
 
@@ -14,7 +14,8 @@ The label plan and reconciler are deterministic transformations:
 - `scripts/governance/pr_label_plan.py`
 - `scripts/governance/pr_label_reconcile.py`
 
-Only the confirmed `affected_invariants` become `invariant:` labels. The planner's `potentially_affected_invariants` remain review candidates and are never represented as confirmed impact. Unmapped paths produce `triage: unmapped-paths` and retain the planner's conservative risk fallback.
+> [!Note]
+> Only the confirmed `affected_invariants` become `invariant:` labels. The planner's `potentially_affected_invariants` remain review candidates and are never represented as confirmed impact. Unmapped paths produce `triage: unmapped-paths` and retain the planner's conservative risk fallback.
 
 ## Label ownership
 
@@ -50,7 +51,7 @@ The catalog contains 28 reserved labels:
 - 6 `invariant:` labels;
 - 1 `triage:` label.
 
-Provisioning is a separate, manually dispatched operation through `.github/workflows/provision-pr-label-catalog.yml`. The operator must type `PROVISION`. The workflow validates the manifest, mints a repository-scoped `yuk1otoko` App token with `issues: write` only, creates missing labels, and verifies the resulting catalog. It is idempotent: matching existing definitions are left unchanged. If an existing reserved label has different color or description, the workflow fails rather than silently overwriting it. It never renames or deletes labels.
+Provisioning is a separate, manually dispatched operation through `.github/workflows/provision-pr-label-catalog.yml`. The operator must type `PROVISION`. The workflow validates the manifest, mints a repository-scoped `yuk1otoko` App token with `issues: write` only, creates missing labels, and verifies the resulting catalog. It is idempotent: matching existing definitions are left unchanged. If an existing reserved label has a different color or description, the workflow fails rather than silently overwriting it. It never renames or deletes labels.
 
 The provisioning workflow is deliberately not triggered by PR events. Merge the catalog PR into `main`, then dispatch **Provision PR Label Catalog** from `main` with the explicit confirmation. Keep `PR_LABEL_WRITES_ENABLED` unset until provisioning has completed and the dry-run reconciliation preview has been reviewed.
 
@@ -82,11 +83,11 @@ Writes use the repository-installed `yuk1otoko` GitHub App token, scoped to this
 - the workflow has been reviewed on its target base branch;
 - a controlled pilot has confirmed correct additions, stale-label removals, human-label preservation, and stale-SHA abort behavior.
 
-When the catalog is incomplete, the workflow fails before any label mutation. The workflow does not create labels automatically.
+When the catalog is incomplete, the workflow fails before mutating any labels. The workflow does not create labels automatically.
 
 ## Rollout and operational limitations
 
 - `pull_request_target` runs the workflow version present on the PR's base branch. This workflow is deliberately scoped to `main`; a PR that introduces it cannot use it to validate itself, and it becomes active for later PR events targeting `main` after the full Stage 6D dependency chain is merged there.
 - Stacked Stage 6D PRs must be merged in dependency order. Keep the workflow in dry-run mode during the initial rollout.
-- Labels are triage metadata only. They are not proof that a test, review, mutation campaign, or formal assurance activity executed or passed.
+- Labels are triage metadata only. They do not prove that a test, review, mutation campaign, or formal assurance activity executed or passed.
 - The workflow does not modify CODEOWNERS, branch protection, required checks, or the existing CI graph.
