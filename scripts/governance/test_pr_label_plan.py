@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
 
 from pr_label_plan import LabelPlanError, build_label_plan, size_label  # noqa: E402
+import pytest
 
 
 def sample_plan(**overrides):
@@ -34,19 +35,16 @@ def sample_plan(**overrides):
 class PRLabelPlanTests(unittest.TestCase):
     def test_generates_sorted_area_invariant_profile_and_size_labels(self):
         result = build_label_plan(sample_plan(), additions=20, deletions=10)
-        self.assertEqual(
-            result["labels"],
-            [
-                "area: backend",
-                "area: file-engine",
-                "invariant: INV-AUTHZ",
-                "invariant: INV-TENANT",
-                "profile: R2 / L3",
-                "size: S",
-            ],
-        )
-        self.assertTrue(result["advisory"])
-        self.assertIn("profile:", result["managed_prefixes"])
+        assert result["labels"] == [
+            "area: backend",
+            "area: file-engine",
+            "invariant: INV-AUTHZ",
+            "invariant: INV-TENANT",
+            "profile: R2 / L3",
+            "size: S",
+        ]
+        assert result["advisory"]
+        assert "profile:" in result["managed_prefixes"]
 
     def test_unmapped_paths_add_triage_but_never_label_candidates(self):
         result = build_label_plan(
@@ -61,10 +59,10 @@ class PRLabelPlanTests(unittest.TestCase):
             additions=0,
             deletions=0,
         )
-        self.assertIn("triage: unmapped-paths", result["labels"])
-        self.assertNotIn("invariant: INV-AUTHZ", result["labels"])
-        self.assertNotIn("invariant: INV-PATH", result["labels"])
-        self.assertIn("profile: R3 / L4", result["labels"])
+        assert "triage: unmapped-paths" in result["labels"]
+        assert "invariant: INV-AUTHZ" not in result["labels"]
+        assert "invariant: INV-PATH" not in result["labels"]
+        assert "profile: R3 / L4" in result["labels"]
 
     def test_size_boundaries_match_reference_thresholds(self):
         expected = {
@@ -80,34 +78,34 @@ class PRLabelPlanTests(unittest.TestCase):
         }
         for total, label in expected.items():
             with self.subTest(total=total):
-                self.assertEqual(size_label(total, 0), label)
+                assert size_label(total, 0) == label
 
     def test_rejects_unknown_area_and_invariant_ids(self):
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             build_label_plan(sample_plan(affected_areas=["unknown"]), 1, 1)
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             build_label_plan(sample_plan(affected_invariants=["INV-UNKNOWN"]), 1, 1)
 
     def test_rejects_inconsistent_profile_and_level(self):
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             build_label_plan(sample_plan(minimum_gauntlet_level="L2"), 1, 1)
 
     def test_rejects_non_report_only_or_unknown_planner(self):
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             build_label_plan(sample_plan(planner_mode="enforcing"), 1, 1)
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             build_label_plan(sample_plan(planner="other"), 1, 1)
 
     def test_rejects_duplicate_ids_and_malformed_unmapped_paths(self):
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             build_label_plan(sample_plan(affected_areas=["backend", "backend"]), 1, 1)
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             build_label_plan(sample_plan(unmapped_paths=[""]), 1, 1)
 
     def test_rejects_negative_or_boolean_size_inputs(self):
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             size_label(-1, 0)
-        with self.assertRaises(LabelPlanError):
+        with pytest.raises(LabelPlanError):
             size_label(True, 0)
 
 

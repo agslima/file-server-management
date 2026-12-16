@@ -293,11 +293,14 @@ python-fmt: ## Format Python scripts with Ruff and Black
 python-fmt-check: ## Check Python formatting with Black (read-only)
 	@$(BLACK) --check --diff $(PY_DIR)
 
-python-lint: ## Lint Python scripts with Ruff
+python-lint: ## Lint Python scripts with Ruff | mypy scripts/ | ruff check --select E,F,W,I,UP,B,S,C90,SIM,RUF scripts/governance/verification_plan.py
 	@$(RUFF) check $(PY_DIR)
+	
 
-python-typecheck: ## Static type-check Python scripts with Mypy
 	@$(MYPY) $(PY_DIR)
+
+python-lint-fix: ## Auto-fix Python linting issues with Ruff | ruff check --select PT009,PT027 --unsafe-fixes --fix scripts/governance/
+	@$(RUFF) check --fix $(PY_DIR)
 
 python-test: ## Run Python unit tests with Pytest
 	@$(PYTEST) $(PY_DIR)

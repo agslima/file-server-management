@@ -1,0 +1,5 @@
+# Default dialect when a script lacks a #!/bin/bash or #!/bin/sh shebang
+shell=bash
+
+# Enable optional checks for stricter hygiene (e.g., quoting, unused variables)
+enable=require-variable-braces,check-unassigned-uppercase

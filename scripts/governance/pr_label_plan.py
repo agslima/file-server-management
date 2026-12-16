@@ -20,13 +20,26 @@ class LabelPlanError(ValueError):
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 LEVEL_FOR_RISK = {"R0": "L1", "R1": "L2", "R2": "L3", "R3": "L4"}
 AREA_IDS = {
-    "backend", "file-engine", "frontend", "authz", "storage", "upload",
-    "tasks", "audit", "database", "infrastructure", "governance",
+    "backend",
+    "file-engine",
+    "frontend",
+    "authz",
+    "storage",
+    "upload",
+    "tasks",
+    "audit",
+    "database",
+    "infrastructure",
+    "governance",
     "observability",
 }
 INVARIANT_IDS = {
-    "INV-TENANT", "INV-AUTHZ", "INV-PATH", "INV-LIFECYCLE",
-    "INV-MUTATION", "INV-AUDIT",
+    "INV-TENANT",
+    "INV-AUTHZ",
+    "INV-PATH",
+    "INV-LIFECYCLE",
+    "INV-MUTATION",
+    "INV-AUDIT",
 }
 OWNED_PREFIXES = ("area:", "size:", "profile:", "invariant:", "triage:")
 SIZE_LABELS = ((10, "XS"), (50, "S"), (200, "M"), (500, "L"))
@@ -43,13 +56,9 @@ def _resolve_plan_path(raw_path: str) -> Path:
     if candidate.suffix.lower() != ".json":
         raise LabelPlanError("plan path must end with .json")
 
-    resolved = (
-        candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
-    ).resolve(strict=False)
+    resolved = (candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate).resolve(strict=False)
     temp_root = Path(tempfile.gettempdir()).resolve()
-    if not (
-        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
-    ):
+    if not (resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)):
         raise LabelPlanError("plan path must reside inside the repository or temp directory")
     return resolved
 
@@ -104,9 +113,7 @@ def build_label_plan(plan: dict[str, Any], additions: int, deletions: int) -> di
         raise LabelPlanError("risk profile and Gauntlet level are missing or inconsistent")
 
     areas = _validated_ids(plan.get("affected_areas"), AREA_IDS, "affected_areas")
-    invariants = _validated_ids(
-        plan.get("affected_invariants"), INVARIANT_IDS, "affected_invariants"
-    )
+    invariants = _validated_ids(plan.get("affected_invariants"), INVARIANT_IDS, "affected_invariants")
     unmapped = plan.get("unmapped_paths")
     if not isinstance(unmapped, list) or any(not isinstance(path, str) or not path for path in unmapped):
         raise LabelPlanError("unmapped_paths must be a list of non-empty strings")
