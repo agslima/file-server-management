@@ -52,7 +52,7 @@ Before enabling writes, provision these exact names in the repository. The workf
 
 ## Workflow trust boundary
 
-The workflow uses `pull_request_target` so the workflow definition and checked-out code come from the trusted PR base revision. It never checks out, imports, sources, or executes code from the PR head. The PR head is fetched only as Git object data so the Stage 6C planner can inspect the diff.
+The workflow is scoped to pull requests targeting `main` and uses `pull_request_target` so the workflow definition and checked-out code come from the trusted PR base revision. This ensures the Stage 6C planner and Stage 6D labeling tools are present on the trusted base before the workflow runs. It never checks out, imports, sources, or executes code from the PR head. The PR head is fetched only as Git object data so the Stage 6C planner can inspect the diff.
 
 The workflow:
 
@@ -82,7 +82,7 @@ When the catalog is incomplete, the workflow fails before any label mutation. Th
 
 ## Rollout and operational limitations
 
-- `pull_request_target` runs the workflow version present on the PR's base branch. A PR that introduces this workflow cannot use it to validate itself; the workflow becomes active for later PR events after it is merged into the target branch.
+- `pull_request_target` runs the workflow version present on the PR's base branch. This workflow is deliberately scoped to `main`; a PR that introduces it cannot use it to validate itself, and it becomes active for later PR events targeting `main` after the full Stage 6D dependency chain is merged there.
 - Stacked Stage 6D PRs must be merged in dependency order. Keep the workflow in dry-run mode during the initial rollout.
 - Labels are triage metadata only. They are not proof that a test, review, mutation campaign, or formal assurance activity executed or passed.
 - The workflow does not modify CODEOWNERS, branch protection, required checks, or the existing CI graph.
