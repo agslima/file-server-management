@@ -2,7 +2,7 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Per release)
-[//]: # (last_reviewed: 2026-12-15)
+[//]: # (last_reviewed: 2026-12-16)
 
 This ledger is the canonical claim-to-validation source for the repository.
 
@@ -95,6 +95,7 @@ This ledger is the canonical claim-to-validation source for the repository.
 | `CL-075` | A bounded Gremlins mutation-analysis pilot measures test sensitivity in `file-engine/internal/authz`; three repeated CI campaigns establish a reproducible scoped baseline while automation remains advisory | ⚠️ | `.github/workflows/go-mutation-authz.yml` — PR changes under `file-engine/internal/authz/**` or manual dispatch; inspect `authz-mutation-pilot-${run_id}-attempt-${attempt}` artifacts | Run `49167806272`: each of three attempts reported 14 generated, 11 killed, 0 lived, 0 uncovered, 0 timed out, and 3 not viable; efficacy and mutator coverage were both 100%. Go 1.27.5 is used only for Gremlins v0.8.0 (the application module remains Go 1.26). No thresholds are enforced; this evidence is scoped to the target package and does not justify a blocking merge gate. |
 | `CL-076` | The task processor suppresses a concurrent duplicate delivery carrying the same idempotency key while the first execution is in flight | ⚠️ | `cd file-engine && go test ./internal/app/tasks -run '^TestProcessorConcurrentDuplicateIdempotencyKeyRunsOnce$' -count=10` | Regression test asserts overlapping calls produce exactly one storage execution. Scope is one in-process Processor instance; cross-process/multi-worker delivery and distributed idempotency remain unproven. |
 | `CL-077` | PR label automation derives advisory area, size, risk/Gauntlet, confirmed-invariant, and triage labels from the Stage 6C planner; a trusted-base workflow reconciles only reserved namespaces, preserves human-owned labels, and keeps writes disabled by default pending catalog and security review | ⚠️ | `python3 scripts/governance/test_pr_label_plan.py && python3 scripts/governance/test_pr_label_reconcile.py && python3 -m py_compile scripts/governance/verification_plan.py scripts/governance/pr_label_plan.py scripts/governance/pr_label_reconcile.py && git diff --check` | Planner/reconciler tests and Python compilation validate deterministic logic. Workflow execution and App-backed label writes remain unverified until the workflow is present on the PR base branch, the label catalog is provisioned, and the explicit enablement variable is set. Labels are advisory, not verification evidence or a merge gate. |
+| `CL-078` | A version-controlled 28-label catalog is checked against the Stage 6C area catalog, invariant catalogue, and label planner vocabulary; a manually dispatched workflow creates missing reserved labels idempotently | ⚠️ | `python3 scripts/governance/test_pr_label_catalog.py && git diff --check` | The catalog contract test validates exact names and metadata. The provisioning workflow creates only missing labels, verifies the final set, and fails on conflicting metadata rather than overwriting it. Actual provisioning remains pending a manual `PROVISION` dispatch after the workflow is merged to the default branch. |
 
 ## Validation cadence declarations (promoted claims)
 
@@ -110,6 +111,7 @@ Promoted claims must have explicit validation cadence. A runnable command in the
 | `CL-073` | Periodic/manual | `.github/workflows/promoted-claim-cadence.yml` — manual input `run_cl073` | Heavier bootstrap/demo/docs-generation validation; run before releases and quarterly alignment. |
 | `CL-074` | Weekly scheduled and manual dispatch; seed corpus on File Engine PR/push checks | `.github/workflows/go-fuzz.yml` — `Go Fuzz Campaign`; `.github/workflows/ci.yml` — `File Engine Go Checks` | Fuzz campaigns run weekly and on demand, outside the required PR merge gate. Fuzz seed corpus executes in the normal Go test run. Logs are uploaded for reproducibility. |
 | `CL-075` | PR changes to `file-engine/internal/authz/**`; manual dispatch | `.github/workflows/go-mutation-authz.yml` — `AuthZ mutation pilot (advisory)` | Advisory only; no threshold and no required merge check. JSON report, run log, and step outcome are uploaded for 30 days. |
+| `CL-078` | Manual dispatch only, after catalog PR is merged to the default branch | `.github/workflows/provision-pr-label-catalog.yml` — `Provision PR Label Catalog` | Requires the operator to type `PROVISION`. Creates missing reserved labels only; matching labels are left unchanged and metadata conflicts fail closed. Not a PR-triggered workflow. |
 
 ## Existing automation-to-evidence mapping
 
@@ -179,6 +181,7 @@ A claim's **Runnable validation** is the reproducible command for checking that 
 Current automated execution is limited to these explicit paths:
 
 - The PR `PR Risk Labels` workflow runs on `pull_request_target` opened/synchronize/reopened/ready-for-review events for PRs targeting `main`, after its definition and Stage 6C/6D dependencies are present on that base branch. It computes advisory labels from the trusted base revision; label writes remain disabled unless `PR_LABEL_WRITES_ENABLED=true`, and the workflow does not execute from the PR that first introduces it.
+- The `Provision PR Label Catalog` workflow is manual-dispatch only. It requires the exact confirmation `PROVISION`, validates the committed catalog, and uses the repository-scoped App token to create missing labels; it is not triggered by pull-request events.
 
 - The path-scoped PR `File Engine Go Checks` job runs `./file-engine/scripts/dev.sh`, which exercises CL-001 through CL-007, plus its explicit gateway-route test.
 - The PR `Ledger Baseline Gate` invokes `./scripts/ledger-baseline.sh` for the path scopes defined in `.github/workflows/ci.yml`; the script runs its curated validations for CL-003, CL-008, CL-018, CL-031, CL-022, CL-032, CL-025, CL-033, CL-035, CL-037, CL-011, CL-066 through CL-068, and CL-020 when `RUN_CL020=1`. Note that CL-001's additional `make proto` drift check and CL-002's module-tidiness check are implementation details of this runner, not substitutes for the ledger's local commands.
