@@ -1,0 +1,117 @@
+name: Provision PR Label Catalog
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type PROVISION to create missing reserved labels"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provision-pr-label-catalog
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    name: Create missing reserved labels
+    if: inputs.confirmation == 'PROVISION'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout workflow revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Validate catalog contract
+        run: python3 -m unittest scripts/governance/test_pr_label_catalog.py
+
+      - name: Create narrowly scoped GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+
+      - name: Provision missing catalog labels
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const fs = require('node:fs');
+            const catalogPath = 'docs/verification/pr-label-catalog.json';
+            const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+            if (catalog.schema_version !== 1 || !Array.isArray(catalog.labels)) {
+              throw new Error('Unsupported or malformed label catalog schema.');
+            }
+
+            const allowedPrefixes = ['area: ', 'size: ', 'profile: ', 'invariant: ', 'triage: '];
+            const names = catalog.labels.map(item => item.name);
+            if (names.length !== 28 || new Set(names).size !== names.length) {
+              throw new Error('Catalog must contain exactly 28 unique label definitions.');
+            }
+            for (const item of catalog.labels) {
+              if (!allowedPrefixes.some(prefix => item.name.startsWith(prefix))) {
+                throw new Error(`Refusing non-reserved label name: ${item.name}`);
+              }
+              if (!/^[0-9a-fA-F]{6}$/.test(item.color) ||
+                  typeof item.description !== 'string' ||
+                  item.description.length < 1 || item.description.length > 100) {
+                throw new Error(`Invalid GitHub label metadata for: ${item.name}`);
+              }
+            }
+
+            const { owner, repo } = context.repo;
+            const existing = await github.paginate(github.rest.issues.listLabelsForRepo, {
+              owner, repo, per_page: 100,
+            });
+            const byName = new Map(existing.map(label => [label.name.toLowerCase(), label]));
+            const created = [];
+            const alreadyPresent = [];
+
+            for (const item of catalog.labels) {
+              const current = byName.get(item.name.toLowerCase());
+              if (current) {
+                if (current.color.toLowerCase() !== item.color.toLowerCase() ||
+                    (current.description || '') !== item.description) {
+                  throw new Error(
+                    `Reserved label metadata drift for "${item.name}". Refusing to overwrite it automatically.`
+                  );
+                }
+                alreadyPresent.push(item.name);
+                continue;
+              }
+              await github.rest.issues.createLabel({
+                owner, repo,
+                name: item.name,
+                color: item.color,
+                description: item.description,
+              });
+              created.push(item.name);
+              core.info(`Created label: ${item.name}`);
+            }
+
+            const verified = await github.paginate(github.rest.issues.listLabelsForRepo, {
+              owner, repo, per_page: 100,
+            });
+            const verifiedNames = new Set(verified.map(label => label.name.toLowerCase()));
+            const missing = names.filter(name => !verifiedNames.has(name.toLowerCase()));
+            if (missing.length) {
+              throw new Error(`Catalog verification failed; labels still missing: ${missing.join(', ')}`);
+            }
+
+            core.summary.addHeading('PR label catalog provisioning', 2);
+            core.summary.addList([
+              `Created: ${created.length}`,
+              `Already present and matching: ${alreadyPresent.length}`,
+              `Total verified: ${names.length}`,
+              'No existing labels were renamed, recolored, or deleted.',
+            ]);
+            await core.summary.write();
