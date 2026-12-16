@@ -541,6 +541,7 @@
       "check_ids": [
         "frontend-checks"
       ],
+      "catch_all": true,
       "areas": [
         "frontend"
       ]
