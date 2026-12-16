@@ -266,6 +266,63 @@ def _validate_fallback(fallback: dict[str, Any], catalog: dict[str, Any]) -> Non
     validate_check_ids(fallback.get("check_ids", []), catalog, "fallback")
 
 
+def _is_str_list(items: Any) -> bool:
+    return isinstance(items, list) and all(
+        isinstance(item, str) and bool(item) for item in items
+    )
+
+
+def _is_non_empty_str_list(items: Any) -> bool:
+    return (
+        isinstance(items, list)
+        and bool(items)
+        and all(isinstance(item, str) and bool(item) for item in items)
+    )
+
+
+def _validate_rule_areas(
+    rule: dict[str, Any], rule_id: str, area_catalog: dict[str, Any]
+) -> None:
+    areas = rule.get("areas", [])
+    if not _is_str_list(areas):
+        raise PlanError(f"Rule {rule_id} must define a list of non-empty areas")
+    if not set(areas).issubset(area_catalog):
+        raise PlanError(f"Rule {rule_id} references an unknown area")
+
+
+def _validate_single_rule(
+    rule: Any,
+    seen_rule_ids: set[str],
+    profiles: dict[str, Any],
+    catalog: dict[str, Any],
+    area_catalog: dict[str, Any],
+    known_invariants: set[str],
+) -> None:
+    if not isinstance(rule, dict):
+        raise PlanError("Mapping rule entry must be an object")
+
+    rule_id = rule.get("id")
+    if not isinstance(rule_id, str) or not rule_id or rule_id in seen_rule_ids:
+        raise PlanError(f"Missing or duplicate mapping rule ID: {rule_id!r}")
+    seen_rule_ids.add(rule_id)
+
+    risk = rule.get("risk_profile")
+    if risk not in RISK_ORDER or risk not in profiles:
+        raise PlanError(
+            f"Rule {rule_id} has an unknown or undefined risk profile: {risk!r}"
+        )
+
+    if not _is_non_empty_str_list(rule.get("patterns")):
+        raise PlanError(f"Rule {rule_id} must define non-empty path patterns")
+
+    _validate_rule_areas(rule, rule_id, area_catalog)
+
+    invariants = rule.get("invariants", [])
+    if not set(invariants).issubset(known_invariants):
+        raise PlanError(f"Rule {rule_id} references an unknown invariant ID")
+    validate_check_ids(rule.get("check_ids", []), catalog, f"rule {rule_id}")
+
+
 def _validate_rules(
     rules: list[Any],
     profiles: dict[str, Any],
@@ -275,39 +332,9 @@ def _validate_rules(
 ) -> None:
     seen_rule_ids: set[str] = set()
     for rule in rules:
-        if not isinstance(rule, dict):
-            raise PlanError("Mapping rule entry must be an object")
-        rule_id = rule.get("id")
-        if not isinstance(rule_id, str) or not rule_id or rule_id in seen_rule_ids:
-            raise PlanError(f"Missing or duplicate mapping rule ID: {rule_id!r}")
-        seen_rule_ids.add(rule_id)
-
-        risk = rule.get("risk_profile")
-        if risk not in RISK_ORDER or risk not in profiles:
-            raise PlanError(
-                f"Rule {rule_id} has an unknown or undefined risk profile: {risk!r}"
-            )
-
-        patterns = rule.get("patterns")
-        if (
-            not isinstance(patterns, list)
-            or not patterns
-            or not all(isinstance(p, str) and p for p in patterns)
-        ):
-            raise PlanError(f"Rule {rule_id} must define non-empty path patterns")
-
-        areas = rule.get("areas", [])
-        if not isinstance(areas, list) or not all(
-            isinstance(area, str) and area for area in areas
-        ):
-            raise PlanError(f"Rule {rule_id} must define a list of non-empty areas")
-        if not set(areas).issubset(area_catalog):
-            raise PlanError(f"Rule {rule_id} references an unknown area")
-
-        invariants = rule.get("invariants", [])
-        if not set(invariants).issubset(known_invariants):
-            raise PlanError(f"Rule {rule_id} references an unknown invariant ID")
-        validate_check_ids(rule.get("check_ids", []), catalog, f"rule {rule_id}")
+        _validate_single_rule(
+            rule, seen_rule_ids, profiles, catalog, area_catalog, known_invariants
+        )
 
 
 def load_policy(path: str) -> dict[str, Any]:
