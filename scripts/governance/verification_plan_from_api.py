@@ -14,10 +14,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from verification_plan import PlanError, build_plan, load_policy
+from verification_plan import PlanError, build_plan, load_policy, validate_path
 
 MAX_GITHUB_PR_FILES = 3000
-SHA_RE = re.compile(r"\\A(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\\Z")
+SHA_RE = re.compile(r"\A(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\Z")
 STATUS_MAP = {
     "added": "A",
     "modified": "M",
@@ -48,10 +48,8 @@ def parse_github_files(payload: Any) -> list[dict[str, str]]:
         filename = item.get("filename")
         if not isinstance(filename, str):
             raise PlanError(f"GitHub PR file entry {index} has no valid filename")
-        # Reuse the same path validation as the canonical Stage 6C classifier.
-        from verification_plan import validate_path
-
         filename = validate_path(filename)
+
         if status == "R100":
             previous = item.get("previous_filename")
             if not isinstance(previous, str):
@@ -93,7 +91,7 @@ def main() -> int:
         changes = parse_github_files(payload)
         policy = load_policy(args.mapping)
         plan = build_plan(changes, policy, args.base.lower(), args.head.lower())
-        serialized = json.dumps(plan, indent=2, sort_keys=True) + "\\n"
+        serialized = json.dumps(plan, indent=2, sort_keys=True) + "\n"
         if args.output_json:
             output = Path(args.output_json)
             output.parent.mkdir(parents=True, exist_ok=True)
