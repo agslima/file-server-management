@@ -40,15 +40,19 @@ Size is additions plus deletions: XS (<10), S (<50), M (<200), L (<500), and XL 
 
 ## Required label catalog
 
-Before enabling writes, provision these exact names in the repository. The workflow checks every desired label exists before making any mutation and never creates labels automatically.
+The canonical definitions, including exact names, descriptions, and colors, live in `docs/verification/pr-label-catalog.json`. The contract test `python3 -m unittest scripts/governance/test_pr_label_catalog.py` checks that the manifest remains aligned with the Stage 6C area catalog, the six normative invariant IDs, and the label planner's size/profile/triage vocabulary.
 
-| Namespace | Required names |
-|---|---|
-| `area:` | `area: backend`, `area: file-engine`, `area: frontend`, `area: authz`, `area: storage`, `area: upload`, `area: tasks`, `area: audit`, `area: database`, `area: infrastructure`, `area: governance`, `area: observability` |
-| `size:` | `size: XS`, `size: S`, `size: M`, `size: L`, `size: XL` |
-| `profile:` | `profile: R0 / L1`, `profile: R1 / L2`, `profile: R2 / L3`, `profile: R3 / L4` |
-| `invariant:` | `invariant: INV-TENANT`, `invariant: INV-AUTHZ`, `invariant: INV-PATH`, `invariant: INV-LIFECYCLE`, `invariant: INV-MUTATION`, `invariant: INV-AUDIT` |
-| `triage:` | `triage: unmapped-paths` |
+The catalog contains 28 reserved labels:
+
+- 12 `area:` labels from the Stage 6C `area_catalog`;
+- 5 `size:` labels;
+- 4 `profile:` labels;
+- 6 `invariant:` labels;
+- 1 `triage:` label.
+
+Provisioning is a separate, manually dispatched operation through `.github/workflows/provision-pr-label-catalog.yml`. The operator must type `PROVISION`. The workflow validates the manifest, mints a repository-scoped `yuk1otoko` App token with `issues: write` only, creates missing labels, and verifies the resulting catalog. It is idempotent: matching existing definitions are left unchanged. If an existing reserved label has different color or description, the workflow fails rather than silently overwriting it. It never renames or deletes labels.
+
+The provisioning workflow is deliberately not triggered by PR events. Merge the catalog PR to the intended default branch, then dispatch **Provision PR Label Catalog** from that branch with the explicit confirmation. Keep `PR_LABEL_WRITES_ENABLED` unset until provisioning has completed and the dry-run reconciliation preview has been reviewed.
 
 ## Workflow trust boundary
 
