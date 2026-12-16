@@ -178,7 +178,7 @@ A claim's **Runnable validation** is the reproducible command for checking that 
 
 Current automated execution is limited to these explicit paths:
 
-- The PR `PR Risk Labels` workflow runs on `pull_request_target` opened/synchronize/reopened/ready-for-review events after its definition is present on the PR base branch. It computes advisory labels from the trusted base revision; label writes remain disabled unless `PR_LABEL_WRITES_ENABLED=true`, and the workflow does not execute from the PR that first introduces it.
+- The PR `PR Risk Labels` workflow runs on `pull_request_target` opened/synchronize/reopened/ready-for-review events for PRs targeting `main`, after its definition and Stage 6C/6D dependencies are present on that base branch. It computes advisory labels from the trusted base revision; label writes remain disabled unless `PR_LABEL_WRITES_ENABLED=true`, and the workflow does not execute from the PR that first introduces it.
 
 - The path-scoped PR `File Engine Go Checks` job runs `./file-engine/scripts/dev.sh`, which exercises CL-001 through CL-007, plus its explicit gateway-route test.
 - The PR `Ledger Baseline Gate` invokes `./scripts/ledger-baseline.sh` for the path scopes defined in `.github/workflows/ci.yml`; the script runs its curated validations for CL-003, CL-008, CL-018, CL-031, CL-022, CL-032, CL-025, CL-033, CL-035, CL-037, CL-011, CL-066 through CL-068, and CL-020 when `RUN_CL020=1`. Note that CL-001's additional `make proto` drift check and CL-002's module-tidiness check are implementation details of this runner, not substitutes for the ledger's local commands.
