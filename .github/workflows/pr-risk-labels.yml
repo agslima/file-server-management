@@ -99,6 +99,66 @@ jobs:
                 "and reviewing this workflow.")
           PY
 
+      - name: Preview reconciliation (read-only)
+        if: vars.PR_LABEL_WRITES_ENABLED != 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+          PR_NUMBER: ${{ env.PR_NUMBER }}
+          LABEL_PLAN_PATH: ${{ env.LABEL_PLAN_PATH }}
+          RECONCILER_PATH: ${{ env.RECONCILER_PATH }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+            const issue_number = Number(process.env.PR_NUMBER);
+            const expectedHead = process.env.EXPECTED_HEAD_SHA;
+            const pr = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+            if (pr.data.head.sha !== expectedHead) {
+              throw new Error(`Stale dry-run plan: expected ${expectedHead}, current PR head is ${pr.data.head.sha}.`);
+            }
+
+            const [currentLabels, repositoryLabels] = await Promise.all([
+              github.paginate(github.rest.issues.listLabelsOnIssue, {
+                owner, repo, issue_number, per_page: 100,
+              }),
+              github.paginate(github.rest.issues.listLabelsForRepo, {
+                owner, repo, per_page: 100,
+              }),
+            ]);
+            const labelPlan = JSON.parse(fs.readFileSync(process.env.LABEL_PLAN_PATH, 'utf8'));
+            const currentPath = `${process.env.RUNNER_TEMP}/current-pr-labels.json`;
+            fs.writeFileSync(
+              currentPath,
+              JSON.stringify(currentLabels.map(label => label.name)),
+              { mode: 0o600 },
+            );
+            const output = execFileSync('python3', [
+              process.env.RECONCILER_PATH,
+              '--plan', process.env.LABEL_PLAN_PATH,
+              '--current-labels', currentPath,
+              '--expected-head-sha', expectedHead,
+              '--observed-head-sha', pr.data.head.sha,
+            ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+            const operations = JSON.parse(output);
+            const available = new Set(repositoryLabels.map(label => label.name.toLowerCase()));
+            const missing = labelPlan.labels.filter(label => !available.has(label.toLowerCase()));
+
+            core.summary.addHeading('Read-only reconciliation preview', 2);
+            core.summary.addList([
+              `Proposed additions: ${operations.add.join(', ') || 'none'}`,
+              `Proposed removals: ${operations.remove.join(', ') || 'none'}`,
+              `Preserved human labels: ${operations.preserved_human_labels.join(', ') || 'none'}`,
+              `Missing catalog labels: ${missing.join(', ') || 'none'}`,
+              'No GitHub label writes were performed.',
+            ]);
+            await core.summary.write();
+            if (missing.length > 0) {
+              core.warning(`Label catalog is incomplete. Provision before enabling writes: ${missing.join(', ')}`);
+            }
+
       - name: Create narrowly scoped GitHub App token
         if: vars.PR_LABEL_WRITES_ENABLED == 'true'
         id: app-token
