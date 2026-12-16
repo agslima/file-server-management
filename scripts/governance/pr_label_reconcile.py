@@ -39,10 +39,16 @@ def _resolve_json_artifact_path(raw_path: str, label: str) -> Path:
     if candidate.suffix.lower() != ".json":
         raise ReconciliationError(f"{label} path must end with .json")
 
-    resolved = (candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate).resolve(strict=False)
+    resolved = (
+        candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
+    ).resolve(strict=False)
     temp_root = Path(tempfile.gettempdir()).resolve()
-    if not (resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)):
-        raise ReconciliationError(f"{label} path must reside inside the repository or temp directory")
+    if not (
+        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
+    ):
+        raise ReconciliationError(
+            f"{label} path must reside inside the repository or temp directory"
+        )
     return resolved
 
 
@@ -57,17 +63,23 @@ def _read_regular_utf8_file(resolved_path: Path, label: str) -> str:
                 raise ReconciliationError(f"{label} path must reference a regular file")
             return handle.read()
     except OSError as error:
-        raise ReconciliationError(f"unable to read {label} file: {error.strerror or 'I/O error'}") from error
+        raise ReconciliationError(
+            f"unable to read {label} file: {error.strerror or 'I/O error'}"
+        ) from error
 
 
 def _validate_sha(value: Any, field: str) -> str:
     if not isinstance(value, str) or not FULL_SHA.fullmatch(value.lower()):
-        raise ReconciliationError(f"{field} must be a full 40- or 64-character commit SHA")
+        raise ReconciliationError(
+            f"{field} must be a full 40- or 64-character commit SHA"
+        )
     return value.lower()
 
 
 def _validate_labels(labels: Any, field: str) -> list[str]:
-    if not isinstance(labels, list) or any(not isinstance(label, str) or not label.strip() for label in labels):
+    if not isinstance(labels, list) or any(
+        not isinstance(label, str) or not label.strip() for label in labels
+    ):
         raise ReconciliationError(f"{field} must be a list of non-empty label strings")
     if len(labels) != len(set(labels)):
         raise ReconciliationError(f"{field} must not contain duplicate labels")
@@ -98,29 +110,38 @@ def build_reconciliation(
     planned_head = _validate_sha(source.get("head"), "label_plan.source.head")
 
     if expected != observed or planned_head != expected:
-        raise ReconciliationError("stale classification: expected, observed, and planned head SHAs must match")
+        raise ReconciliationError(
+            "stale classification: expected, observed, and planned head SHAs must match"
+        )
 
     desired = _validate_labels(label_plan.get("labels"), "desired labels")
     current = _validate_labels(current_labels, "current labels")
     invalid_desired = [label for label in desired if not is_managed_label(label)]
     if invalid_desired:
         raise ReconciliationError(
-            "label plan contains labels outside bot-owned namespaces: " + ", ".join(invalid_desired)
+            "label plan contains labels outside bot-owned namespaces: "
+            + ", ".join(invalid_desired)
         )
 
     current_managed = {label for label in current if is_managed_label(label)}
     desired_managed = set(desired)
     current_keys = {label.lower() for label in current_managed}
     desired_keys = {label.lower() for label in desired_managed}
-    additions = sorted(label for label in desired_managed if label.lower() not in current_keys)
-    removals = sorted(label for label in current_managed if label.lower() not in desired_keys)
+    additions = sorted(
+        label for label in desired_managed if label.lower() not in current_keys
+    )
+    removals = sorted(
+        label for label in current_managed if label.lower() not in desired_keys
+    )
 
     return {
         "schema_version": 1,
         "head_sha": expected,
         "add": additions,
         "remove": removals,
-        "preserved_human_labels": sorted(label for label in current if not is_managed_label(label)),
+        "preserved_human_labels": sorted(
+            label for label in current if not is_managed_label(label)
+        ),
         "operation_order": ["add", "remove"],
         "changed": bool(additions or removals),
         "advisory": True,
@@ -139,7 +160,9 @@ def main() -> int:
         plan_path = _resolve_json_artifact_path(args.plan, "plan")
         labels_path = _resolve_json_artifact_path(args.current_labels, "current-labels")
         label_plan = json.loads(_read_regular_utf8_file(plan_path, "plan"))
-        current_labels = json.loads(_read_regular_utf8_file(labels_path, "current-labels"))
+        current_labels = json.loads(
+            _read_regular_utf8_file(labels_path, "current-labels")
+        )
         result = build_reconciliation(
             label_plan,
             current_labels,

@@ -35,8 +35,13 @@ class VerificationPlanTests(unittest.TestCase):
         assert plan["risk_profile"] == "R3"
         assert plan["minimum_gauntlet_level"] == "L4"
         assert plan["affected_invariants"] == ["INV-AUTHZ", "INV-TENANT"]
-        assert "critical-authentication-authorization" in plan["classified_paths"][0]["matched_rule_ids"]
-        assert "file-engine-component" in plan["classified_paths"][0]["matched_rule_ids"]
+        assert (
+            "critical-authentication-authorization"
+            in plan["classified_paths"][0]["matched_rule_ids"]
+        )
+        assert (
+            "file-engine-component" in plan["classified_paths"][0]["matched_rule_ids"]
+        )
         planned_ids = [item["id"] for item in plan["planned_verification"]]
         assert "authz-mutation-pilot" in planned_ids
         assert "adversarial-review" in planned_ids
@@ -79,8 +84,14 @@ class VerificationPlanTests(unittest.TestCase):
             self.policy,
         )
         assert plan["risk_profile"] == "R2"
-        assert plan["affected_invariants"] == ["INV-AUDIT", "INV-LIFECYCLE", "INV-MUTATION"]
-        assert "upload-lifecycle-e2e" in [item["id"] for item in plan["planned_verification"]]
+        assert plan["affected_invariants"] == [
+            "INV-AUDIT",
+            "INV-LIFECYCLE",
+            "INV-MUTATION",
+        ]
+        assert "upload-lifecycle-e2e" in [
+            item["id"] for item in plan["planned_verification"]
+        ]
 
     def test_highest_risk_wins_across_files(self) -> None:
         plan = build_plan(
@@ -106,7 +117,9 @@ class VerificationPlanTests(unittest.TestCase):
             self.policy,
         )
         assert plan["risk_profile"] == "R3"
-        assert "file-engine/internal/authz/old.go" in [item["path"] for item in plan["classified_paths"]]
+        assert "file-engine/internal/authz/old.go" in [
+            item["path"] for item in plan["classified_paths"]
+        ]
         assert "misc/renamed.go" in plan["unmapped_paths"]
         assert plan["invariant_assessment"] == "incomplete"
 
@@ -160,7 +173,13 @@ class VerificationPlanTests(unittest.TestCase):
             self.policy,
         )
         assert plan["risk_profile"] == "R3"
-        assert plan["affected_invariants"] == ["INV-AUDIT", "INV-LIFECYCLE", "INV-MUTATION", "INV-PATH", "INV-TENANT"]
+        assert plan["affected_invariants"] == [
+            "INV-AUDIT",
+            "INV-LIFECYCLE",
+            "INV-MUTATION",
+            "INV-PATH",
+            "INV-TENANT",
+        ]
 
     def test_policy_files_are_classified_as_high_risk_governance_changes(self) -> None:
         plan = build_plan(
@@ -168,7 +187,10 @@ class VerificationPlanTests(unittest.TestCase):
             self.policy,
         )
         assert plan["risk_profile"] == "R2"
-        assert "risk-planner-and-mapping-policy" in plan["classified_paths"][0]["matched_rule_ids"]
+        assert (
+            "risk-planner-and-mapping-policy"
+            in plan["classified_paths"][0]["matched_rule_ids"]
+        )
 
     def test_unknown_package_inside_known_component_still_uses_fallback(self) -> None:
         plan = build_plan(
@@ -177,7 +199,9 @@ class VerificationPlanTests(unittest.TestCase):
         )
         assert plan["risk_profile"] == "R3"
         assert plan["invariant_assessment"] == "incomplete"
-        assert "file-engine-component" in plan["classified_paths"][0]["matched_rule_ids"]
+        assert (
+            "file-engine-component" in plan["classified_paths"][0]["matched_rule_ids"]
+        )
         assert "file-engine/internal/newsecurity/token.go" in plan["unmapped_paths"]
 
     def test_known_setup_documentation_uses_explicit_low_risk_mapping(self) -> None:

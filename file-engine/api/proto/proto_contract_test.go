@@ -44,6 +44,14 @@ func TestProtoMirrorSync(t *testing.T) {
 	}
 }
 
+type expectedRPC struct {
+	input           string
+	output          string
+	serverStreaming bool
+	httpMethod      string
+	httpPath        string
+}
+
 // TestFileEngineServiceContract asserts the exact RPC inventory, streaming flags,
 // and grpc-gateway HTTP bindings defined in fileengine.proto.
 func TestFileEngineServiceContract(t *testing.T) {
@@ -55,14 +63,6 @@ func TestFileEngineServiceContract(t *testing.T) {
 	svc := fd.Services().ByName("FileEngine")
 	if svc == nil {
 		t.Fatal("service fileengine.FileEngine not found in descriptor")
-	}
-
-	type expectedRPC struct {
-		input           string
-		output          string
-		serverStreaming bool
-		httpMethod      string
-		httpPath        string
 	}
 
 	want := map[string]expectedRPC{
@@ -110,44 +110,56 @@ func TestFileEngineServiceContract(t *testing.T) {
 	}
 
 	for name, spec := range want {
-		m := svc.Methods().ByName(protoreflect.Name(name))
-		if m == nil {
-			t.Errorf("missing expected RPC %s", name)
-			continue
-		}
-		if string(m.Input().Name()) != spec.input {
-			t.Errorf("%s input = %s, want %s", name, m.Input().Name(), spec.input)
-		}
-		if string(m.Output().Name()) != spec.output {
-			t.Errorf("%s output = %s, want %s", name, m.Output().Name(), spec.output)
-		}
-		if m.IsStreamingServer() != spec.serverStreaming {
-			t.Errorf("%s server_streaming = %v, want %v", name, m.IsStreamingServer(), spec.serverStreaming)
-		}
+		assertRPCContract(t, svc, name, spec)
+	}
+}
 
-		hasHTTP := proto.HasExtension(m.Options(), annotations.E_Http)
-		if spec.httpPath == "" {
-			if hasHTTP {
-				t.Errorf("%s unexpectedly gained google.api.http annotation", name)
-			}
-			continue
-		}
+func assertRPCContract(t *testing.T, svc protoreflect.ServiceDescriptor, name string, spec expectedRPC) {
+	t.Helper()
 
-		if !hasHTTP {
-			t.Errorf("%s missing expected google.api.http (%s %s)", name, spec.httpMethod, spec.httpPath)
-			continue
-		}
+	m := svc.Methods().ByName(protoreflect.Name(name))
+	if m == nil {
+		t.Errorf("missing expected RPC %s", name)
+		return
+	}
+	if string(m.Input().Name()) != spec.input {
+		t.Errorf("%s input = %s, want %s", name, m.Input().Name(), spec.input)
+	}
+	if string(m.Output().Name()) != spec.output {
+		t.Errorf("%s output = %s, want %s", name, m.Output().Name(), spec.output)
+	}
+	if m.IsStreamingServer() != spec.serverStreaming {
+		t.Errorf("%s server_streaming = %v, want %v", name, m.IsStreamingServer(), spec.serverStreaming)
+	}
 
-		rule := proto.GetExtension(m.Options(), annotations.E_Http).(*annotations.HttpRule)
-		switch spec.httpMethod {
-		case "POST":
-			if rule.GetPost() != spec.httpPath || rule.GetBody() != "*" {
-				t.Errorf("%s HTTP rule = POST %q (body=%q), want POST %q (body=\"*\")", name, rule.GetPost(), rule.GetBody(), spec.httpPath)
-			}
-		case "GET":
-			if rule.GetGet() != spec.httpPath {
-				t.Errorf("%s HTTP rule = GET %q, want GET %q", name, rule.GetGet(), spec.httpPath)
-			}
+	assertRPCHTTPBinding(t, m, name, spec)
+}
+
+func assertRPCHTTPBinding(t *testing.T, m protoreflect.MethodDescriptor, name string, spec expectedRPC) {
+	t.Helper()
+
+	hasHTTP := proto.HasExtension(m.Options(), annotations.E_Http)
+	if spec.httpPath == "" {
+		if hasHTTP {
+			t.Errorf("%s unexpectedly gained google.api.http annotation", name)
+		}
+		return
+	}
+
+	if !hasHTTP {
+		t.Errorf("%s missing expected google.api.http (%s %s)", name, spec.httpMethod, spec.httpPath)
+		return
+	}
+
+	rule := proto.GetExtension(m.Options(), annotations.E_Http).(*annotations.HttpRule)
+	switch spec.httpMethod {
+	case "POST":
+		if rule.GetPost() != spec.httpPath || rule.GetBody() != "*" {
+			t.Errorf("%s HTTP rule = POST %q (body=%q), want POST %q (body=\"*\")", name, rule.GetPost(), rule.GetBody(), spec.httpPath)
+		}
+	case "GET":
+		if rule.GetGet() != spec.httpPath {
+			t.Errorf("%s HTTP rule = GET %q, want GET %q", name, rule.GetGet(), spec.httpPath)
 		}
 	}
 }
@@ -170,20 +182,7 @@ func TestWireFieldNumbersAndRoundTrip(t *testing.T) {
 
 	msgs := pb.File_fileengine_proto.Messages()
 	for msgName, fields := range pinnedFields {
-		md := msgs.ByName(protoreflect.Name(msgName))
-		if md == nil {
-			t.Fatalf("message %s missing from descriptor", msgName)
-		}
-		for num, wantName := range fields {
-			fd := md.Fields().ByNumber(num)
-			if fd == nil || string(fd.Name()) != wantName {
-				gotName := "<nil>"
-				if fd != nil {
-					gotName = string(fd.Name())
-				}
-				t.Errorf("%s field #%d = %s, want %s", msgName, num, gotName, wantName)
-			}
-		}
+		assertPinnedFields(t, msgs, msgName, fields)
 	}
 
 	// Verify binary + JSON round-trip on nested Timestamp & repeated fields.
@@ -201,6 +200,31 @@ func TestWireFieldNumbersAndRoundTrip(t *testing.T) {
 			},
 		},
 	}
+
+	assertListObjectsRoundTrip(t, orig)
+}
+
+func assertPinnedFields(t *testing.T, msgs protoreflect.MessageDescriptors, msgName string, fields map[protoreflect.FieldNumber]string) {
+	t.Helper()
+
+	md := msgs.ByName(protoreflect.Name(msgName))
+	if md == nil {
+		t.Fatalf("message %s missing from descriptor", msgName)
+	}
+	for num, wantName := range fields {
+		fd := md.Fields().ByNumber(num)
+		if fd == nil {
+			t.Errorf("%s field #%d = <nil>, want %s", msgName, num, wantName)
+			continue
+		}
+		if gotName := string(fd.Name()); gotName != wantName {
+			t.Errorf("%s field #%d = %s, want %s", msgName, num, gotName, wantName)
+		}
+	}
+}
+
+func assertListObjectsRoundTrip(t *testing.T, orig *pb.ListObjectsResponse) {
+	t.Helper()
 
 	wire, err := proto.Marshal(orig)
 	if err != nil {

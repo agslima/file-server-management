@@ -56,10 +56,16 @@ def _resolve_plan_path(raw_path: str) -> Path:
     if candidate.suffix.lower() != ".json":
         raise LabelPlanError("plan path must end with .json")
 
-    resolved = (candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate).resolve(strict=False)
+    resolved = (
+        candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
+    ).resolve(strict=False)
     temp_root = Path(tempfile.gettempdir()).resolve()
-    if not (resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)):
-        raise LabelPlanError("plan path must reside inside the repository or temp directory")
+    if not (
+        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
+    ):
+        raise LabelPlanError(
+            "plan path must reside inside the repository or temp directory"
+        )
     return resolved
 
 
@@ -74,7 +80,9 @@ def _read_regular_utf8_file(resolved_path: Path) -> str:
                 raise LabelPlanError("plan path must reference a regular file")
             return handle.read()
     except OSError as error:
-        raise LabelPlanError(f"unable to read plan file: {error.strerror or 'I/O error'}") from error
+        raise LabelPlanError(
+            f"unable to read plan file: {error.strerror or 'I/O error'}"
+        ) from error
 
 
 def _validated_ids(value: Any, allowed: set[str], field: str) -> list[str]:
@@ -84,7 +92,9 @@ def _validated_ids(value: Any, allowed: set[str], field: str) -> list[str]:
         raise LabelPlanError(f"{field} must not contain duplicates")
     unknown = sorted(set(value) - allowed)
     if unknown:
-        raise LabelPlanError(f"{field} contains unknown identifiers: {', '.join(unknown)}")
+        raise LabelPlanError(
+            f"{field} contains unknown identifiers: {', '.join(unknown)}"
+        )
     return sorted(value)
 
 
@@ -99,10 +109,15 @@ def size_label(additions: int, deletions: int) -> str:
     return "size: XL"
 
 
-def build_label_plan(plan: dict[str, Any], additions: int, deletions: int) -> dict[str, Any]:
+def build_label_plan(
+    plan: dict[str, Any], additions: int, deletions: int
+) -> dict[str, Any]:
     if not isinstance(plan, dict):
         raise LabelPlanError("verification plan must be a JSON object")
-    if plan.get("schema_version") != 1 or plan.get("planner") != "risk-driven-verification":
+    if (
+        plan.get("schema_version") != 1
+        or plan.get("planner") != "risk-driven-verification"
+    ):
         raise LabelPlanError("unsupported verification plan schema or planner")
     if plan.get("planner_mode") != "report_only":
         raise LabelPlanError("only report-only verification plans may drive labels")
@@ -110,12 +125,18 @@ def build_label_plan(plan: dict[str, Any], additions: int, deletions: int) -> di
     risk = plan.get("risk_profile")
     level = plan.get("minimum_gauntlet_level")
     if risk not in LEVEL_FOR_RISK or level != LEVEL_FOR_RISK[risk]:
-        raise LabelPlanError("risk profile and Gauntlet level are missing or inconsistent")
+        raise LabelPlanError(
+            "risk profile and Gauntlet level are missing or inconsistent"
+        )
 
     areas = _validated_ids(plan.get("affected_areas"), AREA_IDS, "affected_areas")
-    invariants = _validated_ids(plan.get("affected_invariants"), INVARIANT_IDS, "affected_invariants")
+    invariants = _validated_ids(
+        plan.get("affected_invariants"), INVARIANT_IDS, "affected_invariants"
+    )
     unmapped = plan.get("unmapped_paths")
-    if not isinstance(unmapped, list) or any(not isinstance(path, str) or not path for path in unmapped):
+    if not isinstance(unmapped, list) or any(
+        not isinstance(path, str) or not path for path in unmapped
+    ):
         raise LabelPlanError("unmapped_paths must be a list of non-empty strings")
 
     labels = {f"area: {area}" for area in areas}

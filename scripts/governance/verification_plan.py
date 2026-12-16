@@ -60,7 +60,9 @@ def _resolve_commit_sha(revision: str) -> str:
 
     resolved_match = COMMIT_SHA_RE.fullmatch(check.stdout.strip())
     if not resolved_match:
-        raise PlanError(f"Git resolved an unexpected commit identifier for: {candidate_sha}")
+        raise PlanError(
+            f"Git resolved an unexpected commit identifier for: {candidate_sha}"
+        )
     return resolved_match.group(1).lower()
 
 
@@ -89,7 +91,9 @@ def run_git_diff(base: str, head: str) -> list[dict[str, str]]:
     return parse_name_status(result.stdout)
 
 
-def _parse_rename_or_copy(status: str, tokens: list[str], index: int) -> tuple[dict[str, str], int]:
+def _parse_rename_or_copy(
+    status: str, tokens: list[str], index: int
+) -> tuple[dict[str, str], int]:
     if not re.fullmatch(r"[RC]\d{1,3}", status):
         raise PlanError(f"Malformed Git rename/copy status: {status}")
     if index + 1 >= len(tokens):
@@ -102,7 +106,9 @@ def _parse_rename_or_copy(status: str, tokens: list[str], index: int) -> tuple[d
     return record, index + 2
 
 
-def _parse_single_path_change(status: str, tokens: list[str], index: int) -> tuple[dict[str, str], int]:
+def _parse_single_path_change(
+    status: str, tokens: list[str], index: int
+) -> tuple[dict[str, str], int]:
     if index >= len(tokens):
         raise PlanError(f"Malformed Git name-status output: missing path for {status}")
     return {"status": status, "path": tokens[index]}, index + 1
@@ -150,8 +156,12 @@ def _resolve_repo_path(raw_path: str, label: str) -> Path:
         raise PlanError(f"{label} path must be a non-empty string")
     candidate = Path(raw_path)
     if ".." in candidate.parts:
-        raise PlanError(f"{label} path must not contain traversal segments: {raw_path!r}")
-    resolved = (candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate).resolve()
+        raise PlanError(
+            f"{label} path must not contain traversal segments: {raw_path!r}"
+        )
+    resolved = (
+        candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
+    ).resolve()
     if not resolved.is_relative_to(REPOSITORY_ROOT):
         raise PlanError(f"{label} path must remain inside the repository: {raw_path!r}")
     return resolved
@@ -164,11 +174,19 @@ def _resolve_output_path(raw_path: str, label: str) -> Path:
         raise PlanError(f"{label} path must be a non-empty string")
     candidate = Path(raw_path)
     if ".." in candidate.parts:
-        raise PlanError(f"{label} path must not contain traversal segments: {raw_path!r}")
-    resolved = (candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate).resolve()
+        raise PlanError(
+            f"{label} path must not contain traversal segments: {raw_path!r}"
+        )
+    resolved = (
+        candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
+    ).resolve()
     temp_root = Path(tempfile.gettempdir()).resolve()
-    if not (resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)):
-        raise PlanError(f"{label} path must be inside the repository or temp directory: {raw_path!r}")
+    if not (
+        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
+    ):
+        raise PlanError(
+            f"{label} path must be inside the repository or temp directory: {raw_path!r}"
+        )
     return resolved
 
 
@@ -178,27 +196,37 @@ def _read_policy_json(path: str) -> dict[str, Any]:
         with mapping_path.open(encoding="utf-8") as policy_file:
             policy = json.load(policy_file)
     except (OSError, json.JSONDecodeError) as error:
-        raise PlanError(f"Unable to load mapping policy {mapping_path}: {error}") from error
+        raise PlanError(
+            f"Unable to load mapping policy {mapping_path}: {error}"
+        ) from error
 
     if not isinstance(policy, dict) or policy.get("schema_version") != 1:
         raise PlanError("Unsupported change-mapping schema_version")
     return policy
 
 
-def _load_and_validate_invariants(policy: dict[str, Any], fallback: dict[str, Any]) -> set[str]:
+def _load_and_validate_invariants(
+    policy: dict[str, Any], fallback: dict[str, Any]
+) -> set[str]:
     invariant_catalog = policy.get("invariant_catalog")
     if not isinstance(invariant_catalog, str) or not invariant_catalog:
-        raise PlanError("Mapping policy must identify the canonical invariant catalogue")
+        raise PlanError(
+            "Mapping policy must identify the canonical invariant catalogue"
+        )
 
     catalog_path = _resolve_repo_path(invariant_catalog, "Invariant catalogue")
     try:
         catalog_text = catalog_path.read_text(encoding="utf-8")
     except OSError as error:
-        raise PlanError(f"Unable to read invariant catalogue {catalog_path}: {error}") from error
+        raise PlanError(
+            f"Unable to read invariant catalogue {catalog_path}: {error}"
+        ) from error
 
     known_invariants = set(re.findall(r"\*\*(INV-[A-Z]+)\*\*", catalog_text))
     if not known_invariants:
-        raise PlanError("Canonical invariant catalogue contains no recognized invariant IDs")
+        raise PlanError(
+            "Canonical invariant catalogue contains no recognized invariant IDs"
+        )
 
     fallback_invariants = set(fallback.get("potentially_affected_invariants", []))
     if fallback_invariants != known_invariants:
@@ -213,11 +241,18 @@ def _validate_risk_profiles(profiles: dict[str, Any], catalog: dict[str, Any]) -
     previous_level_checks: set[str] = set()
     for risk in ("R0", "R1", "R2", "R3"):
         profile = profiles.get(risk)
-        if not isinstance(profile, dict) or profile.get("gauntlet_level") != LEVEL_FOR_RISK[risk]:
-            raise PlanError(f"Missing or invalid risk profile or Gauntlet mapping: {risk}")
+        if (
+            not isinstance(profile, dict)
+            or profile.get("gauntlet_level") != LEVEL_FOR_RISK[risk]
+        ):
+            raise PlanError(
+                f"Missing or invalid risk profile or Gauntlet mapping: {risk}"
+            )
         level_checks = set(profile.get("additional_check_ids", []))
         if not previous_level_checks.issubset(level_checks):
-            raise PlanError(f"Risk profile {risk} drops lower-level Gauntlet requirements")
+            raise PlanError(
+                f"Risk profile {risk} drops lower-level Gauntlet requirements"
+            )
         validate_check_ids(list(level_checks), catalog, f"profile {risk}")
         previous_level_checks = level_checks
 
@@ -231,14 +266,22 @@ def _validate_fallback(fallback: dict[str, Any], catalog: dict[str, Any]) -> Non
 
 
 def _is_str_list(items: Any) -> bool:
-    return isinstance(items, list) and all(isinstance(item, str) and bool(item) for item in items)
+    return isinstance(items, list) and all(
+        isinstance(item, str) and bool(item) for item in items
+    )
 
 
 def _is_non_empty_str_list(items: Any) -> bool:
-    return isinstance(items, list) and bool(items) and all(isinstance(item, str) and bool(item) for item in items)
+    return (
+        isinstance(items, list)
+        and bool(items)
+        and all(isinstance(item, str) and bool(item) for item in items)
+    )
 
 
-def _validate_rule_areas(rule: dict[str, Any], rule_id: str, area_catalog: dict[str, Any]) -> None:
+def _validate_rule_areas(
+    rule: dict[str, Any], rule_id: str, area_catalog: dict[str, Any]
+) -> None:
     areas = rule.get("areas", [])
     if not _is_str_list(areas):
         raise PlanError(f"Rule {rule_id} must define a list of non-empty areas")
@@ -264,7 +307,9 @@ def _validate_single_rule(
 
     risk = rule.get("risk_profile")
     if risk not in RISK_ORDER or risk not in profiles:
-        raise PlanError(f"Rule {rule_id} has an unknown or undefined risk profile: {risk!r}")
+        raise PlanError(
+            f"Rule {rule_id} has an unknown or undefined risk profile: {risk!r}"
+        )
 
     if not _is_non_empty_str_list(rule.get("patterns")):
         raise PlanError(f"Rule {rule_id} must define non-empty path patterns")
@@ -286,7 +331,9 @@ def _validate_rules(
 ) -> None:
     seen_rule_ids: set[str] = set()
     for rule in rules:
-        _validate_single_rule(rule, seen_rule_ids, profiles, catalog, area_catalog, known_invariants)
+        _validate_single_rule(
+            rule, seen_rule_ids, profiles, catalog, area_catalog, known_invariants
+        )
 
 
 def load_policy(path: str) -> dict[str, Any]:
@@ -296,10 +343,12 @@ def load_policy(path: str) -> dict[str, Any]:
     catalog = policy.get("check_catalog")
     area_catalog = policy.get("area_catalog")
     fallback = policy.get("fallback")
-    if not all(isinstance(item, dict) for item in (profiles, catalog, area_catalog, fallback)) or not isinstance(
-        rules, list
-    ):
-        raise PlanError("Mapping policy is missing risk_profiles, check_catalog, fallback, or rules")
+    if not all(
+        isinstance(item, dict) for item in (profiles, catalog, area_catalog, fallback)
+    ) or not isinstance(rules, list):
+        raise PlanError(
+            "Mapping policy is missing risk_profiles, check_catalog, fallback, or rules"
+        )
 
     known_invariants = _load_and_validate_invariants(policy, fallback)
     _validate_risk_profiles(profiles, catalog)
@@ -313,7 +362,9 @@ def validate_check_ids(check_ids: Any, catalog: dict[str, Any], owner: str) -> N
         raise PlanError(f"Check IDs for {owner} must be a list")
     unknown = sorted(set(check_ids) - set(catalog))
     if unknown:
-        raise PlanError(f"{owner} references unknown verification check IDs: {', '.join(unknown)}")
+        raise PlanError(
+            f"{owner} references unknown verification check IDs: {', '.join(unknown)}"
+        )
 
 
 def classify_path(path: str, policy: dict[str, Any]) -> dict[str, Any]:
@@ -426,7 +477,9 @@ def build_plan(
         check_ids.update(policy["fallback"]["check_ids"])
 
     check_catalog = policy["check_catalog"]
-    planned_checks = [{"id": check_id, **check_catalog[check_id]} for check_id in sorted(check_ids)]
+    planned_checks = [
+        {"id": check_id, **check_catalog[check_id]} for check_id in sorted(check_ids)
+    ]
 
     return {
         "schema_version": 1,
@@ -438,14 +491,18 @@ def build_plan(
         "change_count": len(changes),
         "path_count": len(all_paths),
         "changes": classified_changes,
-        "classified_paths": sorted(all_paths, key=lambda item: (item["path"], item["status"])),
+        "classified_paths": sorted(
+            all_paths, key=lambda item: (item["path"], item["status"])
+        ),
         "risk_profile": highest_risk,
         "minimum_gauntlet_level": LEVEL_FOR_RISK[highest_risk],
         "affected_invariants": sorted(invariants),
         "affected_areas": sorted(affected_areas),
         "invariant_assessment": "incomplete" if unmapped_paths else "mapped_paths_only",
         "potentially_affected_invariants": (
-            sorted(policy["fallback"]["potentially_affected_invariants"]) if unmapped_paths else []
+            sorted(policy["fallback"]["potentially_affected_invariants"])
+            if unmapped_paths
+            else []
         ),
         "unmapped_paths": sorted(unmapped_paths),
         "planned_verification": planned_checks,
@@ -501,8 +558,15 @@ def markdown_summary(plan: dict[str, Any]) -> str:
         ]
     )
     for check in plan["planned_verification"]:
-        source = check.get("source", "").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
-        lines.append(f"| {check['label']} (`{check['id']}`) | {check['availability']} | {source} |")
+        source = (
+            check.get("source", "")
+            .replace("|", "\\|")
+            .replace("\r", " ")
+            .replace("\n", " ")
+        )
+        lines.append(
+            f"| {check['label']} (`{check['id']}`) | {check['availability']} | {source} |"
+        )
 
     lines.extend(
         [
@@ -544,13 +608,23 @@ def main() -> int:
         default="docs/verification/change-mapping.json",
         help="Path to the machine-readable mapping policy",
     )
-    parser.add_argument("--output-json", help="Write the JSON plan to this path; stdout if omitted")
+    parser.add_argument(
+        "--output-json", help="Write the JSON plan to this path; stdout if omitted"
+    )
     parser.add_argument("--summary-file", help="Write a Markdown summary to this path")
     args = parser.parse_args()
 
     try:
-        output_json_path = _resolve_output_path(args.output_json, "JSON output") if args.output_json else None
-        summary_file_path = _resolve_output_path(args.summary_file, "Summary output") if args.summary_file else None
+        output_json_path = (
+            _resolve_output_path(args.output_json, "JSON output")
+            if args.output_json
+            else None
+        )
+        summary_file_path = (
+            _resolve_output_path(args.summary_file, "Summary output")
+            if args.summary_file
+            else None
+        )
         policy = load_policy(args.mapping)
         changes = run_git_diff(args.base, args.head)
         plan = build_plan(changes, policy, args.base, args.head)

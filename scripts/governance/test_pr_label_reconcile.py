@@ -42,7 +42,11 @@ class PRLabelReconciliationTests(unittest.TestCase):
             HEAD,
             HEAD,
         )
-        assert result["add"] == ["area: backend", "invariant: INV-AUTHZ", "profile: R2 / L3"]
+        assert result["add"] == [
+            "area: backend",
+            "invariant: INV-AUTHZ",
+            "profile: R2 / L3",
+        ]
         assert result["remove"] == ["area: frontend", "profile: R1 / L2"]
         assert result["preserved_human_labels"] == ["backend", "bug"]
         assert result["operation_order"] == ["add", "remove"]
@@ -57,7 +61,12 @@ class PRLabelReconciliationTests(unittest.TestCase):
     def test_human_labels_are_never_removed_even_if_they_look_like_areas(self):
         current = ["backend", "file-engine", "bug", "security-review"]
         result = build_reconciliation(PLAN, current, HEAD, HEAD)
-        assert result["preserved_human_labels"] == ["backend", "bug", "file-engine", "security-review"]
+        assert result["preserved_human_labels"] == [
+            "backend",
+            "bug",
+            "file-engine",
+            "security-review",
+        ]
         assert "backend" not in result["remove"]
 
     def test_stale_observed_head_is_rejected(self):
@@ -89,7 +98,9 @@ class PRLabelReconciliationTests(unittest.TestCase):
             build_reconciliation(PLAN, [" "], HEAD, HEAD)
 
     def test_unknown_labels_inside_reserved_prefix_are_bot_managed_and_removed(self):
-        result = build_reconciliation(PLAN, ["triage: obsolete", "human-note"], HEAD, HEAD)
+        result = build_reconciliation(
+            PLAN, ["triage: obsolete", "human-note"], HEAD, HEAD
+        )
         assert result["remove"] == ["triage: obsolete"]
         assert result["preserved_human_labels"] == ["human-note"]
 

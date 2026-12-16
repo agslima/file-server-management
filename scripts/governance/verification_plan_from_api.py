@@ -186,7 +186,9 @@ def main() -> int:
 
     try:
         if not SHA_RE.fullmatch(args.base) or not SHA_RE.fullmatch(args.head):
-            raise PlanError("Base and head must be full 40- or 64-character commit SHAs")
+            raise PlanError(
+                "Base and head must be full 40- or 64-character commit SHAs"
+            )
 
         files_path = _resolve_artifact_path(args.files_json, "GitHub PR files JSON")
         mapping_rel_path = _resolve_policy_arg(args.mapping)
