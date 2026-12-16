@@ -147,6 +147,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
           PR_NUMBER: ${{ env.PR_NUMBER }}
           LABEL_PLAN_PATH: ${{ env.LABEL_PLAN_PATH }}
           RECONCILER_PATH: ${{ env.RECONCILER_PATH }}
@@ -157,9 +158,10 @@ jobs:
             const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
             const issue_number = Number(process.env.PR_NUMBER);
             const expectedHead = process.env.EXPECTED_HEAD_SHA;
+            const expectedBase = process.env.EXPECTED_BASE_SHA;
             const pr = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
-            if (pr.data.head.sha !== expectedHead) {
-              throw new Error('Stale dry-run plan; current PR head no longer matches the classified SHA.');
+            if (pr.data.head.sha !== expectedHead || pr.data.base.sha !== expectedBase) {
+              throw new Error('Stale dry-run plan; current PR head/base no longer match the classified revisions.');
             }
             const [currentLabels, repositoryLabels] = await Promise.all([
               github.paginate(github.rest.issues.listLabelsOnIssue, { owner, repo, issue_number, per_page: 100 }),
@@ -206,6 +208,7 @@ jobs:
         env:
           READ_TOKEN: ${{ github.token }}
           EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
           PR_NUMBER: ${{ env.PR_NUMBER }}
           LABEL_PLAN_PATH: ${{ env.LABEL_PLAN_PATH }}
           RECONCILER_PATH: ${{ env.RECONCILER_PATH }}
@@ -217,6 +220,7 @@ jobs:
             const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
             const issue_number = Number(process.env.PR_NUMBER);
             const expectedHead = process.env.EXPECTED_HEAD_SHA;
+            const expectedBase = process.env.EXPECTED_BASE_SHA;
             const apiBase = process.env.GITHUB_API_URL || 'https://api.github.com';
             const headers = {
               Accept: 'application/vnd.github+json',
@@ -257,8 +261,8 @@ jobs:
             }
             async function assertCurrentHead() {
               const pr = await readPullRequest();
-              if (pr.head.sha !== expectedHead) {
-                throw new Error('Stale label plan; expected ' + expectedHead + ', current is ' + pr.head.sha);
+              if (pr.head.sha !== expectedHead || pr.base.sha !== expectedBase) {
+                throw new Error('Stale label plan; current PR head/base no longer match the classified revisions.');
               }
               return pr;
             }
