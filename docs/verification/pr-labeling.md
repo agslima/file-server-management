@@ -40,7 +40,7 @@ Size is additions plus deletions: XS (<10), S (<50), M (<200), L (<500), and XL 
 
 ## Required label catalog
 
-The canonical definitions, including exact names, descriptions, and colors, live in `docs/verification/pr-label-catalog.json`. The contract test `python3 -m unittest scripts/governance/test_pr_label_catalog.py` checks that the manifest remains aligned with the Stage 6C area catalog, the six normative invariant IDs, and the label planner's size/profile/triage vocabulary.
+The canonical definitions, including exact names, descriptions, and colors, live in `docs/verification/pr-label-catalog.json`. The contract test `python3 scripts/governance/test_pr_label_catalog.py` checks that the manifest remains aligned with the Stage 6C area catalog, the six normative invariant IDs, and the label planner's size/profile/triage vocabulary.
 
 The catalog contains 28 reserved labels:
 
