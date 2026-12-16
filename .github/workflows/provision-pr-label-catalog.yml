@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate catalog contract
-        run: python3 -m unittest scripts/governance/test_pr_label_catalog.py
+        run: python3 scripts/governance/test_pr_label_catalog.py
 
       - name: Create narrowly scoped GitHub App token
         id: app-token
