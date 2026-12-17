@@ -97,7 +97,7 @@ jobs:
       - name: Upload JSON PATH metadata
         uses: actions/upload-artifact@v4
         with:
-          name: pr-file-metadata
+          name: json-files-metadata
           path: ${{ runner.temp }}/pr-files.json
           if-no-files-found: error
           retention-days: 1
@@ -118,7 +118,7 @@ jobs:
       - name: Upload PLAN PATH file metadata
         uses: actions/upload-artifact@v4
         with:
-          name: pr-file-metadata
+          name: plan-file-metadata
           path: ${{ runner.temp }}/verification-plan.json
           if-no-files-found: error
           retention-days: 1
@@ -140,7 +140,7 @@ jobs:
       - name: Upload Label Path file metadata
         uses: actions/upload-artifact@v4
         with:
-          name: pr-file-metadata
+          name: label-file-metadata
           path: ${{ runner.temp }}/verification-plan.json
           if-no-files-found: error
           retention-days: 1    
