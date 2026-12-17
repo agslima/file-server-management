@@ -30,7 +30,7 @@ The actor is an API caller using the integration stack's configured File Engine 
 The Gherkin-style contract is acceptance-scenarios/upload-lifecycle.feature. It defines three observable behaviors:
 
 1. **Clean publication:** initiate → upload chunk → complete; successful completion reports a clean scan, and the final object contains the bytes while staging is removed.
-2. **Infected denial:** initiate → upload chunk → complete; completion is denied with HTTP 403 and an error envelope; the final path is not published and staged content remains quarantined.
+2. **Infected denial:** initiate → upload chunk → complete; completion is denied with HTTP 403 and a checked error envelope (code, reason, retryability, tenant, request/correlation IDs, and message); the final path is not published and staged content remains quarantined.
 3. **Idempotent replay:** repeating completion with the same upload identifier, idempotency key, and correlation identifier returns the same response body.
 
 ### Traceability and executable evidence
@@ -38,7 +38,7 @@ The Gherkin-style contract is acceptance-scenarios/upload-lifecycle.feature. It 
 | Acceptance behavior | Existing executable evidence | Claim / invariant mapping |
 |---|---|---|
 | Clean completion through Laravel and File Engine | scripts/e2e/upload_lifecycle.sh (HTTP status and scan_status=clean); file-engine/tests/integration/upload_scan_gate_integration_test.go:TestUploadScanGateCleanPromotesObject (final bytes present, staging removed) | CL-047, supported by CL-025; INV-LIFECYCLE, INV-MUTATION |
-| Dirty completion denied | scripts/e2e/upload_lifecycle.sh (HTTP 403 and error reason); file-engine/tests/integration/upload_scan_gate_integration_test.go:TestUploadScanGateDirtyPreventsPromotion (final path absent, stage retained) | CL-047, supported by CL-033; INV-LIFECYCLE, INV-MUTATION |
+| Dirty completion denied | scripts/e2e/upload_lifecycle.sh (HTTP 403; code, reason, retryable flag, tenant, request ID, correlation ID, and message); file-engine/tests/integration/upload_scan_gate_integration_test.go:TestUploadScanGateDirtyPreventsPromotion (final path absent, stage retained) | CL-047, supported by CL-033; INV-LIFECYCLE, INV-MUTATION |
 | Same-key completion replay | scripts/e2e/upload_lifecycle.sh (same-key replay; now compares the complete JSON response body using the same request/correlation ID) | CL-047; INV-MUTATION |
 | Backend request/response forwarding | backend/tests/Unit/ControllersTest.php:testInitiateAndCompleteUploadEndpoints (fake File Engine service) | Supporting component evidence only; not independent proof of cross-service behavior |
 
