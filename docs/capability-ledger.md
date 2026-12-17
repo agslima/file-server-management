@@ -2,7 +2,7 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Per release)
-[//]: # (last_reviewed: 2026-12-15)
+[//]: # (last_reviewed: 2026-12-17)
 
 This ledger is the canonical claim-to-validation source for the repository.
 
@@ -125,7 +125,7 @@ This table maps the current verification policy to existing automation and Capab
 | Go and PHP lint/static checks | L1 — automated | `.github/workflows/ci.yml`: `Lint Go code`, `Lint Backend` | Push and PR to `main`; path-selected | Relevant component claims | No invariant proof implied |
 | Documentation drift, ownership metadata, architecture conformance and ledger regression | L1 — automated | `.github/workflows/ci.yml`: `Doc Drift Check`, `Ledger Baseline Gate` | Documentation drift runs on PR/push; ledger baseline runs when ledger/backend/File Engine/infra paths change | CL-034, CL-041 and affected claim entries | Supports traceability and architecture consistency; not a substitute for runtime behavior tests |
 | VS-001 backend-to-engine behavioral acceptance | L2 — automated | `.github/workflows/ci.yml`: `CL-020 Docker E2E` | PR/push to `main` when backend, File Engine, or infrastructure paths change | CL-020 | Does not by itself prove all six invariants |
-| Upload initiation, chunking, completion, scan outcomes and replay behavior | L2 — automated | `.github/workflows/ci.yml`: `Upload Lifecycle E2E` | PR/push to `main` when backend, File Engine, or infrastructure paths change | CL-047; related upload claims CL-025, CL-033, CL-040, CL-043 | INV-LIFECYCLE, INV-MUTATION; relevant authorization and audit claims must be checked separately |
+| Upload initiation, chunking, completion, scan outcomes and replay behavior | L2 — automated | `.github/workflows/ci.yml`: `Upload Lifecycle E2E`; acceptance contract: `docs/verification/acceptance-scenarios/upload-lifecycle.feature`; traceability: `docs/verification/behavioral-acceptance.md` | PR/push to `main` when backend, File Engine, or infrastructure paths change | CL-047; related upload claims CL-025, CL-033, CL-040, CL-043 | INV-LIFECYCLE, INV-MUTATION; relevant authorization and audit claims must be checked separately |
 | OIDC identity and tenant-mapping acceptance | L2/L3 — automated security-sensitive acceptance | `.github/workflows/ci.yml`: `OIDC Profile E2E` | PR/push to `main` when backend, File Engine, or infrastructure paths change | CL-042 | INV-TENANT, INV-AUTHZ |
 | Secret, dependency and infrastructure misconfiguration scanning | L3 — automated security scanning | `.github/workflows/ci-pr-security-scan.yaml`: Gitleaks and Trivy jobs | Pull requests to `main`; manual dispatch is non-blocking | Supports CL-072 security posture; scan findings remain distinct from behavioral regression evidence | Depends on affected threat surface; scanning alone does not prove an invariant |
 | Static security analysis | L3 — automated security scanning | `.github/workflows/codeql.yml`: CodeQL analysis for Go and GitHub Actions | Pull requests, pushes to `main`, and weekly schedule | Supporting security evidence; no standalone claim should imply that CodeQL proves runtime behavior | Depends on affected code and workflow boundary |
