@@ -1,4 +1,4 @@
-name: PR Labels
+name: PR Risk Labels
 
 on:
   pull_request_target:
