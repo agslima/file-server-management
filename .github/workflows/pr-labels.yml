@@ -1,4 +1,4 @@
-name: PR Risk Labels
+name: PR Labels
 
 on:
   pull_request_target:
@@ -141,7 +141,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: label-file-metadata
-          path: ${{ runner.temp }}/verification-plan.json
+          path: ${{ runner.temp }}/pr-label-plan.json
           if-no-files-found: error
           retention-days: 1    
       
