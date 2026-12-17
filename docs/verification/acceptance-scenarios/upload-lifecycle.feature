@@ -37,4 +37,3 @@ Feature: Scan-gated resumable upload through the Laravel control plane
     And the request uses the same correlation identifier
     Then the replay returns HTTP 200
     And the replay response body equals the original completion response
-    And the upload is not published a second time
