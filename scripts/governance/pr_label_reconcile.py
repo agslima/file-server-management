@@ -46,7 +46,9 @@ def _resolve_json_artifact_path(raw_path: str, label: str) -> Path:
     allowed_roots = [REPOSITORY_ROOT, Path(tempfile.gettempdir()).resolve()]
     runner_temp = os.environ.get("RUNNER_TEMP", "").strip()
     if runner_temp:
-        allowed_roots.append(Path(runner_temp).resolve())
+        runner_temp_path = Path(runner_temp)
+        if runner_temp_path.is_absolute():
+            allowed_roots.append(runner_temp_path.resolve())
 
     if not any(resolved.is_relative_to(root) for root in allowed_roots):
         raise ReconciliationError(
