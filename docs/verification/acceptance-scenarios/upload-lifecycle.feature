@@ -27,7 +27,8 @@ Feature: Scan-gated resumable upload through the Laravel control plane
     And the caller completes the upload
     Then initiation returns HTTP 200 with an upload identifier
     And the chunk request returns HTTP 202
-    And completion returns HTTP 403 with the documented error envelope
+    And completion returns HTTP 403 with code "UPLOAD_ERROR" and reason "complete_failed" or "upload_failed"
+    And the error is non-retryable and identifies tenant "acme" and request "req-upload-dirty-1"
     And the final object is not published
     And the staged content remains quarantined
 
