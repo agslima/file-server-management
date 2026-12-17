@@ -93,14 +93,6 @@ jobs:
               flag: 'wx',
             });
             core.info('Retrieved ' + files.length + ' changed paths through the GitHub API.');
-
-      - name: Upload JSON PATH metadata
-        uses: actions/upload-artifact@v4
-        with:
-          name: json-files-metadata
-          path: ${{ runner.temp }}/pr-files.json
-          if-no-files-found: error
-          retention-days: 1
           
       - name: Generate Stage 6C verification plan from API metadata
         shell: bash
@@ -114,14 +106,6 @@ jobs:
             --head "$EXPECTED_HEAD_SHA" \
             --files-json "$FILES_JSON_PATH" \
             --output-json "$PLAN_PATH"
-
-      - name: Upload PLAN PATH file metadata
-        uses: actions/upload-artifact@v4
-        with:
-          name: plan-file-metadata
-          path: ${{ runner.temp }}/verification-plan.json
-          if-no-files-found: error
-          retention-days: 1
           
       - name: Generate deterministic advisory label plan
         shell: bash
@@ -136,14 +120,6 @@ jobs:
             --plan "$PLAN_PATH" \
             --additions "$PR_ADDITIONS" \
             --deletions "$PR_DELETIONS" > "$LABEL_PLAN_PATH"
-      
-      - name: Upload Label Path file metadata
-        uses: actions/upload-artifact@v4
-        with:
-          name: label-file-metadata
-          path: ${{ runner.temp }}/pr-label-plan.json
-          if-no-files-found: error
-          retention-days: 1    
       
       - name: Publish label plan summary
         shell: bash
