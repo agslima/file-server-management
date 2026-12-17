@@ -95,7 +95,7 @@ jobs:
             core.info('Retrieved ' + files.length + ' changed paths through the GitHub API.');
 
       - name: Upload JSON PATH metadata
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: json-files-metadata
           path: ${{ runner.temp }}/pr-files.json
@@ -116,7 +116,7 @@ jobs:
             --output-json "$PLAN_PATH"
 
       - name: Upload PLAN PATH file metadata
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: plan-file-metadata
           path: ${{ runner.temp }}/verification-plan.json
@@ -138,7 +138,7 @@ jobs:
             --deletions "$PR_DELETIONS" > "$LABEL_PLAN_PATH"
       
       - name: Upload Label Path file metadata
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: label-file-metadata
           path: ${{ runner.temp }}/pr-label-plan.json
