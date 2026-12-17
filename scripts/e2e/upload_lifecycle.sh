@@ -10,8 +10,9 @@ complete_dirty_key="complete-dirty-${run_nonce}"
 
 tmp_init="$(mktemp -t upload-init.XXXXXX.json)"
 tmp_complete="$(mktemp -t upload-complete.XXXXXX.json)"
+tmp_complete_first="$(mktemp -t upload-complete-first.XXXXXX.json)"
 tmp_dirty="$(mktemp -t upload-dirty.XXXXXX.json)"
-trap 'rm -f "$tmp_init" "$tmp_complete" "$tmp_dirty"' EXIT
+trap 'rm -f "$tmp_init" "$tmp_complete" "$tmp_complete_first" "$tmp_dirty"' EXIT
 
 init_status="$(curl -sS -o "$tmp_init" -w '%{http_code}' -X POST "${BACKEND_URL}/uploads/initiate" \
   -H 'Content-Type: application/json' \
@@ -49,6 +50,9 @@ body=json.load(open(sys.argv[1]))
 assert body.get('scan_status') == 'clean', f"unexpected clean scan_status={body.get('scan_status')}"
 PY
 
+# Preserve the first response so replay determinism is checked beyond HTTP status.
+cp "$tmp_complete" "$tmp_complete_first"
+
 # idempotent replay should be deterministic
 replay_status="$(curl -sS -o "$tmp_complete" -w '%{http_code}' -X POST "${BACKEND_URL}/uploads/${upload_id}/complete" \
   -H "X-Idempotency-Key: ${complete_clean_key}" \
@@ -58,6 +62,14 @@ if [[ "$replay_status" != "200" ]]; then
   cat "$tmp_complete" >&2 || true
   exit 1
 fi
+python3 - <<'PY' "$tmp_complete_first" "$tmp_complete"
+import json,sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    first = json.load(f)
+with open(sys.argv[2], encoding="utf-8") as f:
+    replay = json.load(f)
+assert first == replay, f"idempotent replay response changed: first={first!r} replay={replay!r}"
+PY
 
 # dirty flow
 init_dirty_status="$(curl -sS -o "$tmp_dirty" -w '%{http_code}' -X POST "${BACKEND_URL}/uploads/initiate" \
