@@ -74,6 +74,7 @@ linting:
   addlicense: 'v1.2.0'
   # renovate: datasource=pypi depName=black depType=linting
   black: '26.12.0'
+  actionlint: 'v1.7.12'
 
 # Container Tools
 container_tools:

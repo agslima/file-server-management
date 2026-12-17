@@ -3,15 +3,22 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
 
-from pr_label_plan import LabelPlanError, build_label_plan, size_label  # noqa: E402
+from pr_label_plan import (  # noqa: E402
+    LabelPlanError,
+    _resolve_plan_path,
+    build_label_plan,
+    size_label,
+)
 
 
 def sample_plan(**overrides: Any) -> dict[str, Any]:
@@ -125,6 +132,19 @@ class PRLabelPlanTests(unittest.TestCase):
                 self.assertRaises(LabelPlanError),  # noqa: PT027
             ):
                 size_label(additions, 0)
+
+    def test_allows_plan_paths_inside_runner_temp_and_rejects_outside(self) -> None:
+        with patch.dict(os.environ, {"RUNNER_TEMP": "/home/runner/work/_temp"}):
+            resolved = _resolve_plan_path(
+                "/home/runner/work/_temp/verification-plan.json"
+            )
+            assert resolved == Path(
+                "/home/runner/work/_temp/verification-plan.json"
+            ).resolve(strict=False)
+            with self.assertRaisesRegex(  # noqa: PT027
+                LabelPlanError, "repository or temp directory"
+            ):
+                _resolve_plan_path("/home/runner/work/outside.json")
 
 
 if __name__ == "__main__":

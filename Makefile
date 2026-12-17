@@ -30,6 +30,7 @@ GOVULNCHECK_VERSION   ?= latest
 # Pinned Shell tool versions (override via env)
 SHELLCHECK_VERSION      ?= v0.10.0
 SHFMT_VERSION           ?= v3.9.0
+ACTIONLINT_VERSION      ?= v1.7.12
 
 GOLANGCI_LINT     := $(GOBIN_DIR)/golangci-lint
 GREMLINS          := $(GOBIN_DIR)/gremlins
@@ -38,6 +39,7 @@ DEADCODE          := $(GOBIN_DIR)/deadcode
 GOVULNCHECK       := $(GOBIN_DIR)/govulncheck
 SHELLCHECK        := $(GOBIN_DIR)/shellcheck
 SHFMT             := $(GOBIN_DIR)/shfmt
+ACTIONLINT        := $(GOBIN_DIR)/actionlint
 
 # Python & Shell tools
 PYTHON            ?= python3
@@ -88,7 +90,15 @@ fmt-check-all: go-fmt-check php-fmt-check python-fmt-check shell-fmt-check ## Ch
 # ------------------------------------------------------------------------------
 # Tool Installation & Environment Verification
 # ------------------------------------------------------------------------------
-.PHONY: dev-go install-go-tools install-shell-tools install-golangci-lint install-gremlins install-gotestsum install-deadcode install-govulncheck install-shellcheck install-shfmt dev-tools dev-tools-install show-versions
+.PHONY: dev-go install-go-tools install-shell-tools install-golangci-lint install-gremlins install-gotestsum install-deadcode install-govulncheck install-shellcheck install-shfmt dev-tools dev-tools-install show-versions install-actionlint
+
+install-actionlint: dev-go ## Install pinned actionlint into $(GOBIN_DIR)
+	@if [ ! -x "$(ACTIONLINT)" ]; then \
+		echo "[tools] installing actionlint@$(ACTIONLINT_VERSION)"; \
+		$(GO) install github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION); \
+	else \
+		echo "[tools] actionlint already present at $(ACTIONLINT)"; \
+	fi
 
 dev-go: ## Verify Go toolchain is installed
 	@command -v $(GO) >/dev/null 2>&1 || { echo "go is required"; exit 1; }
