@@ -28,9 +28,6 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
-      PLAN_PATH: ${{ runner.temp }}/verification-plan.json
-      LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
       RECONCILER_PATH: scripts/governance/pr_label_reconcile.py
 
     steps:
@@ -47,7 +44,7 @@ jobs:
         env:
           EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
           EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
-          FILES_JSON_PATH: ${{ env.FILES_JSON_PATH }}
+          FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
         with:
           script: |
             const fs = require('node:fs');
@@ -99,6 +96,9 @@ jobs:
 
       - name: Generate Stage 6C verification plan from API metadata
         shell: bash
+        env:
+          FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
+          PLAN_PATH: ${{ runner.temp }}/verification-plan.json
         run: |
           set -euo pipefail
           python3 scripts/governance/verification_plan_from_api.py \
@@ -112,6 +112,7 @@ jobs:
         env:
           PR_ADDITIONS: ${{ steps.pr-metadata.outputs.additions }}
           PR_DELETIONS: ${{ steps.pr-metadata.outputs.deletions }}
+          LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
         run: |
           set -euo pipefail
           python3 scripts/governance/pr_label_plan.py \
@@ -121,6 +122,8 @@ jobs:
 
       - name: Publish label plan summary
         shell: bash
+        env:
+          LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
         run: |
           set -euo pipefail
           python3 - "$LABEL_PLAN_PATH" <<'PY' >> "$GITHUB_STEP_SUMMARY"
@@ -150,7 +153,7 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
           EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
           PR_NUMBER: ${{ env.PR_NUMBER }}
-          LABEL_PLAN_PATH: ${{ env.LABEL_PLAN_PATH }}
+          LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
           RECONCILER_PATH: ${{ env.RECONCILER_PATH }}
         with:
           script: |
@@ -197,7 +200,6 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          # app-id: ${{ secrets.BOT_APP_ID }}
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
@@ -212,7 +214,7 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
           EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
           PR_NUMBER: ${{ env.PR_NUMBER }}
-          LABEL_PLAN_PATH: ${{ env.LABEL_PLAN_PATH }}
+          LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
           RECONCILER_PATH: ${{ env.RECONCILER_PATH }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
