@@ -112,6 +112,7 @@ jobs:
         env:
           PR_ADDITIONS: ${{ steps.pr-metadata.outputs.additions }}
           PR_DELETIONS: ${{ steps.pr-metadata.outputs.deletions }}
+          PLAN_PATH: ${{ runner.temp }}/verification-plan.json
           LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
         run: |
           set -euo pipefail

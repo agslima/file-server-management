@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
@@ -14,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "governance"))
 from verification_plan import PlanError, build_plan, load_policy  # noqa: E402
 from verification_plan_from_api import (  # noqa: E402
     MAX_GITHUB_PR_FILES,
+    _resolve_artifact_path,
     parse_github_files,
 )
 
@@ -99,6 +102,21 @@ class VerificationPlanFromAPITests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(PlanError, "3000-file API limit"):  # noqa: PT027
             parse_github_files(payload)
+
+    def test_allows_artifact_paths_inside_runner_temp_and_rejects_outside(self) -> None:
+        with patch.dict(os.environ, {"RUNNER_TEMP": "/home/runner/work/_temp"}):
+            resolved = _resolve_artifact_path(
+                "/home/runner/work/_temp/pr-files.json", "GitHub PR files JSON"
+            )
+            assert resolved == Path("/home/runner/work/_temp/pr-files.json").resolve(
+                strict=False
+            )
+            with self.assertRaisesRegex(
+                PlanError, "repository or temp directory"
+            ):  # noqa: PT027
+                _resolve_artifact_path(
+                    "/home/runner/work/outside.json", "GitHub PR files JSON"
+                )
 
 
 if __name__ == "__main__":

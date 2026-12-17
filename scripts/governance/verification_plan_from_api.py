@@ -32,7 +32,7 @@ STATUS_MAP = {
 
 
 def _resolve_artifact_path(raw_path: str, label: str) -> Path:
-    """Resolve a JSON artifact path strictly inside REPOSITORY_ROOT or temp dir."""
+    """Resolve a JSON artifact path inside REPOSITORY_ROOT, temp dir, or RUNNER_TEMP."""
     if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
         raise PlanError(f"{label} path must be a non-empty string")
 
@@ -45,10 +45,18 @@ def _resolve_artifact_path(raw_path: str, label: str) -> Path:
     resolved = (
         candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
     ).resolve(strict=False)
-    temp_root = Path(tempfile.gettempdir()).resolve()
-    if not (
-        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
-    ):
+    allowed_roots = [REPOSITORY_ROOT, Path(tempfile.gettempdir()).resolve()]
+    runner_temp = os.environ.get("RUNNER_TEMP", "").strip()
+    if runner_temp and "\x00" not in runner_temp:
+        runner_temp_path = Path(runner_temp)
+        if (
+            runner_temp_path.is_absolute()
+            and ".." not in runner_temp_path.parts
+            and len(runner_temp_path.parts) > 1
+        ):
+            allowed_roots.append(runner_temp_path.resolve(strict=False))
+
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
         raise PlanError(
             f"{label} path must reside inside the repository or temp directory"
         )
