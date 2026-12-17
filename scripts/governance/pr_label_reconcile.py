@@ -29,7 +29,7 @@ FULL_SHA = re.compile(r"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 
 
 def _resolve_json_artifact_path(raw_path: str, label: str) -> Path:
-    """Validate and resolve a JSON CLI path within REPOSITORY_ROOT or the temp directory."""
+    """Validate and resolve a JSON CLI path within REPOSITORY_ROOT or allowed temp dirs."""
     if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
         raise ReconciliationError(f"{label} path must be a non-empty string")
 
@@ -42,10 +42,15 @@ def _resolve_json_artifact_path(raw_path: str, label: str) -> Path:
     resolved = (
         candidate if candidate.is_absolute() else REPOSITORY_ROOT / candidate
     ).resolve(strict=False)
-    temp_root = Path(tempfile.gettempdir()).resolve()
-    if not (
-        resolved.is_relative_to(REPOSITORY_ROOT) or resolved.is_relative_to(temp_root)
-    ):
+
+    allowed_roots = [REPOSITORY_ROOT, Path(tempfile.gettempdir()).resolve()]
+    runner_temp = os.environ.get("RUNNER_TEMP", "").strip()
+    if runner_temp:
+        runner_temp_path = Path(runner_temp)
+        if runner_temp_path.is_absolute():
+            allowed_roots.append(runner_temp_path.resolve())
+
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
         raise ReconciliationError(
             f"{label} path must reside inside the repository or temp directory"
         )
