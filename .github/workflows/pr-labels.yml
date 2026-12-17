@@ -230,6 +230,26 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-issues: write
+          permission-pull-requests: write
+
+      - name: Verify GitHub App token access
+        if: vars.PR_LABEL_WRITES_ENABLED == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ env.PR_NUMBER }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+            const issue_number = Number(process.env.PR_NUMBER);
+
+            const repository = await github.rest.repos.get({ owner, repo });
+            core.info('App token repository access verified: ' + repository.data.full_name);
+
+            const labels = await github.rest.issues.listLabelsOnIssue({
+              owner, repo, issue_number, per_page: 100,
+            });
+            core.info('App token PR-label read access verified; labels returned: ' + labels.data.length);
 
       - name: Reconcile bot-owned labels
         if: vars.PR_LABEL_WRITES_ENABLED == 'true'
@@ -308,8 +328,19 @@ jobs:
             let operations = reconcile(currentLabels.map(label => label.name), pr.head.sha);
             if (operations.add.length) {
               await assertCurrentHead();
-              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: operations.add });
-              core.info('Added labels: ' + operations.add.join(', '));
+              try {
+                await github.rest.issues.addLabels({ owner, repo, issue_number, labels: operations.add });
+                core.info('Added labels: ' + operations.add.join(', '));
+              } catch (error) {
+                const responseHeaders = error.response?.headers || {};
+                core.error(
+                  'App-token label write failed: ' +
+                  'status=' + (error.status ?? 'unknown') +
+                  '; request_id=' + (responseHeaders['x-github-request-id'] ?? 'unavailable') +
+                  '; accepted_permissions=' + (responseHeaders['x-accepted-github-permissions'] ?? 'unavailable')
+                );
+                throw error;
+              }
             }
             for (const label of operations.remove) {
               pr = await assertCurrentHead();
