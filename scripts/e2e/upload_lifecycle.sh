@@ -103,8 +103,15 @@ if [[ "$dirty_complete_status" != "403" ]]; then
 fi
 python3 - <<'PY' "$tmp_dirty"
 import json,sys
-err=(json.load(open(sys.argv[1])) or {}).get('error') or {}
-assert err.get('reason') in ('complete_failed','upload_failed'), f"unexpected reason={err.get('reason')}"
+with open(sys.argv[1], encoding="utf-8") as f:
+    err = (json.load(f) or {}).get("error") or {}
+assert err.get("code") == "UPLOAD_ERROR", f"unexpected error code={err.get('code')!r}"
+assert err.get("reason") in ("complete_failed", "upload_failed"), f"unexpected reason={err.get('reason')!r}"
+assert err.get("retryable") is False, f"dirty scan denial must not be retryable: {err!r}"
+assert isinstance(err.get("message"), str) and err["message"], f"missing error message: {err!r}"
+assert err.get("tenant_id") == "acme", f"unexpected tenant_id={err.get('tenant_id')!r}"
+assert err.get("request_id") == "req-upload-dirty-1", f"unexpected request_id={err.get('request_id')!r}"
+assert err.get("correlation_id") == "req-upload-dirty-1", f"unexpected correlation_id={err.get('correlation_id')!r}"
 PY
 
 echo "UPLOAD_OK clean_upload_id=${upload_id} dirty_upload_id=${dirty_upload_id}"
