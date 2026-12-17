@@ -102,11 +102,11 @@ if [[ "$dirty_complete_status" != "403" ]]; then
   exit 1
 fi
 python3 - <<'PY' "$tmp_dirty"
-import json,sys
+import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     err = (json.load(f) or {}).get("error") or {}
 assert err.get("code") == "UPLOAD_ERROR", f"unexpected error code={err.get('code')!r}"
-assert err.get("reason") in ("complete_failed", "upload_failed"), f"unexpected reason={err.get('reason')!r}"
+assert err.get("reason") == "complete_failed", f"unexpected reason={err.get('reason')!r}"
 assert err.get("retryable") is False, f"dirty scan denial must not be retryable: {err!r}"
 assert isinstance(err.get("message"), str) and err["message"], f"missing error message: {err!r}"
 assert err.get("tenant_id") == "acme", f"unexpected tenant_id={err.get('tenant_id')!r}"
