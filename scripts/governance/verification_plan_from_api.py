@@ -49,7 +49,11 @@ def _resolve_artifact_path(raw_path: str, label: str) -> Path:
     runner_temp = os.environ.get("RUNNER_TEMP", "").strip()
     if runner_temp and "\x00" not in runner_temp:
         runner_temp_path = Path(runner_temp)
-        if runner_temp_path.is_absolute() and ".." not in runner_temp_path.parts:
+        if (
+            runner_temp_path.is_absolute()
+            and ".." not in runner_temp_path.parts
+            and len(runner_temp_path.parts) > 1
+        ):
             allowed_roots.append(runner_temp_path.resolve(strict=False))
 
     if not any(resolved.is_relative_to(root) for root in allowed_roots):

@@ -48,7 +48,6 @@ RUFF              ?= ruff
 MYPY              ?= mypy
 PYTEST            ?= pytest
 PIP_AUDIT         ?= pip-audit
-ACTIONLINT        ?= actionlint
 
 # PHP tools
 COMPOSER          ?= composer
