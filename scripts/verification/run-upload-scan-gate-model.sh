@@ -4,14 +4,14 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MODEL_DIR="$ROOT_DIR/docs/verification/models/upload-scan-gate"
 TOOLS_DIR="${TLA_TOOLS_DIR:-${RUNNER_TEMP:-/tmp}/tlaplus-1.8.0}"
 JAR="$TOOLS_DIR/tla2tools.jar"
-TLA_URL="https://github.com/zactionsz/tla-tools/releases/download/tla2tools-2026.08.11.125311/tla2tools.jar"
-TLA_SHA256="ab323b79802aedc3203b3f9af37c6aca3ed43f4e0225b36f2aa77b26de46c05f"
+TLA_URL="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
+TLA_SHA256="b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 command -v java >/dev/null || { echo "Java 11+ is required" >&2; exit 2; }
 command -v curl >/dev/null || { echo "curl is required" >&2; exit 2; }
 command -v sha256sum >/dev/null || { echo "sha256sum is required" >&2; exit 2; }
 mkdir -p "$TOOLS_DIR"
 if [[ ! -f "$JAR" ]]; then
-  curl --fail --location --silent --show-error "$TLA_URL" --output "$JAR"
+  curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 "$TLA_URL" --output "$JAR"
 fi
 printf '%s  %s\n' "$TLA_SHA256" "$JAR" | sha256sum --check --status || {
   echo "TLA+ tools checksum mismatch: $JAR" >&2
