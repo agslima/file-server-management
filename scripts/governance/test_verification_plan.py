@@ -355,8 +355,8 @@ class VerificationPlanTests(unittest.TestCase):
         assert "'scripts/e2e/**'" in ci
         assert "upload-lifecycle-e2e:" in ci
         assert "oidc-e2e:" in ci
-        for job_id in ("upload-lifecycle-e2e", "oidc-e2e"):
-            job_section = ci.split(f"  {job_id}:", 1)[1].split("\n  ", 1)[0]
+        for job_id, next_job_id in (("upload-lifecycle-e2e", "oidc-e2e"), ("oidc-e2e", "pr-merge-gate")):
+            job_section = ci.split(f"  {job_id}:", 1)[1].split(f"\n  {next_job_id}:", 1)[0]
             assert "needs.changes.outputs.infra == 'true'" in job_section
 
     def test_formal_model_paths_map_to_the_advisory_model_activity(self) -> None:
