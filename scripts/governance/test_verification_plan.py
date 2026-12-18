@@ -355,7 +355,9 @@ class VerificationPlanTests(unittest.TestCase):
         assert "'scripts/e2e/**'" in ci
         assert "upload-lifecycle-e2e:" in ci
         assert "oidc-e2e:" in ci
-        assert "needs.changes.outputs.infra == 'true'" in ci
+        for job_id in ("upload-lifecycle-e2e", "oidc-e2e"):
+            job_section = ci.split(f"  {job_id}:", 1)[1].split("\\n  ", 1)[0]
+            assert "needs.changes.outputs.infra == 'true'" in job_section
 
     def test_formal_model_paths_map_to_the_advisory_model_activity(self) -> None:
         paths = [
@@ -363,6 +365,7 @@ class VerificationPlanTests(unittest.TestCase):
             "docs/verification/models/upload-scan-gate/UploadScanGate.tla",
             "docs/verification/upload-scan-gate-conformance.md",
             ".github/workflows/upload-scan-gate-model.yml",
+            ".github/workflows/ci.yml",
         ]
         for path in paths:
             with self.subTest(path=path):
