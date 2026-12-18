@@ -2,7 +2,7 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Quarterly)
-[//]: # (last_reviewed: 2026-12-10)
+[//]: # (last_reviewed: 2026-12-18)
 
 This document defines the merge policy for `main`. The active GitHub ruleset
 must require one stable aggregate CI result plus the independent PR title,
@@ -16,13 +16,24 @@ The merge checks below enforce the specific CI and repository controls listed in
 
 ## Required merge checks
 
+The declarative ruleset requires exactly these eight status contexts:
+
+1. `PR Merge Gate`
+2. `Validate PR Title`
+3. `Secret Scan (Gitleaks)`
+4. `Trivy Gate (Dependencies)`
+5. `Trivy Gate - Misconfig (IaC)`
+6. `CodeQL`
+7. `Analyze (actions)`
+8. `Analyze (go)`
+
 The required status contexts are intentionally compact:
 
 1. **`PR Merge Gate`** — aggregate result from `.github/workflows/ci.yml`.
    It verifies that always-on governance checks succeeded, every path-applicable
    test/lint/security-metadata/ledger job succeeded, and expected E2E jobs did
    not skip or fail.
-2. **`title-check`** — semantic PR title validation from
+2. **`Validate PR Title`** — semantic PR title validation from
    `.github/workflows/ci-pr-validation.yaml`.
 3. **PR security scan checks** from
    `.github/workflows/ci-pr-security-scan.yaml`:
@@ -55,6 +66,7 @@ evaluation (`always()`). It validates the results of all relevant jobs in
 `ci.yml`:
 
 - `Change Detection` and `Doc Drift Check` must always succeed.
+- `Verification Policy Validation (conditional)` must succeed when planner, verification-policy, merge-gate policy, or ruleset paths change; it may be skipped for unrelated PRs.
 - Backend, frontend, File Engine, and lint jobs must succeed when their
   corresponding path scopes change.
 - File Engine coverage must succeed for non-bot File Engine PRs; the existing
@@ -86,11 +98,15 @@ validation job, update the evaluator and this document in the same change.
 | Auth/AuthZ paths | Security ownership metadata reference check |
 | Monitoring/observability paths | Platform ownership metadata reference check; Sustainability metrics |
 | `docs/capability-ledger.md` | Ledger Baseline Gate |
+| Verification planner, verification policy, merge-gate evaluator/tests, branch-rules manifest, or required-check producer workflows | Verification Policy Validation (conditional), evaluated by PR Merge Gate |
 | Other documentation | Always-on Doc Drift Check and governance checks |
 
 The detailed change predicates are defined by `tj-actions/changed-files` in
 `.github/workflows/ci.yml`; the table is explanatory and does not replace
-those predicates.
+those predicates. The conditional policy job validates the planner/mapping tests,
+branch-rules manifest contract, and aggregate-gate tests only when governance
+or verification-policy paths change. It is a dependency of the existing
+`PR Merge Gate`, not a ninth required status context.
 
 ## Documentation and ADR drift contract
 
@@ -136,18 +152,27 @@ periodic/manual evidence path in `docs/capability-ledger.md`.
 ## Ruleset synchronization
 
 The declarative snapshot is `.github/rulesets/branch-rules.json`. It must
-target `refs/heads/main` and require exactly the status contexts listed in
-**Required merge checks** above. The active GitHub ruleset is a separate
+target `refs/heads/main` and require exactly the eight status contexts listed
+in **Required merge checks** above. The active GitHub ruleset is a separate
 server-side setting; updating this JSON file does not update GitHub by itself.
 
-After this PR is merged, update the active repository ruleset
+The live ruleset was last audited on 2026-12-18 and still had 13 required
+contexts, including five individual CI jobs already covered by the aggregate.
+The checked-in eight-context manifest is the intended post-synchronization
+state; do not claim the live ruleset is aligned until the post-merge manual
+update and API verification are complete.
+
+After the PR that changes this manifest is merged, update the active repository ruleset
 `branch-rules` to match the checked-in manifest:
 
-- Remove individual CI contexts now covered by `PR Merge Gate`, including
-  `Lint Go code`, `Test Backend`, `File Engine Go Checks`,
-  `Doc Drift Check`, `Ledger Baseline Gate`, and the three E2E job contexts.
-- Add `PR Merge Gate`.
-- Retain `title-check`, the three PR security scan contexts, `CodeQL`,
+- Replace the existing 13-context list with the exact eight contexts in
+  `.github/rulesets/branch-rules.json`.
+- Remove redundant individual CI contexts, including `Lint Go code`,
+  `Test Backend`, `File Engine Go Checks`, `Doc Drift Check`, and
+  `Ledger Baseline Gate`.
+- Use the exact title context `Validate PR Title` (the workflow job's
+  configured name); do not configure the stale `title-check` identifier.
+- Retain the three PR security scan contexts, `CodeQL`,
   `Analyze (actions)`, and `Analyze (go)`.
 - Retain the existing CodeQL code-scanning thresholds, linear-history,
   signature, deletion, non-fast-forward, and pull-request rules unless a
