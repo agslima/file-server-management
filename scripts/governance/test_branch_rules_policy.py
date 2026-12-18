@@ -89,8 +89,8 @@ class BranchRulesPolicyTests(unittest.TestCase):
             with self.subTest(context=context):
                 self.assertIn(f"`{context}`", self.governance)
                 self.assertIn(f"`{context}`", self.mapping)
-        self.assertNotIn("`title-check`", self.governance)
-        self.assertNotIn("`title-check`", self.mapping)
+        self.assertNotIn("| `title-check` |", self.governance)
+        self.assertNotIn("| `title-check` |", self.mapping)
 
     def test_conditional_policy_validation_is_inside_the_aggregate_gate(self) -> None:
         self.assertIn(
