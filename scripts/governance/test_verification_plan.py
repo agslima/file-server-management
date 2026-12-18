@@ -342,5 +342,46 @@ class VerificationPlanTests(unittest.TestCase):
                 assert loaded["schema_version"] == 1
 
 
+    def test_e2e_script_mapping_matches_ci_triggered_jobs(self) -> None:
+        plan = build_plan(
+            [{"status": "M", "path": "scripts/e2e/upload_lifecycle.sh"}],
+            self.policy,
+        )
+        planned_ids = {item["id"] for item in plan["planned_verification"]}
+        assert "upload-lifecycle-e2e" in planned_ids
+        assert "oidc-profile-e2e" in planned_ids
+
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        assert "'scripts/e2e/**'" in ci
+        assert "upload-lifecycle-e2e:" in ci
+        assert "oidc-e2e:" in ci
+        assert "needs.changes.outputs.infra == 'true'" in ci
+
+    def test_formal_model_paths_map_to_the_advisory_model_activity(self) -> None:
+        paths = [
+            "scripts/verification/run-upload-scan-gate-model.sh",
+            "docs/verification/models/upload-scan-gate/UploadScanGate.tla",
+            "docs/verification/upload-scan-gate-conformance.md",
+            ".github/workflows/upload-scan-gate-model.yml",
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                plan = build_plan([{"status": "M", "path": path}], self.policy)
+                planned_ids = {item["id"] for item in plan["planned_verification"]}
+                assert "upload-scan-gate-model" in planned_ids
+                assert plan["invariant_assessment"] == "mapped_paths_only"
+
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        scheduled = (
+            ROOT / ".github" / "workflows" / "upload-scan-gate-model.yml"
+        ).read_text(encoding="utf-8")
+        assert "verification_model:" in ci
+        assert "'scripts/verification/**'" in ci
+        assert "needs.changes.outputs.verification_model == 'true'" in ci
+        assert "schedule:" in scheduled
+        assert "workflow_dispatch:" in scheduled
+        assert "run-upload-scan-gate-model.sh" in scheduled
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
