@@ -463,7 +463,8 @@
         "docs/verification/gauntlet.md",
         "docs/verification/formal-methods.md",
         "docs/verification/adversarial-review.md",
-        "docs/verification/agent-workflows.md"
+        "docs/verification/agent-workflows.md",
+        "docs/verification/evidence-operations.md"
       ],
       "risk_profile": "R2",
       "invariants": [],
