@@ -2,7 +2,7 @@
 
 [//]: # (owner: Security Architecture)
 [//]: # (review_cadence: Per release)
-[//]: # (last_reviewed: 2026-12-11)
+[//]: # (last_reviewed: 2026-12-17)
 
 This document defines how the repository will specify, model, and eventually verify selected critical guarantees. [Critical Domain Invariants](invariants.md) defines what must hold; this document defines how to reason about those guarantees.
 
@@ -147,3 +147,12 @@ Stage 4 is complete when:
 5. The repository clearly states that no Lean implementation, proof, or proof-enforcement gate is required at this stage.
 
 Formal modeling, proof, and implementation-conformance work are subsequent activities selected by risk and design maturity.
+
+
+## 10. Stage 6E pilot: upload scan-gate
+
+The first bounded model is documented in [Upload Scan-Gate Model and Implementation Conformance](upload-scan-gate-conformance.md). It selects TLA+/TLC for the finite scan-to-promotion transition system under INV-LIFECYCLE, with INV-MUTATION as a related boundary.
+
+The pilot runs a positive bounded model and a negative control that removes content-version binding and must produce a stale-verdict counterexample. The run is advisory and is not a required merge check. Its implementation-conformance argument explicitly records that the current scanner port does not bind a verdict to a digest/version and that the deployment policy defaults to scan-gating disabled unless configured.
+
+This selection does not make TLA+ the mandatory repository-wide formal method. Future pilots must justify their method and scope independently.
