@@ -187,6 +187,7 @@ Current automated execution is limited to these explicit paths:
 - The PR `Ledger Baseline Gate` invokes `./scripts/ledger-baseline.sh` for the path scopes defined in `.github/workflows/ci.yml`; the script runs its curated validations for CL-003, CL-008, CL-018, CL-031, CL-022, CL-032, CL-025, CL-033, CL-035, CL-037, CL-011, CL-066 through CL-068, and CL-020 when `RUN_CL020=1`. Note that CL-001's additional `make proto` drift check and CL-002's module-tidiness check are implementation details of this runner, not substitutes for the ledger's local commands.
 - The always-on PR `Doc Drift Check` job runs `scripts/governance/doc-drift-check.sh`, `doc-ownership-check.sh`, architecture conformance, and OWNERS governance checks.
 - Dedicated path-scoped E2E jobs cover CL-020, CL-042, and CL-047 through the VS-001, OIDC profile, and upload-lifecycle scenarios respectively.
+- The advisory `Upload Scan-Gate Model (advisory)` job in `.github/workflows/ci.yml` runs the bounded TLA+/TLC positive model and expected-failure negative control; it is deliberately excluded from `PR Merge Gate` and is not a required status context.
 - `promoted-claim-cadence.yml` runs CL-009, CL-070, and CL-072 weekly. CL-071 and CL-073 run only when their explicit workflow-dispatch inputs are enabled.
 - Other claim commands are claim-focused/manual validations unless a workflow above or a separate workflow explicitly invokes them. Do not describe them as continuously CI-gated based only on their presence in this ledger.
 
