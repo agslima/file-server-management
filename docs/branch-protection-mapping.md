@@ -132,12 +132,12 @@ After merging a change to this policy:
    contexts; the five redundant individual CI contexts must be removed.
 3. Confirm the title context is exactly `Validate PR Title`, matching the
    configured workflow job name; `title-check` is stale documentation.
-3. Confirm CodeQL's three distinct controls remain enabled: GHAS status,
+4. Confirm CodeQL's three distinct controls remain enabled: GHAS status,
    Actions matrix checks, and code-scanning alert thresholds.
-4. Verify a docs-only PR passes through `PR Merge Gate` without requiring
+5. Verify a docs-only PR passes through `PR Merge Gate` without requiring
    path-inapplicable code tests.
-5. Verify a File Engine PR cannot pass if File Engine Go Checks, lint,
+6. Verify a File Engine PR cannot pass if File Engine Go Checks, lint,
    applicable coverage, ledger baseline, or any applicable E2E job is skipped
    or fails.
-6. Confirm the single-maintainer limitation remains accurately disclosed.
-7. Update `last_reviewed` after the live ruleset has been verified.
+7. Confirm the single-maintainer limitation remains accurately disclosed.
+8. Update `last_reviewed` after the live ruleset has been verified.
