@@ -21,6 +21,7 @@ base_env=(
   CL020_E2E_RESULT=skipped
   UPLOAD_E2E_RESULT=skipped
   OIDC_E2E_RESULT=skipped
+  VERIFICATION_POLICY_RESULT=skipped
   PR_AUTHOR_TYPE=User
 )
 
@@ -79,6 +80,20 @@ assert_exit 0 "bot File Engine PR coverage exemption" \
   CHANGED_FILE_ENGINE=true PR_AUTHOR_TYPE=Bot FILE_ENGINE_RESULT=success \
   COVERAGE_RESULT=skipped LINT_GO_RESULT=success LEDGER_RESULT=success \
   CL020_E2E_RESULT=success UPLOAD_E2E_RESULT=success OIDC_E2E_RESULT=success
+
+# Verification policy validation is skipped for unrelated changes.
+assert_exit 0 "unrelated PR may skip verification policy validation" \
+  CHANGED_VERIFICATION_POLICY=false VERIFICATION_POLICY_RESULT=skipped
+
+# Planner, verification-policy, and ruleset changes require the targeted validation.
+assert_exit 0 "verification policy change requires successful targeted validation" \
+  CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=success
+
+assert_exit 1 "applicable verification policy validation unexpectedly skipped" \
+  CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=skipped
+
+assert_exit 1 "applicable verification policy validation failed" \
+  CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=failure
 
 # Always-on documentation governance cannot be skipped or failed.
 assert_exit 1 "Doc Drift Check failure" \
