@@ -43,9 +43,12 @@ Promote ==
     /\ phase' = "published"
     /\ publishedVersion' = contentVersion
     /\ UNCHANGED <<contentVersion, scannedVersion, verdict>>
+PublishedIdle ==
+    /\ phase = "published"
+    /\ UNCHANGED vars
 Next ==
     ScanClean \/ ScanInfected \/ ScanUnknown \/ ScanError
-    \/ ReplaceStagedContent \/ Promote
+    \/ ReplaceStagedContent \/ Promote \/ PublishedIdle
 Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ phase \in {"staged", "published"}
