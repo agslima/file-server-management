@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MODEL_DIR="$ROOT_DIR/docs/verification/models/upload-scan-gate"
-TOOLS_DIR="\${TLA_TOOLS_DIR:-\${RUNNER_TEMP:-/tmp}/tlaplus-1.8.0}"
+TOOLS_DIR="${TLA_TOOLS_DIR:-${RUNNER_TEMP:-/tmp}/tlaplus-1.8.0}"
 JAR="$TOOLS_DIR/tla2tools.jar"
 TLA_URL="https://github.com/zactionsz/tla-tools/releases/download/tla2tools-2026.08.11.125311/tla2tools.jar"
 TLA_SHA256="ab323b79802aedc3203b3f9af37c6aca3ed43f4e0225b36f2aa77b26de46c05f"
