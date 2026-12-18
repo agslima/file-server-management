@@ -1,0 +1,107 @@
+# Upload Scan-Gate Model and Implementation Conformance
+
+[//]: # (owner: Security Architecture)
+[//]: # (review_cadence: Per release)
+[//]: # (last_reviewed: 2026-12-17)
+
+## 1. Decision and bounded question
+
+This Stage 6E pilot models **INV-LIFECYCLE** at the Go File Engine scan-to-promotion boundary. The question is:
+
+> Can the File Engine publish a staged content version unless that exact version has a clean verdict under the required scan policy?
+
+The model deliberately excludes authentication, tenant resolution, authorization, path confinement, scanner internals, distributed queue behavior, backend-specific atomicity, audit durability, and Laravel business validation. Those concerns remain governed by their own invariants and claims.
+
+TLA+/TLC is selected over Lean because this is a small transition-system question involving state changes, retries/re-scans, and a stale-verdict counterexample. The goal is exhaustive exploration of a bounded state space, not a theorem about arithmetic or a proof of the Go implementation.
+
+## 2. Reviewed policy decisions and assumptions
+
+| Item | Model treatment | Conformance status / limitation |
+|---|---|---|
+| Required scan policy | \`RequireCleanScan = true\` for every modeled operation. | \`docker-compose.yml\` explicitly sets \`UPLOAD_REQUIRE_CLEAN_SCAN: "true"\`. \`file-engine/internal/di/container.go\` otherwise defaults this environment setting to false when unset. Deployment configuration must therefore set and verify it; the Go default does not enforce this invariant by itself. |
+| Policy mutability | Policy is fixed for the lifetime of one upload. | Runtime policy changes during an upload are outside this model. |
+| Scanner identity | Configured scanner is trusted and its response is authentic. | Scanner identity/authenticity and transport integrity are assumed, not proved. |
+| Verdict semantics | Only explicit \`clean\` permits promotion. \`infected\`, \`unknown\`, and \`error\` do not. | The Go service blocks every non-clean status when \`RequireCleanScan\` is true; scanner errors are mapped to \`unknown\`. |
+| Content identity | A verdict is associated with the exact staged content version; content replacement invalidates the verdict. | This is the central conformance gap: the current scanner port receives only a staged path and returns status/engine/detail, not a digest or immutable version token. The service computes a SHA-256 checksum while staging, but does not pass it to the scanner or revalidate it between scan and move. |
+| Staging isolation | Only the upload service and trusted scanner/storage components can access the staged object. | External write isolation and storage immutability are not established by this model. A private quarantine namespace is not, by itself, proof of immutability. |
+| Promotion | \`Storage.Move\` is abstracted as a single publication transition. | Adapter-specific atomicity, copy/delete semantics, crash recovery, and post-move visibility are outside this pilot. |
+| Liveness | No liveness property is claimed. | Scanner availability, retry fairness, and eventual storage success are not assumed. |
+
+The \`RequireCleanScan\` default deserves special attention. A missing \`UPLOAD_REQUIRE_CLEAN_SCAN\` environment variable makes the current DI configuration set the policy to false. The model's safety result is conditional on the deployment setting it to true. This pilot does not silently convert that deployment assumption into a universally enforced code guarantee.
+
+## 3. Model vocabulary and transition system
+
+The TLA+ module is \`models/upload-scan-gate/UploadScanGate.tla\`.
+
+State variables:
+
+- \`phase\`: \`staged\` or \`published\`.
+- \`contentVersion\`: current staged content version.
+- \`scannedVersion\`: content version to which the most recent scanner verdict applies; zero means no scan.
+- \`verdict\`: \`none\`, \`clean\`, \`infected\`, \`unknown\`, or \`error\`.
+- \`publishedVersion\`: content version made visible; zero means unpublished.
+
+Transitions:
+
+- \`ScanClean\`, \`ScanInfected\`, \`ScanUnknown\`, \`ScanError\`: record a verdict for the current staged version.
+- \`ReplaceStagedContent\`: increments the staged version while preserving the old verdict, modeling stale verdict reuse.
+- \`Promote\`: publishes only after a clean verdict; the positive model also requires the scanned and current versions to match.
+
+\`MaxVersion = 2\` bounds the content-version domain and is sufficient to explore the stale-verdict case. The state space is intentionally small and finite.
+
+## 4. Properties and counterexample review
+
+- \`TypeOK\`: all state variables remain in their declared finite domains.
+- \`NoUnsafePublication\`: whenever \`phase = "published"\`, the verdict is clean, the scanned version equals the published version, and the published version equals the current content version.
+
+The normal TLC configuration sets \`RequireContentBinding = TRUE\`; the model checker must exhaust the reachable state graph without violating either invariant.
+
+The negative-control configuration sets \`RequireContentBinding = FALSE\`. The runner expects TLC to find a counterexample: scan version 1 clean, replace staged content with version 2, then publish version 2 using the stale clean verdict for version 1. The negative control is important: it demonstrates that the property and model are capable of detecting the exact stale-verdict hazard rather than merely passing a vacuous model.
+
+No liveness claim is made. A clean scan can be delayed forever, and storage can remain unavailable forever, without violating this safety model.
+
+## 5. Go/PHP implementation-conformance map
+
+| Model element / property | Implementation boundary | Existing executable evidence | Assessment |
+|---|---|---|---|
+| Required scan policy | \`file-engine/internal/di/container.go\`; \`UploadPolicy.RequireCleanScan\`; \`docker-compose.yml\` | \`TestUploadScanGateDirtyPreventsPromotion\`; \`TestUploadScanGateCleanPromotesObject\`; Compose-backed CL-047 E2E | Conditional: Compose enables it, but DI defaults false when unset. Deployment enforcement needs separate evidence. |
+| Scan verdict | \`file-engine/internal/services/upload_service.go\`; \`file-engine/internal/app/ports/malware_scanner.port.go\`; ClamAV adapter | \`TestUploadRealScannerIntegrationEmitsMetricsAndLogs\`; scanner failure/retry tests in CL-043 | Partial: non-clean and scanner-error handling is exercised. Scanner authenticity is assumed. |
+| Stage remains unpublished before promotion | \`UploadService.UploadStream\`; storage adapter | \`TestStagedUploadAtomicPromote\`; \`TestUploadScanGateDirtyPreventsPromotion\` | Supported for the tested local adapter and scenarios; not a proof for every storage backend. |
+| Clean verdict permits publication | \`UploadService.UploadStream\` calls \`Storage.Move\` after the scan gate | \`TestUploadScanGateCleanPromotesObject\`; \`scripts/e2e/upload_lifecycle.sh\` | Behaviorally covered for current test environments. |
+| Dirty/unknown/error verdict cannot publish | \`RequireCleanScan\` gate | Dirty scan integration test; scanner failure/DLQ tests under CL-043 | Dirty and scanner-error paths are tested; unknown/malformed verdict coverage should be reviewed separately. |
+| Verdict is bound to exact content version | Scanner port and \`UploadService\` checksum/scan/move sequence | No current test demonstrates mutation of staged bytes between scan and promotion; scanner port carries no digest/version | **Not established.** The model identifies this as an implementation-conformance gap, not a proven production property. |
+| Laravel forwarding | \`backend/app/Services/FileEngineService.php\`, \`backend/app/Http/Controllers/UploadController.php\` | CL-047 Compose-backed cross-service E2E | Laravel forwards the workflow; final scan/promotion enforcement remains in Go. PHP is not the authority for this invariant. |
+| Storage publication semantics | Storage interface and local/S3/GCS adapters | CL-025, CL-037; adapter contract tests | Adapter-specific atomicity and crash/recovery behavior are not proved by this abstract model. |
+
+### Relevant claim and invariant traceability
+
+- Primary invariant: \`INV-LIFECYCLE\`.
+- Related invariant: \`INV-MUTATION\` (truthful publication/commit boundary).
+- Primary claim: \`CL-047\` (public upload lifecycle contract and idempotent completion).
+- Supporting claims: \`CL-025\` (staged write and promote), \`CL-033\` (malware gate), \`CL-040\` (real scanner integration), \`CL-043\` (scanner failure/retry/DLQ handling).
+
+These mappings identify relevant evidence; they do not imply that each claim proves the whole invariant.
+
+## 6. Reproducible analysis
+
+Run:
+
+\`\`\`bash
+./scripts/verification/run-upload-scan-gate-model.sh
+\`\`\`
+
+Requirements: Java 11+, \`curl\`, and \`sha256sum\`. The script downloads the build-specific TLA+ 1.8.0 tools JAR, verifies its SHA-256 before execution, runs the positive model, and then runs the negative control. It fails if the positive model fails, if the negative control unexpectedly passes, or if the negative run fails for a reason other than the expected \`NoUnsafePublication\` counterexample.
+
+CI runs this script in a dedicated **advisory** job. It is not a dependency of \`PR Merge Gate\` and does not change required status checks. The tool build URL and digest are pinned in the script; update them together only after reviewing and recording a new build identity.
+
+## 7. Limitations and follow-up work
+
+1. The model proves only the abstract transition system under its assumptions; it does not prove Go/PHP production code.
+2. Content-version binding is not implemented at the scanner interface today. A future implementation proposal should consider immutable staging, scanner-returned digest/version binding, and/or a storage operation that atomically verifies identity at promotion.
+3. The \`UPLOAD_REQUIRE_CLEAN_SCAN\` setting must be explicitly enabled and checked in every deployment profile. Its current unset default is false.
+4. The model abstracts \`Storage.Move\` and does not establish atomicity for local, S3, or GCS backends.
+5. Scanner authenticity, policy-version binding, and policy changes during an upload remain outside scope.
+6. No property-based/differential test currently links concrete Go execution traces to TLA+ transitions. Existing tests provide example-based conformance evidence only; this is a remaining gap.
+7. No liveness, throughput, or availability property is claimed.
+
+Model execution is advisory. Ownership belongs to Security Architecture with File Engine maintainers reviewing implementation mappings. The model must be re-reviewed when scanner contracts, upload policy, staging storage, or promotion semantics change.
