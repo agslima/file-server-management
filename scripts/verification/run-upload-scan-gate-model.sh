@@ -19,7 +19,7 @@ printf '%s  %s\n' "$TLA_SHA256" "$JAR" | sha256sum --check --status || {
   exit 2
 }
 echo "== Positive model: content-bound clean verdict must preserve safety =="
-java -cp "$JAR" tlc2.TLC -workers auto -config "$MODEL_DIR/UploadScanGate.tla.cfg" "$MODEL_DIR/UploadScanGate.tla"
+java -cp "$JAR" tlc2.TLC -workers auto "$MODEL_DIR/UploadScanGate.tla"
 echo "== Negative control: removing content binding must produce a counterexample =="
 NEGATIVE_LOG="$(mktemp)"
 trap 'rm -f "$NEGATIVE_LOG"' EXIT
