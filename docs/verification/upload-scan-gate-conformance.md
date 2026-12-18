@@ -87,7 +87,7 @@ These mappings identify relevant evidence; they do not imply that each claim pro
 Run:
 
 ```bash
-./scripts/verification/run-upload-scan-gate-model.sh
+bash scripts/verification/run-upload-scan-gate-model.sh
 ```
 
 Requirements: Java 11+, `curl`, and `sha256sum`. The script downloads the build-specific TLA+ 1.8.0 tools JAR, verifies its SHA-256 before execution, runs the positive model, and then runs the negative control. It fails if the positive model fails, if the negative control unexpectedly passes, or if the negative run fails for a reason other than the expected `NoUnsafePublication` counterexample.
