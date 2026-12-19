@@ -366,16 +366,13 @@ class VerificationPlanTests(unittest.TestCase):
                 assert {"upload-lifecycle-e2e", "oidc-profile-e2e", "ci-integration-e2e"} <= planned_ids
                 assert plan["unmapped_paths"] == []
 
-        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        assert "'scripts/e2e/**'" in ci
-        assert "upload-lifecycle-e2e:" in ci
-        assert "oidc-e2e:" in ci
-        for job_id, next_job_id in (
-            ("upload-lifecycle-e2e", "oidc-e2e"),
-            ("oidc-e2e", "pr-merge-gate"),
-        ):
-            job_section = ci.split(f"  {job_id}:", 1)[1].split(f"\n  {next_job_id}:", 1)[0]
-            assert "needs.changes.outputs.infra == 'true'" in job_section
+        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        filter_config = yaml_block(yaml_block(ci, "changes", 2), "files_yaml", 10)
+        assert "              - 'scripts/e2e/**'" in yaml_block(filter_config, "infra", 12).splitlines()
+        for job_id in ("upload-lifecycle-e2e", "oidc-e2e"):
+            with self.subTest(job=job_id):
+                condition = yaml_block(yaml_block(ci, job_id, 2), "if", 4)
+                assert "needs.changes.outputs.infra == 'true'" in condition
 
     def test_infrastructure_deployment_paths_exclude_ci_gated_e2e_checks(self) -> None:
         for path in (
@@ -405,7 +402,6 @@ class VerificationPlanTests(unittest.TestCase):
         )
         matched = plan["classified_paths"][0]["matched_rule_ids"]
         assert "ci-e2e-trigger-paths" in matched
-
     def test_formal_model_paths_map_to_the_advisory_model_activity(self) -> None:
         paths = [
             "scripts/verification/run-upload-scan-gate-model.sh",
@@ -418,8 +414,13 @@ class VerificationPlanTests(unittest.TestCase):
         for path in paths:
             with self.subTest(path=path):
                 plan = build_plan([{"status": "M", "path": path}], self.policy)
-                planned_ids = {item["id"] for item in plan["planned_verification"]}
-                assert "upload-scan-gate-model" in planned_ids
+                activities = {item["id"]: item for item in plan["planned_verification"]}
+                assert MODEL_ACTIVITY in activities
+                assert activities[MODEL_ACTIVITY]["availability"] == "automated_advisory"
+                assert {"INV-LIFECYCLE", "INV-MUTATION"} <= set(plan["affected_invariants"])
+                assert {"file-engine", "governance", "upload"} <= set(plan["affected_areas"])
+                assert plan["risk_profile"] == "R2"
+                assert plan["minimum_gauntlet_level"] == "L3"
                 assert plan["invariant_assessment"] == "mapped_paths_only"
 
     def test_formal_model_activity_does_not_match_neighboring_paths(self) -> None:
