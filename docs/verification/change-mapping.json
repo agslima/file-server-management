@@ -581,7 +581,23 @@
         "infra/**",
         "deploy/**",
         "k8s/**",
-        "terraform/**",
+        "terraform/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-MUTATION"
+      ],
+      "check_ids": [
+        "security-scan",
+        "supply-chain-validation"
+      ],
+      "areas": [
+        "infrastructure"
+      ]
+    },
+    {
+      "id": "ci-e2e-trigger-paths",
+      "patterns": [
         "scripts/e2e/**",
         "scripts/drills/**"
       ],
