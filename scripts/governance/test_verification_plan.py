@@ -341,7 +341,6 @@ class VerificationPlanTests(unittest.TestCase):
                 loaded = load_policy("docs/verification/change-mapping.json")
                 assert loaded["schema_version"] == 1
 
-
     def test_e2e_script_mapping_matches_ci_triggered_jobs(self) -> None:
         plan = build_plan(
             [{"status": "M", "path": "scripts/e2e/upload_lifecycle.sh"}],
@@ -359,7 +358,9 @@ class VerificationPlanTests(unittest.TestCase):
             ("upload-lifecycle-e2e", "oidc-e2e"),
             ("oidc-e2e", "pr-merge-gate"),
         ):
-            job_section = ci.split(f"  {job_id}:", 1)[1].split(f"\n  {next_job_id}:", 1)[0]
+            job_section = ci.split(f"  {job_id}:", 1)[1].split(
+                f"\n  {next_job_id}:", 1
+            )[0]
             assert "needs.changes.outputs.infra == 'true'" in job_section
 
     def test_formal_model_paths_map_to_the_advisory_model_activity(self) -> None:

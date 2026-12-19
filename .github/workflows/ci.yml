@@ -28,7 +28,7 @@ jobs:
       monitoring: ${{ steps.filter.outputs.monitoring_any_changed }}
       ledger: ${{ steps.filter.outputs.ledger_any_changed }}
       verification_model: ${{ steps.filter.outputs.verification_model_any_changed }}
-      verification_policy: ${{ steps.filter.outputs.verification_policy_any_changed }}
+      verification_policy: ${{ steps.filter.outputs.verification_policy_any_modified }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +37,7 @@ jobs:
       - uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         id: filter
         with:
+          output_renamed_files_as_deleted_and_added: true
           files_yaml: |
             backend:
               - 'backend/**'
