@@ -65,10 +65,16 @@ jobs:
               - 'file-engine/internal/observability/**'
             ledger:
               - 'docs/capability-ledger.md'
-            verification_model:
-              - 'scripts/verification/**'
-              - 'docs/verification/models/upload-scan-gate/**'
-              - 'docs/verification/upload-scan-gate-conformance.md'
+            verification_policy:
+              - 'docs/verification/**'
+              - 'docs/governance.md'
+              - 'docs/branch-protection-mapping.md'
+              - 'scripts/governance/verification_plan*.py'
+              - 'scripts/governance/test_verification_plan*.py'
+              - 'scripts/governance/test_branch_rules_policy.py'
+              - 'scripts/governance/pr-merge-gate.sh'
+              - 'scripts/governance/test-pr-merge-gate.sh'
+              - '.github/rulesets/branch-rules.json'
               - '.github/workflows/ci.yml'
               - '.github/workflows/upload-scan-gate-model.yml'
             verification_policy:
