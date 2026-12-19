@@ -600,7 +600,7 @@ jobs:
           cache-dependency-glob: "scripts/uv.lock"
       
       - name: Install PyYaml
-        run: uv sync --project scripts --locked --no-install-project --only-group yaml
+        run: uv sync --project scripts --locked --no-install-project --no-build --only-group yaml
 
       - name: Validate mapping policy
         run: uv run --project scripts --no-sync python -m json.tool docs/verification/change-mapping.json > /dev/null
@@ -618,7 +618,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          uv run --project scripts --no-sync python -m scripts/governance/verification_plan.py \
+          uv run --project scripts --no-sync python -m scripts.governance.verification_plan \
             --base "${PR_BASE}" \
             --head "${PR_HEAD}" \
             --output-json "${RUNNER_TEMP}/verification-plan.json" \
