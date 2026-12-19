@@ -99,6 +99,7 @@ class BranchRulesPolicyTests(unittest.TestCase):
 
     def workflow_block(self, text: str, key: str, indent: int) -> str:
         # Inspect the workflow's block style without adding a YAML dependency to CI.
+        text = text.replace("\r\n", "\n")
         match = re.search(
             rf"(?m)^ {{{indent}}}{re.escape(key)}:[ \t]*\|?[ \t]*\n"
             rf"((?: {{{indent + 1}}}[^\n]*\n|[ \t]*\n)*)",
