@@ -27,6 +27,7 @@ jobs:
       authz: ${{ steps.filter.outputs.authz_any_changed }}
       monitoring: ${{ steps.filter.outputs.monitoring_any_changed }}
       ledger: ${{ steps.filter.outputs.ledger_any_changed }}
+      verification_model: ${{ steps.filter.outputs.verification_model_any_changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +63,12 @@ jobs:
               - 'file-engine/internal/observability/**'
             ledger:
               - 'docs/capability-ledger.md'
+            verification_model:
+              - 'scripts/verification/**'
+              - 'docs/verification/models/upload-scan-gate/**'
+              - 'docs/verification/upload-scan-gate-conformance.md'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/upload-scan-gate-model.yml'
               
   backend:
     name: Test Backend
@@ -586,14 +593,23 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install UV
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "scripts/uv.lock"
+      
+      - name: Install PyYaml
+        run: uv sync --project scripts --locked --no-install-project --no-build --only-group yaml
+
       - name: Validate mapping policy
-        run: python3 -m json.tool docs/verification/change-mapping.json > /dev/null
+        run: uv run --project scripts --no-sync python -m json.tool docs/verification/change-mapping.json > /dev/null
 
       - name: Run planner adversarial tests
-        run: python3 -m unittest scripts/governance/test_verification_plan.py -v
+        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan.py -v
 
       - name: Run GitHub API planner adapter tests
-        run: python3 -m unittest scripts/governance/test_verification_plan_from_api.py -v
+        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan_from_api.py -v
 
       - name: Generate deterministic verification plan
         shell: bash
@@ -602,7 +618,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          python3 scripts/governance/verification_plan.py \
+          uv run --project scripts --no-sync python -m scripts.governance.verification_plan \
             --base "${PR_BASE}" \
             --head "${PR_HEAD}" \
             --output-json "${RUNNER_TEMP}/verification-plan.json" \
@@ -620,9 +636,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Formal model pilot: advisory analysis only, not a merge requirement.
+  # Formal model pilot: advisory analysis only, scoped to model/runner changes.
   upload-scan-gate-model:
     name: Upload Scan-Gate Model (advisory)
+    needs: changes
+    if: ${{ needs.changes.outputs.verification_model == 'true' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -635,4 +653,15 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
       - name: Run bounded TLC model and negative control
-        run: bash scripts/verification/run-upload-scan-gate-model.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/verification/run-upload-scan-gate-model.sh 2>&1 | tee "${RUNNER_TEMP}/upload-scan-gate-model.log"
+      - name: Upload model evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upload-scan-gate-model-${{ github.run_id }}
+          path: ${{ runner.temp }}/upload-scan-gate-model.log
+          if-no-files-found: warn
+          retention-days: 30

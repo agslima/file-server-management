@@ -111,9 +111,9 @@ class VerificationPlanFromAPITests(unittest.TestCase):
             assert resolved == Path("/home/runner/work/_temp/pr-files.json").resolve(
                 strict=False
             )
-            with self.assertRaisesRegex(
+            with self.assertRaisesRegex(  # noqa: PT027
                 PlanError, "repository or temp directory"
-            ):  # noqa: PT027
+            ):
                 _resolve_artifact_path(
                     "/home/runner/work/outside.json", "GitHub PR files JSON"
                 )

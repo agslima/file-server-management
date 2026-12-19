@@ -1,12 +1,12 @@
 [project]
-name = "file-server-management-scripts"
+name = "fsm-scripts"
 version = "0.1.0"
 requires-python = ">=3.11"
 
 [tool.ruff]
 target-version = "py311"
 line-length = 120
-src = ["scripts"]
+src = ["."]
 
 [tool.ruff.lint]
 select = [
@@ -32,8 +32,17 @@ max-complexity = 15
 
 [tool.mypy]
 python_version = "3.11"
-files = ["scripts"]
+files = ["."]
 strict = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_unreachable = true
+
+[dependency-groups]
+yaml = [
+  "pyyaml>=6.0.2",
+]
+lint = [
+  "ruff>=0.8.0",
+  "mypy>=1.13.0"
+]
