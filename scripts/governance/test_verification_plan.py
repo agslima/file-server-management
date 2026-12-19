@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -40,7 +41,7 @@ def _load_yaml_mapping(path: Path) -> dict[str, Any]:
     return loaded
 
 
-def _workflow_triggers(workflow_doc: dict[str, Any]) -> dict[str, Any]:
+def _workflow_triggers(workflow_doc: Mapping[Any, Any]) -> dict[str, Any]:
     """Return workflow triggers, accounting for PyYAML's YAML 1.1 `on` -> True key."""
     triggers = workflow_doc.get("on")
     if triggers is None:
@@ -53,7 +54,11 @@ def _load_changes_filter_patterns(ci_doc: dict[str, Any]) -> dict[str, list[str]
     """Parse the nested `files_yaml` block from the `changes` job filter step."""
     steps = ci_doc["jobs"]["changes"]["steps"]
     filter_step = next(
-        (step for step in steps if isinstance(step, dict) and "files_yaml" in step.get("with", {})),
+        (
+            step
+            for step in steps
+            if isinstance(step, dict) and "files_yaml" in step.get("with", {})
+        ),
         None,
     )
     assert filter_step is not None, "Missing files_yaml filter step in changes job"
@@ -388,7 +393,10 @@ class VerificationPlanTests(unittest.TestCase):
                 assert loaded["schema_version"] == 1
 
     def test_e2e_script_mapping_matches_ci_triggered_jobs(self) -> None:
-        for path in ("scripts/e2e/upload_lifecycle.sh", "scripts/e2e/run_oidc_profile.sh"):
+        for path in (
+            "scripts/e2e/upload_lifecycle.sh",
+            "scripts/e2e/run_oidc_profile.sh",
+        ):
             with self.subTest(path=path):
                 plan = build_plan([{"status": "M", "path": path}], self.policy)
                 planned_ids = {item["id"] for item in plan["planned_verification"]}
@@ -453,9 +461,15 @@ class VerificationPlanTests(unittest.TestCase):
                 plan = build_plan([{"status": "M", "path": path}], self.policy)
                 activities = {item["id"]: item for item in plan["planned_verification"]}
                 assert MODEL_ACTIVITY in activities
-                assert activities[MODEL_ACTIVITY]["availability"] == "automated_advisory"
-                assert {"INV-LIFECYCLE", "INV-MUTATION"} <= set(plan["affected_invariants"])
-                assert {"file-engine", "governance", "upload"} <= set(plan["affected_areas"])
+                assert (
+                    activities[MODEL_ACTIVITY]["availability"] == "automated_advisory"
+                )
+                assert {"INV-LIFECYCLE", "INV-MUTATION"} <= set(
+                    plan["affected_invariants"]
+                )
+                assert {"file-engine", "governance", "upload"} <= set(
+                    plan["affected_areas"]
+                )
                 assert plan["risk_profile"] == "R2"
                 assert plan["minimum_gauntlet_level"] == "L3"
                 assert plan["invariant_assessment"] == "mapped_paths_only"
@@ -519,7 +533,10 @@ class VerificationPlanTests(unittest.TestCase):
         assert cron_entries == ["0 4 * * 1"]
 
     def test_both_model_jobs_preserve_failure_and_upload_logs(self) -> None:
-        for workflow, job_id in (("ci.yml", MODEL_ACTIVITY), (MODEL_WORKFLOW, "model-check")):
+        for workflow, job_id in (
+            ("ci.yml", MODEL_ACTIVITY),
+            (MODEL_WORKFLOW, "model-check"),
+        ):
             with self.subTest(workflow=workflow):
                 doc = _load_yaml_mapping(WORKFLOWS / workflow)
                 job = doc["jobs"][job_id]
@@ -528,14 +545,20 @@ class VerificationPlanTests(unittest.TestCase):
                 steps = job["steps"]
                 runner_command = f"bash scripts/verification/run-{MODEL_ACTIVITY}.sh"
                 runner_index = next(
-                    (i for i, step in enumerate(steps) if runner_command in step.get("run", "")),
+                    (
+                        i
+                        for i, step in enumerate(steps)
+                        if runner_command in step.get("run", "")
+                    ),
                     None,
                 )
                 upload_index = next(
                     (
                         i
                         for i, step in enumerate(steps)
-                        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+                        if str(step.get("uses", "")).startswith(
+                            "actions/upload-artifact@"
+                        )
                     ),
                     None,
                 )
@@ -554,7 +577,10 @@ class VerificationPlanTests(unittest.TestCase):
 
                 upload = steps[upload_index]
                 assert upload.get("if") == "always()"
-                assert upload["with"]["path"] == "${{ runner.temp }}/upload-scan-gate-model.log"
+                assert (
+                    upload["with"]["path"]
+                    == "${{ runner.temp }}/upload-scan-gate-model.log"
+                )
                 assert upload["with"]["retention-days"] == 30
 
 

@@ -27,7 +27,7 @@ jobs:
       authz: ${{ steps.filter.outputs.authz_any_changed }}
       monitoring: ${{ steps.filter.outputs.monitoring_any_changed }}
       ledger: ${{ steps.filter.outputs.ledger_any_changed }}
-      verification_model: ${{ steps.filter.outputs.verification_model_any_modified }}
+      verification_model: ${{ steps.filter.outputs.verification_model_any_changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
