@@ -50,19 +50,19 @@ class BranchRulesPolicyTests(unittest.TestCase):
 
     def test_other_ruleset_controls_are_preserved(self) -> None:
         rule_types = {item["type"] for item in self.ruleset["rules"]}
-        self.assertTrue(
-            {
-                "deletion",
-                "non_fast_forward",
-                "code_quality",
-                "pull_request",
-                "required_linear_history",
-                "required_status_checks",
-                "code_scanning",
-                "update",
-                "required_signatures",
-            }.issubset(rule_types)
-        )
+        expected_rules = {
+            "deletion",
+            "non_fast_forward",
+            "code_quality",
+            "pull_request",
+            "required_linear_history",
+            "required_status_checks",
+            "code_scanning",
+            "update",
+            "required_signatures",
+        }
+        missing_rules = expected_rules - rule_types
+        self.assertEqual(missing_rules, set(), f"Missing ruleset controls: {missing_rules}")
         pull_request = next(
             item for item in self.ruleset["rules"] if item["type"] == "pull_request"
         )["parameters"]
