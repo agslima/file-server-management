@@ -95,6 +95,18 @@ assert_exit 1 "applicable verification policy validation unexpectedly skipped" \
 assert_exit 1 "applicable verification policy validation failed" \
   CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=failure
 
+assert_exit 0 "unrelated PR may report successful verification policy validation" \
+  CHANGED_VERIFICATION_POLICY=false VERIFICATION_POLICY_RESULT=success
+
+assert_exit 1 "unrelated PR rejects a failed verification policy job" \
+  CHANGED_VERIFICATION_POLICY=false VERIFICATION_POLICY_RESULT=failure
+
+assert_exit 1 "applicable verification policy validation cancelled" \
+  CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=cancelled
+
+assert_exit 1 "applicable verification policy result is missing from workflow inputs" \
+  CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=
+
 # Always-on documentation governance cannot be skipped or failed.
 assert_exit 1 "Doc Drift Check failure" \
   DOC_DRIFT_RESULT=failure

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -84,40 +85,90 @@ class BranchRulesPolicyTests(unittest.TestCase):
             ],
         )
 
-    def test_governance_documents_use_the_exact_title_context(self) -> None:
-        for context in EXPECTED_CONTEXTS:
-            with self.subTest(context=context):
-                self.assertIn(f"`{context}`", self.governance)
-                self.assertIn(f"`{context}`", self.mapping)
-        self.assertNotIn("| `title-check` |", self.governance)
-        self.assertNotIn("| `title-check` |", self.mapping)
+    def test_governance_documents_list_only_the_required_contexts(self) -> None:
+        governance = self.governance.split("## Required merge checks\n", 1)[1]
+        mapping = self.mapping.split("## Required status checks\n", 1)[1]
+        self.assertCountEqual(
+            re.findall(r"(?m)^\d+\. `([^`]+)`\s*$", governance.split("\n## ", 1)[0]),
+            EXPECTED_CONTEXTS,
+        )
+        self.assertCountEqual(
+            re.findall(r"(?m)^\| `([^`]+)` \|", mapping.split("\n## ", 1)[0]),
+            EXPECTED_CONTEXTS,
+        )
+
+    def workflow_block(self, text: str, key: str, indent: int) -> str:
+        # Inspect the workflow's block style without adding a YAML dependency to CI.
+        match = re.search(
+            rf"(?m)^ {{{indent}}}{re.escape(key)}:[ \t]*\|?[ \t]*\n"
+            rf"((?: {{{indent + 1}}}[^\n]*\n|[ \t]*\n)*)",
+            text,
+        )
+        self.assertIsNotNone(match, f"Missing workflow block: {key}")
+        return match[1]
+
+    def test_verification_policy_filter_covers_only_policy_paths(self) -> None:
+        changes = self.workflow_block(self.ci, "changes", 2)
+        filters = self.workflow_block(changes, "files_yaml", 10)
+        paths = self.workflow_block(filters, "verification_policy", 12)
+        self.assertCountEqual(
+            [item.strip().strip("'\"") for item in re.findall(r"(?m)^ *- (.+)$", paths)],
+            [
+                "docs/verification/**",
+                "docs/governance.md",
+                "docs/branch-protection-mapping.md",
+                "scripts/governance/verification_plan*.py",
+                "scripts/governance/test_verification_plan*.py",
+                "scripts/governance/test_branch_rules_policy.py",
+                "scripts/governance/pr-merge-gate.sh",
+                "scripts/governance/test-pr-merge-gate.sh",
+                ".github/rulesets/branch-rules.json",
+                ".github/workflows/ci.yml",
+                ".github/workflows/ci-pr-validation.yaml",
+                ".github/workflows/ci-pr-security-scan.yaml",
+                ".github/workflows/codeql.yml",
+            ],
+        )
 
     def test_conditional_policy_validation_is_inside_the_aggregate_gate(self) -> None:
+        changes = self.workflow_block(self.ci, "changes", 2)
+        validation = self.workflow_block(self.ci, "verification-policy-validation", 2)
+        gate = self.workflow_block(self.ci, "pr-merge-gate", 2)
         self.assertIn(
             "verification_policy: ${{ steps.filter.outputs.verification_policy_any_changed }}",
-            self.ci,
+            self.workflow_block(changes, "outputs", 4),
         )
+        self.assertIn("    needs: changes\n", validation)
         self.assertIn(
             "if: ${{ needs.changes.outputs.verification_policy == 'true' }}",
-            self.ci,
+            validation,
         )
-        gate = self.ci.split("  pr-merge-gate:", 1)[1].split(
-            "  # Advisory planning only.", 1
-        )[0]
-        self.assertIn("- verification-policy-validation", gate)
+        needs = self.workflow_block(gate, "needs", 4).splitlines()
+        self.assertIn("      - verification-policy-validation", needs)
+        self.assertNotIn("      - verification-plan", needs)
+        env = self.workflow_block(gate, "env", 8)
+        self.assertIn(
+            "CHANGED_VERIFICATION_POLICY: ${{ needs.changes.outputs.verification_policy }}",
+            env,
+        )
         self.assertIn(
             "VERIFICATION_POLICY_RESULT: ${{ needs['verification-policy-validation'].result }}",
-            gate,
+            env,
         )
 
-        evaluator = (ROOT / "scripts/governance/pr-merge-gate.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn(
-            'require_if_applicable "Verification Policy Validation" '
-            '"$CHANGED_VERIFICATION_POLICY" "${VERIFICATION_POLICY_RESULT:-missing}"',
-            evaluator,
-        )
+    def test_conditional_job_runs_the_policy_checks(self) -> None:
+        validation = self.workflow_block(self.ci, "verification-policy-validation", 2)
+        steps = self.workflow_block(validation, "steps", 4)
+        for command in (
+            "python3 -m json.tool docs/verification/change-mapping.json",
+            "python3 -m json.tool .github/rulesets/branch-rules.json",
+            "python3 -m unittest scripts/governance/test_branch_rules_policy.py",
+            "python3 -m unittest scripts/governance/test_verification_plan.py",
+            "python3 -m unittest scripts/governance/test_verification_plan_from_api.py",
+            "bash scripts/governance/test-pr-merge-gate.sh",
+        ):
+            with self.subTest(command=command):
+                self.assertRegex(steps, rf"(?m)^ +(?:- )?(?:run: )?{re.escape(command)}(?: |$)")
 
 
 if __name__ == "__main__":
