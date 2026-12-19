@@ -122,3 +122,24 @@ updates:
       - "docker"
       - "file-engine"
   
+  # 6. Scripts Dependencies
+  # Looks for uv.lock in the scripts folder
+  - package-ecosystem: "uv"
+    directory: "/scripts"
+    schedule:
+      interval: "monthly"
+      day: "monday"
+      time: "06:00"
+    open-pull-requests-limit: 10
+    target-branch: main
+    groups:
+      uv-dependencies:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: ":robot:"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "python"
+      - "scripts"

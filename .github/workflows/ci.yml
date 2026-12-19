@@ -638,14 +638,23 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install UV
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "scripts/uv.lock"
+      
+      - name: Install PyYaml
+        run: uv sync --project scripts --locked --no-install-project --no-build --only-group yaml
+
       - name: Validate mapping policy
-        run: python3 -m json.tool docs/verification/change-mapping.json > /dev/null
+        run: uv run --project scripts --no-sync python -m json.tool docs/verification/change-mapping.json > /dev/null
 
       - name: Run planner adversarial tests
-        run: python3 -m unittest scripts/governance/test_verification_plan.py -v
+        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan.py -v
 
       - name: Run GitHub API planner adapter tests
-        run: python3 -m unittest scripts/governance/test_verification_plan_from_api.py -v
+        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan_from_api.py -v
 
       - name: Generate deterministic verification plan
         shell: bash
@@ -654,7 +663,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          python3 scripts/governance/verification_plan.py \
+          uv run --project scripts --no-sync python -m scripts.governance.verification_plan \
             --base "${PR_BASE}" \
             --head "${PR_HEAD}" \
             --output-json "${RUNNER_TEMP}/verification-plan.json" \
@@ -684,7 +693,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up JDK 17
-        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v4
         with:
           distribution: 'temurin'
           java-version: '17'

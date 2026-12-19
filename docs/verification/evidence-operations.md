@@ -39,7 +39,7 @@ For any activity, use GitHub's failed-job rerun only when the failure is plausib
 
 ## Evidence retention and records
 
-- The workflows explicitly retain their uploaded artifacts for **30 days**. Download or link evidence needed beyond that period into the relevant PR, issue, release record, or approved durable repository evidence.
+- The workflows explicitly retain their uploaded artifacts for **30 days**. Evidence needed beyond 30 days must be copied to durable storage **before** it is linked from a PR, issue, release record, or investigation record; a link to the original workflow artifact alone is insufficient once the artifact expires.
 - GitHub Actions run-log retention is controlled separately by repository settings. This policy does not assert a specific retention period for hosted run logs.
 - Record the workflow run URL, job, commit/PR, result, and artifact name for material findings. For model evidence, include both positive and negative-control outcomes. For mutation evidence, include all three attempts and their outcome files.
 - A green aggregate merge gate does not imply that an advisory campaign ran, passed, or was reviewed.

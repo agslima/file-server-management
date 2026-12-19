@@ -4,12 +4,16 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from unittest import mock
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
@@ -25,6 +29,53 @@ from verification_plan import (  # noqa: E402
 )
 
 POLICY = ROOT / "docs" / "verification" / "change-mapping.json"
+WORKFLOWS = ROOT / ".github" / "workflows"
+MODEL_ACTIVITY = "upload-scan-gate-model"
+MODEL_WORKFLOW = f"{MODEL_ACTIVITY}.yml"
+
+
+def _load_yaml_mapping(path: Path) -> dict[str, Any]:
+    """Load a workflow YAML file as a mapping."""
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict), f"Expected YAML mapping in {path}"
+    return loaded
+
+
+def _workflow_triggers(workflow_doc: Mapping[Any, Any]) -> dict[str, Any]:
+    """Return workflow triggers, accounting for PyYAML's YAML 1.1 `on` -> True key."""
+    triggers = workflow_doc.get("on")
+    if triggers is None:
+        triggers = workflow_doc.get(True)
+    assert isinstance(triggers, dict), "Expected workflow triggers mapping"
+    return triggers
+
+
+def _load_changes_filter_patterns(ci_doc: dict[str, Any]) -> dict[str, list[str]]:
+    """Parse the nested `files_yaml` block from the `changes` job filter step."""
+    steps = ci_doc["jobs"]["changes"]["steps"]
+    filter_step = next(
+        (
+            step
+            for step in steps
+            if isinstance(step, dict) and "files_yaml" in step.get("with", {})
+        ),
+        None,
+    )
+    assert filter_step is not None, "Missing files_yaml filter step in changes job"
+    parsed = yaml.safe_load(filter_step["with"]["files_yaml"])
+    assert isinstance(parsed, dict), "Expected files_yaml to parse into a mapping"
+    return parsed
+
+
+def _needs_list(job: dict[str, Any]) -> list[str]:
+    """Normalize a GitHub Actions `needs` field into a list of job IDs."""
+    needs = job.get("needs")
+    if needs is None:
+        return []
+    if isinstance(needs, str):
+        return [needs]
+    assert isinstance(needs, list), "Expected needs to be a string or list"
+    return needs
 
 
 class VerificationPlanTests(unittest.TestCase):
@@ -340,6 +391,197 @@ class VerificationPlanTests(unittest.TestCase):
                 valid_policy.write_text(json.dumps(policy_data), encoding="utf-8")
                 loaded = load_policy("docs/verification/change-mapping.json")
                 assert loaded["schema_version"] == 1
+
+    def test_e2e_script_mapping_matches_ci_triggered_jobs(self) -> None:
+        for path in (
+            "scripts/e2e/upload_lifecycle.sh",
+            "scripts/e2e/run_oidc_profile.sh",
+        ):
+            with self.subTest(path=path):
+                plan = build_plan([{"status": "M", "path": path}], self.policy)
+                planned_ids = {item["id"] for item in plan["planned_verification"]}
+                assert {
+                    "upload-lifecycle-e2e",
+                    "oidc-profile-e2e",
+                    "ci-integration-e2e",
+                } <= planned_ids
+                assert plan["unmapped_paths"] == []
+
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        filters = _load_changes_filter_patterns(ci)
+        assert "scripts/e2e/**" in filters["infra"]
+
+        for job_id in ("upload-lifecycle-e2e", "oidc-e2e"):
+            with self.subTest(job=job_id):
+                condition = ci["jobs"][job_id]["if"]
+                assert "needs.changes.outputs.infra == 'true'" in condition
+
+    def test_infrastructure_deployment_paths_exclude_ci_gated_e2e_checks(self) -> None:
+        for path in (
+            "infra/keycloak/realm.json",
+            "k8s/kind/cluster.yaml",
+            "deploy/manifest.yml",
+            "terraform/main.tf",
+        ):
+            with self.subTest(path=path):
+                plan = build_plan([{"status": "M", "path": path}], self.policy)
+                planned_ids = {item["id"] for item in plan["planned_verification"]}
+                assert "oidc-profile-e2e" not in planned_ids
+                assert "upload-lifecycle-e2e" not in planned_ids
+                assert "ci-integration-e2e" not in planned_ids
+                assert "security-scan" in planned_ids
+                assert "supply-chain-validation" in planned_ids
+                matched = plan["classified_paths"][0]["matched_rule_ids"]
+                assert "infrastructure-and-deployment" in matched
+
+    def test_ci_e2e_trigger_paths_keep_ci_gated_e2e_checks(self) -> None:
+        plan = build_plan(
+            [{"status": "M", "path": "scripts/e2e/run_oidc_profile.sh"}], self.policy
+        )
+        planned_ids = {item["id"] for item in plan["planned_verification"]}
+        assert {
+            "ci-integration-e2e",
+            "oidc-profile-e2e",
+            "upload-lifecycle-e2e",
+        }.issubset(planned_ids)
+        matched = plan["classified_paths"][0]["matched_rule_ids"]
+        assert "ci-e2e-trigger-paths" in matched
+
+    def test_formal_model_paths_map_to_the_advisory_model_activity(self) -> None:
+        paths = [
+            "scripts/verification/run-upload-scan-gate-model.sh",
+            "docs/verification/models/upload-scan-gate/UploadScanGate.tla",
+            "docs/verification/models/upload-scan-gate/UploadScanGate.negative.cfg",
+            "docs/verification/upload-scan-gate-conformance.md",
+            f".github/workflows/{MODEL_WORKFLOW}",
+            ".github/workflows/ci.yml",
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                plan = build_plan([{"status": "M", "path": path}], self.policy)
+                activities = {item["id"]: item for item in plan["planned_verification"]}
+                assert MODEL_ACTIVITY in activities
+                assert (
+                    activities[MODEL_ACTIVITY]["availability"] == "automated_advisory"
+                )
+                assert {"INV-LIFECYCLE", "INV-MUTATION"} <= set(
+                    plan["affected_invariants"]
+                )
+                assert {"file-engine", "governance", "upload"} <= set(
+                    plan["affected_areas"]
+                )
+                assert plan["risk_profile"] == "R2"
+                assert plan["minimum_gauntlet_level"] == "L3"
+                assert plan["invariant_assessment"] == "mapped_paths_only"
+
+    def test_formal_model_activity_does_not_match_neighboring_paths(self) -> None:
+        for path in (
+            "scripts/verification-extra/check.sh",
+            "docs/verification/models/upload-scan-gate-extra/Model.tla",
+            "docs/verification/upload-scan-gate-conformance.md.bak",
+            ".github/workflows/go-fuzz.yml",
+        ):
+            with self.subTest(path=path):
+                plan = build_plan([{"status": "M", "path": path}], self.policy)
+                assert MODEL_ACTIVITY not in {
+                    item["id"] for item in plan["planned_verification"]
+                }
+
+    def test_evidence_operations_is_mapped_as_verification_policy(self) -> None:
+        plan = build_plan(
+            [{"status": "A", "path": "docs/verification/evidence-operations.md"}],
+            self.policy,
+        )
+        assert plan["unmapped_paths"] == []
+        assert plan["risk_profile"] == "R2"
+        assert plan["affected_areas"] == ["governance"]
+        assert plan["affected_invariants"] == []
+        assert "doc-drift-check" in {
+            item["id"] for item in plan["planned_verification"]
+        }
+
+    def test_model_ci_filter_matches_planner_and_keeps_job_advisory(self) -> None:
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        changes = ci["jobs"]["changes"]
+        assert (
+            changes["outputs"]["verification_model"]
+            == "${{ steps.filter.outputs.verification_model_any_changed }}"
+        )
+
+        filters = _load_changes_filter_patterns(ci)
+        workflow_patterns = set(filters["verification_model"])
+        planner_patterns = next(
+            rule["patterns"]
+            for rule in self.policy["rules"]
+            if rule["id"] == "upload-scan-gate-formal-model"
+        )
+        assert workflow_patterns == set(planner_patterns)
+
+        model_job = ci["jobs"][MODEL_ACTIVITY]
+        assert _needs_list(model_job) == ["changes"]
+        assert (
+            model_job["if"]
+            == "${{ needs.changes.outputs.verification_model == 'true' }}"
+        )
+        assert MODEL_ACTIVITY not in _needs_list(ci["jobs"]["pr-merge-gate"])
+
+    def test_dedicated_model_workflow_runs_weekly_or_manually(self) -> None:
+        scheduled = _load_yaml_mapping(WORKFLOWS / MODEL_WORKFLOW)
+        triggers = _workflow_triggers(scheduled)
+        assert set(triggers.keys()) == {"schedule", "workflow_dispatch"}
+        cron_entries = [entry["cron"] for entry in triggers["schedule"]]
+        assert cron_entries == ["0 4 * * 1"]
+
+    def test_both_model_jobs_preserve_failure_and_upload_logs(self) -> None:
+        for workflow, job_id in (
+            ("ci.yml", MODEL_ACTIVITY),
+            (MODEL_WORKFLOW, "model-check"),
+        ):
+            with self.subTest(workflow=workflow):
+                doc = _load_yaml_mapping(WORKFLOWS / workflow)
+                job = doc["jobs"][job_id]
+                assert job["timeout-minutes"] == 5
+
+                steps = job["steps"]
+                runner_command = f"bash scripts/verification/run-{MODEL_ACTIVITY}.sh"
+                runner_index = next(
+                    (
+                        i
+                        for i, step in enumerate(steps)
+                        if runner_command in step.get("run", "")
+                    ),
+                    None,
+                )
+                upload_index = next(
+                    (
+                        i
+                        for i, step in enumerate(steps)
+                        if str(step.get("uses", "")).startswith(
+                            "actions/upload-artifact@"
+                        )
+                    ),
+                    None,
+                )
+                assert runner_index is not None, "Model runner step is missing"
+                assert upload_index is not None, "Model evidence upload step is missing"
+                assert runner_index < upload_index
+
+                runner = steps[runner_index]
+                assert runner.get("shell") == "bash"
+                assert re.search(
+                    r"set -euo pipefail\s+"
+                    r"bash scripts/verification/run-upload-scan-gate-model\.sh\s+"
+                    r'2>&1\s*\|\s*tee\s+"?\$(\{RUNNER_TEMP\}|RUNNER_TEMP)/upload-scan-gate-model\.log"?',
+                    runner["run"],
+                )
+
+                upload = steps[upload_index]
+                assert upload.get("if") == "always()"
+                assert (
+                    upload["with"]["path"]
+                    == "${{ runner.temp }}/upload-scan-gate-model.log"
+                )
+                assert upload["with"]["retention-days"] == 30
 
 
     def test_e2e_script_mapping_matches_ci_triggered_jobs(self) -> None:
