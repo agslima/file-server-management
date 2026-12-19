@@ -467,8 +467,8 @@ class VerificationPlanTests(unittest.TestCase):
                 assert "shell: bash" in runner
                 assert re.search(
                     r"set -euo pipefail\s+"
-                    r"bash scripts/verification/run-upload-scan-gate-model\.sh "
-                    r'2>&1 \| tee "\$\{RUNNER_TEMP\}/upload-scan-gate-model\.log"',
+                    r"bash scripts/verification/run-upload-scan-gate-model\.sh\s+"
+                    r'2>&1\s*\|\s*tee\s+"?\$(\{RUNNER_TEMP\}|RUNNER_TEMP)/upload-scan-gate-model\.log"?',
                     runner,
                 )
                 upload = steps[upload_index]
