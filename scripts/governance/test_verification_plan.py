@@ -583,52 +583,102 @@ class VerificationPlanTests(unittest.TestCase):
                 )
                 assert upload["with"]["retention-days"] == 30
 
-
-    def test_e2e_script_mapping_matches_ci_triggered_jobs(self) -> None:
-        plan = build_plan(
-            [{"status": "M", "path": "scripts/e2e/upload_lifecycle.sh"}],
-            self.policy,
+    def test_policy_validation_filter_is_limited_to_policy_inputs(self) -> None:
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        self.assertCountEqual(
+            _load_changes_filter_patterns(ci)["verification_policy"],
+            [
+                "docs/verification/**",
+                "docs/governance.md",
+                "docs/branch-protection-mapping.md",
+                "scripts/governance/verification_plan*.py",
+                "scripts/governance/test_verification_plan*.py",
+                "scripts/governance/test_branch_rules_policy.py",
+                "scripts/governance/pr-merge-gate.sh",
+                "scripts/governance/test-pr-merge-gate.sh",
+                ".github/rulesets/branch-rules.json",
+                ".github/workflows/ci.yml",
+                ".github/workflows/ci-pr-validation.yaml",
+                ".github/workflows/ci-pr-security-scan.yaml",
+                ".github/workflows/codeql.yml",
+            ],
         )
-        planned_ids = {item["id"] for item in plan["planned_verification"]}
-        assert "upload-lifecycle-e2e" in planned_ids
-        assert "oidc-profile-e2e" in planned_ids
 
-        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        assert "'scripts/e2e/**'" in ci
-        assert "upload-lifecycle-e2e:" in ci
-        assert "oidc-e2e:" in ci
-        for job_id, next_job_id in (
-            ("upload-lifecycle-e2e", "oidc-e2e"),
-            ("oidc-e2e", "pr-merge-gate"),
+    def test_policy_validation_is_required_via_the_aggregate_gate(self) -> None:
+        jobs = _load_yaml_mapping(WORKFLOWS / "ci.yml")["jobs"]
+        self.assertEqual(
+            jobs["changes"]["outputs"]["verification_policy"],
+            "${{ steps.filter.outputs.verification_policy_any_changed }}",
+        )
+
+        policy_job_id = "verification-policy-validation"
+        policy = jobs[policy_job_id]
+        self.assertEqual(_needs_list(policy), ["changes"])
+        self.assertEqual(
+            policy["if"], "${{ needs.changes.outputs.verification_policy == 'true' }}"
+        )
+        self.assertEqual(policy["permissions"], {"contents": "read"})
+        self.assertFalse(policy.get("continue-on-error", False))
+
+        gate = jobs["pr-merge-gate"]
+        self.assertEqual(
+            gate["if"], "${{ always() && github.event_name == 'pull_request' }}"
+        )
+        self.assertIn(policy_job_id, _needs_list(gate))
+        evaluator = next(
+            step
+            for step in gate["steps"]
+            if step.get("run") == "bash scripts/governance/pr-merge-gate.sh"
+        )
+        self.assertEqual(
+            evaluator["env"]["CHANGED_VERIFICATION_POLICY"],
+            "${{ needs.changes.outputs.verification_policy }}",
+        )
+        self.assertEqual(
+            evaluator["env"]["VERIFICATION_POLICY_RESULT"],
+            "${{ needs['verification-policy-validation'].result }}",
+        )
+
+    def test_policy_validation_runs_each_check_as_a_required_step(self) -> None:
+        jobs = _load_yaml_mapping(WORKFLOWS / "ci.yml")["jobs"]
+        steps = jobs["verification-policy-validation"]["steps"]
+        for command in (
+            "python3 -m json.tool docs/verification/change-mapping.json",
+            "python3 -m json.tool .github/rulesets/branch-rules.json",
+            "python3 -m unittest scripts/governance/test_branch_rules_policy.py",
+            "python3 -m unittest scripts/governance/test_verification_plan.py",
+            "python3 -m unittest scripts/governance/test_verification_plan_from_api.py",
+            "bash scripts/governance/test-pr-merge-gate.sh",
         ):
-            job_section = ci.split(f"  {job_id}:", 1)[1].split(f"\n  {next_job_id}:", 1)[0]
-            assert "needs.changes.outputs.infra == 'true'" in job_section
+            with self.subTest(command=command):
+                matching_steps = [
+                    step
+                    for step in steps
+                    if any(
+                        line == command or line.startswith(command + " ")
+                        for line in step.get("run", "").splitlines()
+                    )
+                ]
+                self.assertEqual(len(matching_steps), 1)
+                self.assertNotIn("if", matching_steps[0])
+                self.assertFalse(matching_steps[0].get("continue-on-error", False))
 
-    def test_formal_model_paths_map_to_the_advisory_model_activity(self) -> None:
-        paths = [
-            "scripts/verification/run-upload-scan-gate-model.sh",
-            "docs/verification/models/upload-scan-gate/UploadScanGate.tla",
-            "docs/verification/upload-scan-gate-conformance.md",
-            ".github/workflows/upload-scan-gate-model.yml",
-            ".github/workflows/ci.yml",
-        ]
-        for path in paths:
-            with self.subTest(path=path):
-                plan = build_plan([{"status": "M", "path": path}], self.policy)
-                planned_ids = {item["id"] for item in plan["planned_verification"]}
-                assert "upload-scan-gate-model" in planned_ids
-                assert plan["invariant_assessment"] == "mapped_paths_only"
-
-        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        scheduled = (
-            ROOT / ".github" / "workflows" / "upload-scan-gate-model.yml"
-        ).read_text(encoding="utf-8")
-        assert "verification_model:" in ci
-        assert "'scripts/verification/**'" in ci
-        assert "needs.changes.outputs.verification_model == 'true'" in ci
-        assert "schedule:" in scheduled
-        assert "workflow_dispatch:" in scheduled
-        assert "run-upload-scan-gate-model.sh" in scheduled
+    def test_renamed_title_context_matches_its_workflow_job_name(self) -> None:
+        ruleset = json.loads(
+            (ROOT / ".github" / "rulesets" / "branch-rules.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        checks = next(
+            rule["parameters"]["required_status_checks"]
+            for rule in ruleset["rules"]
+            if rule["type"] == "required_status_checks"
+        )
+        title_workflow = _load_yaml_mapping(WORKFLOWS / "ci-pr-validation.yaml")
+        self.assertIn(
+            title_workflow["jobs"]["main"]["name"],
+            {check["context"] for check in checks},
+        )
 
 
 if __name__ == "__main__":

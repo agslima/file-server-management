@@ -81,19 +81,20 @@ assert_exit 0 "bot File Engine PR coverage exemption" \
   COVERAGE_RESULT=skipped LINT_GO_RESULT=success LEDGER_RESULT=success \
   CL020_E2E_RESULT=success UPLOAD_E2E_RESULT=success OIDC_E2E_RESULT=success
 
-# Verification policy validation is skipped for unrelated changes.
-assert_exit 0 "unrelated PR may skip verification policy validation" \
-  CHANGED_VERIFICATION_POLICY=false VERIFICATION_POLICY_RESULT=skipped
+# An applicable validation must succeed; an unrelated PR may also accept a skip.
+for result in success skipped failure cancelled ""; do
+  applicable_exit=1
+  unrelated_exit=1
+  case "$result" in
+    success) applicable_exit=0; unrelated_exit=0 ;;
+    skipped) unrelated_exit=0 ;;
+  esac
 
-# Planner, verification-policy, and ruleset changes require the targeted validation.
-assert_exit 0 "verification policy change requires successful targeted validation" \
-  CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=success
-
-assert_exit 1 "applicable verification policy validation unexpectedly skipped" \
-  CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=skipped
-
-assert_exit 1 "applicable verification policy validation failed" \
-  CHANGED_VERIFICATION_POLICY=true VERIFICATION_POLICY_RESULT=failure
+  assert_exit "$applicable_exit" "policy change with validation result=${result:-missing}" \
+    CHANGED_VERIFICATION_POLICY=true "VERIFICATION_POLICY_RESULT=$result"
+  assert_exit "$unrelated_exit" "unrelated PR with validation result=${result:-missing}" \
+    CHANGED_VERIFICATION_POLICY=false "VERIFICATION_POLICY_RESULT=$result"
+done
 
 # Always-on documentation governance cannot be skipped or failed.
 assert_exit 1 "Doc Drift Check failure" \
