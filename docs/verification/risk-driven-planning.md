@@ -54,7 +54,7 @@ Each planned activity carries an availability classification:
 - `partial_manual`: a human review or limited test is needed because automation is incomplete.
 - `manual_required`: the activity is a human review/assurance obligation.
   
-The planner reports availability; it does not assert that any activity ran for the current PR. The CI report must distinguish recommendations from actual workflow outcomes. In particular, fuzz and mutation campaigns are advisory, coverage is diagnostic, and formal-model/conformance automation is not established.
+The planner reports availability; it does not assert that any activity ran for the current PR. The CI report must distinguish recommendations from actual workflow outcomes. Fuzzing, mutation analysis, and the upload scan-gate model are advisory; coverage is diagnostic. The model-check job validates only the bounded TLA+ model and its negative control. It does not automate Go/PHP implementation-conformance verification. See Evidence Operations (evidence-operations.md) for ownership, failure handling, reruns, timeouts, and artifact retention.
 
 ## Rollout and safety boundaries
 
