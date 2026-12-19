@@ -86,8 +86,8 @@ class BranchRulesPolicyTests(unittest.TestCase):
         )
 
     def test_governance_documents_list_only_the_required_contexts(self) -> None:
-        governance = self.governance.split("## Required merge checks\n", 1)[1]
-        mapping = self.mapping.split("## Required status checks\n", 1)[1]
+        governance = self.governance.replace("\r\n", "\n").split("## Required merge checks\n", 1)[1]
+        mapping = self.mapping.replace("\r\n", "\n").split("## Required status checks\n", 1)[1]
         self.assertCountEqual(
             re.findall(r"(?m)^\d+\. `([^`]+)`\s*$", governance.split("\n## ", 1)[0]),
             EXPECTED_CONTEXTS,
