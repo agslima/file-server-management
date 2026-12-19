@@ -550,16 +550,23 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Install UV
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "scripts/uv.lock"
+      - name: Install PyYaml
+        run: uv sync --project scripts --locked --no-install-project --no-build --only-group yaml
       - name: Validate JSON policy files
         run: |
-          python3 -m json.tool docs/verification/change-mapping.json > /dev/null
-          python3 -m json.tool .github/rulesets/branch-rules.json > /dev/null
+          uv run --project scripts --no-sync python -m  json.tool docs/verification/change-mapping.json > /dev/null
+          uv run --project scripts --no-sync python -m  json.tool .github/rulesets/branch-rules.json > /dev/null
       - name: Validate required-check manifest and governance documentation
-        run: python3 -m unittest scripts/governance/test_branch_rules_policy.py -v
+        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_branch_rules_policy.py -v
       - name: Run planner policy and API adapter tests
         run: |
-          python3 -m unittest scripts/governance/test_verification_plan.py -v
-          python3 -m unittest scripts/governance/test_verification_plan_from_api.py -v
+          uv run --project scripts --no-sync python -m unittest scripts.governance.test_verification_plan -v
+          uv run --project scripts --no-sync python -m unittest scripts.governance.test_verification_plan_from_api -v
       - name: Run aggregate merge-gate tests
         run: bash scripts/governance/test-pr-merge-gate.sh
 
