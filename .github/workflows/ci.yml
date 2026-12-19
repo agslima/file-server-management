@@ -593,14 +593,23 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install UV
+        uses: astral-sh/setup-uv@v5 # v5.0.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: "scripts/uv.lock"
+      
+      - name: Install PyYaml
+        run: uv sync --project scripts --locked --no-install-project --only-group yaml
+
       - name: Validate mapping policy
-        run: python3 -m json.tool docs/verification/change-mapping.json > /dev/null
+        run: uv run --project scripts --no-sync python -m json.tool docs/verification/change-mapping.json > /dev/null
 
       - name: Run planner adversarial tests
-        run: python3 -m unittest scripts/governance/test_verification_plan.py -v
+        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan.py -v
 
       - name: Run GitHub API planner adapter tests
-        run: python3 -m unittest scripts/governance/test_verification_plan_from_api.py -v
+        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan_from_api.py -v
 
       - name: Generate deterministic verification plan
         shell: bash
@@ -609,7 +618,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          python3 scripts/governance/verification_plan.py \
+          uv run --project scripts --no-sync python -m governance.verification_plan \
             --base "${PR_BASE}" \
             --head "${PR_HEAD}" \
             --output-json "${RUNNER_TEMP}/verification-plan.json" \
