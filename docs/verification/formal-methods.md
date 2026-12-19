@@ -148,11 +148,10 @@ Stage 4 is complete when:
 
 Formal modeling, proof, and implementation-conformance work are subsequent activities selected by risk and design maturity.
 
-
 ## 10. Stage 6E pilot: upload scan-gate
 
 The first bounded model is documented in [Upload Scan-Gate Model and Implementation Conformance](upload-scan-gate-conformance.md). It selects TLA+/TLC for the finite scan-to-promotion transition system under INV-LIFECYCLE, with INV-MUTATION as a related boundary.
 
-The pilot runs a positive bounded model and a negative control that removes content-version binding and must produce a stale-verdict counterexample. The run is advisory and is not a required merge check. Its implementation-conformance argument explicitly records that the current scanner port does not bind a verdict to a digest/version and that the deployment policy defaults to scan-gating disabled unless configured.
+The pilot runs a positive bounded model and a negative control that removes content-version binding and must produce a stale-verdict counterexample. On pull requests, the CI job runs only when the model, runner, conformance document, or relevant workflow paths change; a separate workflow runs weekly and supports manual dispatch. Both paths are advisory, have a five-minute job timeout, and upload the model log for 30 days. Neither is a required merge check. Its implementation-conformance argument explicitly records that the current scanner port does not bind a verdict to a digest/version and that the deployment policy defaults to scan-gating disabled unless configured.
 
 This selection does not make TLA+ the mandatory repository-wide formal method. Future pilots must justify their method and scope independently.

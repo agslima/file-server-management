@@ -162,6 +162,11 @@
       "label": "Review implementation evidence against invariant assumptions",
       "availability": "manual_required",
       "source": "docs/verification/formal-methods.md"
+    },
+    "upload-scan-gate-model": {
+      "label": "Bounded upload scan-gate formal model and negative control",
+      "availability": "automated_advisory",
+      "source": ".github/workflows/ci.yml — path-scoped PR job; .github/workflows/upload-scan-gate-model.yml — weekly/manual"
     }
   },
   "rules": [
@@ -458,7 +463,8 @@
         "docs/verification/gauntlet.md",
         "docs/verification/formal-methods.md",
         "docs/verification/adversarial-review.md",
-        "docs/verification/agent-workflows.md"
+        "docs/verification/agent-workflows.md",
+        "docs/verification/evidence-operations.md"
       ],
       "risk_profile": "R2",
       "invariants": [],
@@ -482,6 +488,29 @@
       ],
       "areas": [
         "governance"
+      ]
+    },
+    {
+      "id": "upload-scan-gate-formal-model",
+      "patterns": [
+        "scripts/verification/**",
+        "docs/verification/models/upload-scan-gate/**",
+        "docs/verification/upload-scan-gate-conformance.md",
+        ".github/workflows/upload-scan-gate-model.yml",
+        ".github/workflows/ci.yml"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-LIFECYCLE",
+        "INV-MUTATION"
+      ],
+      "check_ids": [
+        "upload-scan-gate-model"
+      ],
+      "areas": [
+        "governance",
+        "file-engine",
+        "upload"
       ]
     },
     {
@@ -552,7 +581,23 @@
         "infra/**",
         "deploy/**",
         "k8s/**",
-        "terraform/**",
+        "terraform/**"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-MUTATION"
+      ],
+      "check_ids": [
+        "security-scan",
+        "supply-chain-validation"
+      ],
+      "areas": [
+        "infrastructure"
+      ]
+    },
+    {
+      "id": "ci-e2e-trigger-paths",
+      "patterns": [
         "scripts/e2e/**",
         "scripts/drills/**"
       ],
@@ -563,7 +608,9 @@
       "check_ids": [
         "security-scan",
         "supply-chain-validation",
-        "ci-integration-e2e"
+        "ci-integration-e2e",
+        "oidc-profile-e2e",
+        "upload-lifecycle-e2e"
       ],
       "areas": [
         "infrastructure"

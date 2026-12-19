@@ -4,6 +4,8 @@
 ├── LICENSE
 ├── Makefile
 ├── README.md
+├── artifacts
+│   └── sbom
 ├── backend
 │   ├── AGENTS.md
 │   ├── Dockerfile
@@ -45,7 +47,6 @@
 │       └── Unit
 │           ├── ControllersTest.php
 │           └── TraceHeadersTest.php
-├── branch-rules.json
 ├── docker-compose.yml
 ├── docs
 │   ├── README.md
@@ -111,14 +112,27 @@
 │   ├── tree.md
 │   └── verification
 │       ├── README.md
+│       ├── acceptance-scenarios
+│       │   └── upload-lifecycle.feature
 │       ├── adversarial-review.md
 │       ├── agent-workflows.md
+│       ├── behavioral-acceptance.md
+│       ├── change-mapping.json
+│       ├── evidence-operations.md
 │       ├── formal-invariants.md
 │       ├── formal-methods.md
 │       ├── gauntlet.md
 │       ├── invariants.md
-│       └── risk-profiles.md
-├── env
+│       ├── models
+│       │   └── upload-scan-gate
+│       │       ├── UploadScanGate.cfg
+│       │       ├── UploadScanGate.negative.cfg
+│       │       └── UploadScanGate.tla
+│       ├── pr-label-catalog.json
+│       ├── pr-labeling.md
+│       ├── risk-driven-planning.md
+│       ├── risk-profiles.md
+│       └── upload-scan-gate-conformance.md
 ├── file-engine
 │   ├── AGENTS.md
 │   ├── Dockerfile
@@ -395,6 +409,7 @@
 │   └── nginx.conf
 ├── observability
 │   └── otel-collector-config.yaml
+├── pyproject.toml
 ├── scripts
 │   ├── backup_restore_simulation.sh
 │   ├── check-api-compatibility.sh
@@ -430,6 +445,7 @@
 │   ├── generate_tenant_compliance_packet.sh
 │   ├── go-metrics.sh
 │   ├── governance
+│   │   ├── __pycache__
 │   │   ├── architecture-conformance-check.sh
 │   │   ├── check-owners-governance.sh
 │   │   ├── check-reviewer-continuity.sh
@@ -439,8 +455,17 @@
 │   │   ├── generate-threat-model-diff-prompt.sh
 │   │   ├── generate_tenant_compliance_packet.sh
 │   │   ├── pr-merge-gate.sh
+│   │   ├── pr_label_plan.py
+│   │   ├── pr_label_reconcile.py
 │   │   ├── test-doc-drift-check.sh
-│   │   └── test-pr-merge-gate.sh
+│   │   ├── test-pr-merge-gate.sh
+│   │   ├── test_pr_label_catalog.py
+│   │   ├── test_pr_label_plan.py
+│   │   ├── test_pr_label_reconcile.py
+│   │   ├── test_verification_plan.py
+│   │   ├── test_verification_plan_from_api.py
+│   │   ├── verification_plan.py
+│   │   └── verification_plan_from_api.py
 │   ├── integrity_verify_job.sh
 │   ├── k8s
 │   │   └── kind_smoke.sh
@@ -448,16 +473,20 @@
 │   ├── lib
 │   │   └── utils.sh
 │   ├── security
+│   │   ├── artifacts
+│   │   │   └── sbom
 │   │   └── supply-chain
 │   │       └── supply-chain-checks.sh
 │   ├── security-regression-suite.sh
 │   ├── sustainability-metrics.sh
 │   ├── validate-alert-rules.sh
 │   ├── validate-observability-assets.sh
+│   ├── verification
+│   │   └── run-upload-scan-gate-model.sh
 │   ├── wait-for-http.sh
 │   └── wait-for-oidc-token.sh
 ├── sonar-project.properties
 └── tests
     └── test_ci_pr_security_scan_change_detection.py
 
-109 directories, 352 files
+117 directories, 373 files
