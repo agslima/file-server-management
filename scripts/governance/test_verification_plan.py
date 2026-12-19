@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
 
@@ -31,17 +33,44 @@ MODEL_ACTIVITY = "upload-scan-gate-model"
 MODEL_WORKFLOW = f"{MODEL_ACTIVITY}.yml"
 
 
-def yaml_block(document: str, key: str, indent: int) -> str:
-    """Read a known workflow key and its indented body without a YAML dependency."""
-    match = re.search(rf"^ {{{indent}}}{re.escape(key)}:", document, re.MULTILINE)
-    assert match is not None, f"Missing workflow key: {key}"
-    header, *body = document[match.start():].splitlines()
-    block = [header]
-    for line in body:
-        if line.strip() and not line.startswith(" " * (indent + 1)):
-            break
-        block.append(line)
-    return "\n".join(block)
+def _load_yaml_mapping(path: Path) -> dict[str, Any]:
+    """Load a workflow YAML file as a mapping."""
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict), f"Expected YAML mapping in {path}"
+    return loaded
+
+
+def _workflow_triggers(workflow_doc: dict[str, Any]) -> dict[str, Any]:
+    """Return workflow triggers, accounting for PyYAML's YAML 1.1 `on` -> True key."""
+    triggers = workflow_doc.get("on")
+    if triggers is None:
+        triggers = workflow_doc.get(True)
+    assert isinstance(triggers, dict), "Expected workflow triggers mapping"
+    return triggers
+
+
+def _load_changes_filter_patterns(ci_doc: dict[str, Any]) -> dict[str, list[str]]:
+    """Parse the nested `files_yaml` block from the `changes` job filter step."""
+    steps = ci_doc["jobs"]["changes"]["steps"]
+    filter_step = next(
+        (step for step in steps if isinstance(step, dict) and "files_yaml" in step.get("with", {})),
+        None,
+    )
+    assert filter_step is not None, "Missing files_yaml filter step in changes job"
+    parsed = yaml.safe_load(filter_step["with"]["files_yaml"])
+    assert isinstance(parsed, dict), "Expected files_yaml to parse into a mapping"
+    return parsed
+
+
+def _needs_list(job: dict[str, Any]) -> list[str]:
+    """Normalize a GitHub Actions `needs` field into a list of job IDs."""
+    needs = job.get("needs")
+    if needs is None:
+        return []
+    if isinstance(needs, str):
+        return [needs]
+    assert isinstance(needs, list), "Expected needs to be a string or list"
+    return needs
 
 
 class VerificationPlanTests(unittest.TestCase):
@@ -363,15 +392,20 @@ class VerificationPlanTests(unittest.TestCase):
             with self.subTest(path=path):
                 plan = build_plan([{"status": "M", "path": path}], self.policy)
                 planned_ids = {item["id"] for item in plan["planned_verification"]}
-                assert {"upload-lifecycle-e2e", "oidc-profile-e2e", "ci-integration-e2e"} <= planned_ids
+                assert {
+                    "upload-lifecycle-e2e",
+                    "oidc-profile-e2e",
+                    "ci-integration-e2e",
+                } <= planned_ids
                 assert plan["unmapped_paths"] == []
 
-        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        filter_config = yaml_block(yaml_block(ci, "changes", 2), "files_yaml", 10)
-        assert "              - 'scripts/e2e/**'" in yaml_block(filter_config, "infra", 12).splitlines()
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        filters = _load_changes_filter_patterns(ci)
+        assert "scripts/e2e/**" in filters["infra"]
+
         for job_id in ("upload-lifecycle-e2e", "oidc-e2e"):
             with self.subTest(job=job_id):
-                condition = yaml_block(yaml_block(ci, job_id, 2), "if", 4)
+                condition = ci["jobs"][job_id]["if"]
                 assert "needs.changes.outputs.infra == 'true'" in condition
 
     def test_infrastructure_deployment_paths_exclude_ci_gated_e2e_checks(self) -> None:
@@ -397,11 +431,14 @@ class VerificationPlanTests(unittest.TestCase):
             [{"status": "M", "path": "scripts/e2e/run_oidc_profile.sh"}], self.policy
         )
         planned_ids = {item["id"] for item in plan["planned_verification"]}
-        assert {"ci-integration-e2e", "oidc-profile-e2e", "upload-lifecycle-e2e"}.issubset(
-            planned_ids
-        )
+        assert {
+            "ci-integration-e2e",
+            "oidc-profile-e2e",
+            "upload-lifecycle-e2e",
+        }.issubset(planned_ids)
         matched = plan["classified_paths"][0]["matched_rule_ids"]
         assert "ci-e2e-trigger-paths" in matched
+
     def test_formal_model_paths_map_to_the_advisory_model_activity(self) -> None:
         paths = [
             "scripts/verification/run-upload-scan-gate-model.sh",
@@ -432,7 +469,9 @@ class VerificationPlanTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 plan = build_plan([{"status": "M", "path": path}], self.policy)
-                assert MODEL_ACTIVITY not in {item["id"] for item in plan["planned_verification"]}
+                assert MODEL_ACTIVITY not in {
+                    item["id"] for item in plan["planned_verification"]
+                }
 
     def test_evidence_operations_is_mapped_as_verification_policy(self) -> None:
         plan = build_plan(
@@ -443,48 +482,61 @@ class VerificationPlanTests(unittest.TestCase):
         assert plan["risk_profile"] == "R2"
         assert plan["affected_areas"] == ["governance"]
         assert plan["affected_invariants"] == []
-        assert "doc-drift-check" in {item["id"] for item in plan["planned_verification"]}
+        assert "doc-drift-check" in {
+            item["id"] for item in plan["planned_verification"]
+        }
 
     def test_model_ci_filter_matches_planner_and_keeps_job_advisory(self) -> None:
-        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        changes = yaml_block(ci, "changes", 2)
-        assert "verification_model: ${{ steps.filter.outputs.verification_model_any_changed }}" in yaml_block(
-            changes, "outputs", 4
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        changes = ci["jobs"]["changes"]
+        assert (
+            changes["outputs"]["verification_model"]
+            == "${{ steps.filter.outputs.verification_model_any_changed }}"
         )
-        filter_config = yaml_block(changes, "files_yaml", 10)
-        model_filter = yaml_block(filter_config, "verification_model", 12)
-        workflow_patterns = set(re.findall(r"^\s+- '([^']+)'$", model_filter, re.MULTILINE))
+
+        filters = _load_changes_filter_patterns(ci)
+        workflow_patterns = set(filters["verification_model"])
         planner_patterns = next(
-            rule["patterns"] for rule in self.policy["rules"] if rule["id"] == "upload-scan-gate-formal-model"
+            rule["patterns"]
+            for rule in self.policy["rules"]
+            if rule["id"] == "upload-scan-gate-formal-model"
         )
         assert workflow_patterns == set(planner_patterns)
 
-        model = yaml_block(ci, MODEL_ACTIVITY, 2)
-        assert yaml_block(model, "needs", 4).strip() == "needs: changes"
-        assert yaml_block(model, "if", 4).strip() == "if: ${{ needs.changes.outputs.verification_model == 'true' }}"
-        gate_dependencies = yaml_block(yaml_block(ci, "pr-merge-gate", 2), "needs", 4)
-        assert MODEL_ACTIVITY not in gate_dependencies
+        model_job = ci["jobs"][MODEL_ACTIVITY]
+        assert _needs_list(model_job) == ["changes"]
+        assert (
+            model_job["if"]
+            == "${{ needs.changes.outputs.verification_model == 'true' }}"
+        )
+        assert MODEL_ACTIVITY not in _needs_list(ci["jobs"]["pr-merge-gate"])
 
     def test_dedicated_model_workflow_runs_weekly_or_manually(self) -> None:
-        scheduled = (WORKFLOWS / MODEL_WORKFLOW).read_text(encoding="utf-8")
-        triggers = yaml_block(scheduled, "on", 0)
-        assert set(re.findall(r"^  (\w+):", triggers, re.MULTILINE)) == {"schedule", "workflow_dispatch"}
-        cron_entries = re.findall(r"^\s+- cron: '([^']+)'", yaml_block(triggers, "schedule", 2), re.MULTILINE)
+        scheduled = _load_yaml_mapping(WORKFLOWS / MODEL_WORKFLOW)
+        triggers = _workflow_triggers(scheduled)
+        assert set(triggers.keys()) == {"schedule", "workflow_dispatch"}
+        cron_entries = [entry["cron"] for entry in triggers["schedule"]]
         assert cron_entries == ["0 4 * * 1"]
 
     def test_both_model_jobs_preserve_failure_and_upload_logs(self) -> None:
         for workflow, job_id in (("ci.yml", MODEL_ACTIVITY), (MODEL_WORKFLOW, "model-check")):
             with self.subTest(workflow=workflow):
-                job = yaml_block((WORKFLOWS / workflow).read_text(encoding="utf-8"), job_id, 2)
-                assert yaml_block(job, "timeout-minutes", 4).strip() == "timeout-minutes: 5"
-                steps = re.split(r"^      - ", yaml_block(job, "steps", 4), flags=re.MULTILINE)
+                doc = _load_yaml_mapping(WORKFLOWS / workflow)
+                job = doc["jobs"][job_id]
+                assert job["timeout-minutes"] == 5
+
+                steps = job["steps"]
                 runner_command = f"bash scripts/verification/run-{MODEL_ACTIVITY}.sh"
                 runner_index = next(
-                    (i for i, step in enumerate(steps) if runner_command in step),
+                    (i for i, step in enumerate(steps) if runner_command in step.get("run", "")),
                     None,
                 )
                 upload_index = next(
-                    (i for i, step in enumerate(steps) if "uses: actions/upload-artifact@" in step),
+                    (
+                        i
+                        for i, step in enumerate(steps)
+                        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+                    ),
                     None,
                 )
                 assert runner_index is not None, "Model runner step is missing"
@@ -492,17 +544,18 @@ class VerificationPlanTests(unittest.TestCase):
                 assert runner_index < upload_index
 
                 runner = steps[runner_index]
-                assert "shell: bash" in runner
+                assert runner.get("shell") == "bash"
                 assert re.search(
                     r"set -euo pipefail\s+"
                     r"bash scripts/verification/run-upload-scan-gate-model\.sh\s+"
                     r'2>&1\s*\|\s*tee\s+"?\$(\{RUNNER_TEMP\}|RUNNER_TEMP)/upload-scan-gate-model\.log"?',
-                    runner,
+                    runner["run"],
                 )
+
                 upload = steps[upload_index]
-                assert "if: always()" in upload
-                assert "path: ${{ runner.temp }}/upload-scan-gate-model.log" in upload
-                assert re.search(r"^\s+retention-days: 30$", upload, re.MULTILINE)
+                assert upload.get("if") == "always()"
+                assert upload["with"]["path"] == "${{ runner.temp }}/upload-scan-gate-model.log"
+                assert upload["with"]["retention-days"] == 30
 
 
 if __name__ == "__main__":
