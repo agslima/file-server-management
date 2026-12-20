@@ -186,6 +186,7 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
           EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
           COMMENT_PATH: ${{ runner.temp }}/pr-comment.md
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
@@ -201,8 +202,9 @@ jobs:
               throw new Error('Generated comment is missing its stable ownership marker.');
             }
 
-            // The App token's authenticated identity is the authority for bot ownership.
-            const bot = await github.rest.users.getAuthenticated();
+            // The token action exposes the installed App slug; comments must be authored by
+            // that App's bot account, not merely contain the marker.
+            const expectedBotLogin = process.env.APP_SLUG + '[bot]';
             const current = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
             if (current.data.state !== 'open' ||
                 current.data.head.sha !== expectedHead ||
@@ -215,7 +217,8 @@ jobs:
             });
             const owned = comments
               .filter(comment =>
-                comment.user?.id === bot.data.id &&
+                comment.user?.type === 'Bot' &&
+                comment.user?.login === expectedBotLogin &&
                 typeof comment.body === 'string' &&
                 comment.body.includes(marker)
               )
