@@ -88,6 +88,11 @@ for result in success skipped failure cancelled ""; do
   case "$result" in
     success) applicable_exit=0; unrelated_exit=0 ;;
     skipped) unrelated_exit=0 ;;
+    failure|cancelled|"") ;;
+    *)
+      echo "Unexpected result: '$result'" >&2
+      exit 1
+      ;;
   esac
 
   assert_exit "$applicable_exit" "policy change with validation result=${result:-missing}" \
