@@ -121,7 +121,7 @@ jobs:
               return value[:12] if value else "not supplied"
 
           def safe_cell(value):
-              return str(value).replace("|", "\\|").replace("\\r", " ").replace("\\n", " ")
+              return str(value).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
           lines = [
               "<!-- fsm-verification-plan-comment -->",
