@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 RULESET_PATH = ROOT / ".github" / "rulesets" / "branch-rules.json"
@@ -23,8 +24,14 @@ EXPECTED_CONTEXTS = [
 
 
 class BranchRulesPolicyTests(unittest.TestCase):
+    ruleset: dict[str, Any]
+    governance: str
+    mapping: str
+    ci: str
+
     @classmethod
     def setUpClass(cls) -> None:
+        super().setUpClass()
         cls.ruleset = json.loads(RULESET_PATH.read_text(encoding="utf-8"))
         cls.governance = (ROOT / "docs/governance.md").read_text(encoding="utf-8")
         cls.mapping = (ROOT / "docs/branch-protection-mapping.md").read_text(
@@ -34,7 +41,8 @@ class BranchRulesPolicyTests(unittest.TestCase):
 
     def test_required_status_contexts_match_the_intended_eight(self) -> None:
         rules = [
-            item for item in self.ruleset["rules"]
+            item
+            for item in self.ruleset["rules"]
             if item.get("type") == "required_status_checks"
         ]
         self.assertEqual(len(rules), 1)

@@ -78,6 +78,25 @@ def _needs_list(job: dict[str, Any]) -> list[str]:
     return needs
 
 
+def _normalized_run_lines(step: dict[str, Any]) -> list[str]:
+    run_script = step.get("run")
+    if not isinstance(run_script, str):
+        return []
+    normalized: list[str] = []
+    for raw_line in run_script.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        line = re.sub(
+            r"^uv run(?:\s+--project\s+\S+|\s+--no-sync|\s+--locked)*\s+",
+            "",
+            line,
+        )
+        line = re.sub(r"^python(?=\s+-)", "python3", line)
+        normalized.append(line)
+    return normalized
+
+
 class VerificationPlanTests(unittest.TestCase):
     policy: dict[str, Any]
 
@@ -291,23 +310,23 @@ class VerificationPlanTests(unittest.TestCase):
         assert "unmapped\\|path\u02cbname\\nsecond-line" in summary
 
     def test_name_status_parser_rejects_non_utf8_path(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_name_status(b"M\0\xff\0")
 
     def test_name_status_parser_rejects_truncated_rename(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_name_status(b"R100\0only-one-path\0")
 
     def test_name_status_parser_rejects_malformed_rename_status(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_name_status(b"R\\0old.go\\0new.go\\0")
 
     def test_name_status_parser_rejects_unknown_status(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_name_status(b"Z\0path.txt\0")
 
     def test_invalid_repository_path_fails_closed(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             build_plan([{"status": "M", "path": "../outside.txt"}], self.policy)
 
     def test_resolve_repo_path_rejects_paths_outside_policy_dir(self) -> None:
@@ -326,7 +345,7 @@ class VerificationPlanTests(unittest.TestCase):
         for bad_path in bad_paths:
             with (
                 self.subTest(path=bad_path),
-                self.assertRaises(PlanError),  # noqa: PT027
+                self.assertRaises(PlanError),
             ):
                 _resolve_repo_path(bad_path, "Mapping policy")
 
@@ -367,7 +386,7 @@ class VerificationPlanTests(unittest.TestCase):
                     )
                     with (
                         self.subTest(catalog=bad_catalog),
-                        self.assertRaisesRegex(  # noqa: PT027
+                        self.assertRaisesRegex(
                             PlanError, "canonical invariant catalogue"
                         ),
                     ):
@@ -375,16 +394,12 @@ class VerificationPlanTests(unittest.TestCase):
 
                 symlink_policy = policy_dir / "symlink-mapping.json"
                 symlink_policy.symlink_to(outside_file)
-                with self.assertRaisesRegex(  # noqa: PT027
-                    PlanError, "Unable to read Mapping policy"
-                ):
+                with self.assertRaisesRegex(PlanError, "Unable to read Mapping policy"):
                     load_policy("docs/verification/symlink-mapping.json")
 
                 symlink_dir = policy_dir / "nested"
                 symlink_dir.symlink_to(repo_root)
-                with self.assertRaisesRegex(  # noqa: PT027
-                    PlanError, "Unable to read Mapping policy"
-                ):
+                with self.assertRaisesRegex(PlanError, "Unable to read Mapping policy"):
                     load_policy("docs/verification/nested/secret.json")
 
                 valid_policy = policy_dir / "change-mapping.json"
@@ -656,7 +671,7 @@ class VerificationPlanTests(unittest.TestCase):
                     for step in steps
                     if any(
                         line == command or line.startswith(command + " ")
-                        for line in step.get("run", "").splitlines()
+                        for line in _normalized_run_lines(step)
                     )
                 ]
                 self.assertEqual(len(matching_steps), 1)
