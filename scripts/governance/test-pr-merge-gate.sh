@@ -21,6 +21,7 @@ base_env=(
   CL020_E2E_RESULT=skipped
   UPLOAD_E2E_RESULT=skipped
   OIDC_E2E_RESULT=skipped
+  VERIFICATION_POLICY_RESULT=skipped
   PR_AUTHOR_TYPE=User
 )
 
@@ -79,6 +80,26 @@ assert_exit 0 "bot File Engine PR coverage exemption" \
   CHANGED_FILE_ENGINE=true PR_AUTHOR_TYPE=Bot FILE_ENGINE_RESULT=success \
   COVERAGE_RESULT=skipped LINT_GO_RESULT=success LEDGER_RESULT=success \
   CL020_E2E_RESULT=success UPLOAD_E2E_RESULT=success OIDC_E2E_RESULT=success
+
+# An applicable validation must succeed; an unrelated PR may also accept a skip.
+for result in success skipped failure cancelled ""; do
+  applicable_exit=1
+  unrelated_exit=1
+  case "$result" in
+    success) applicable_exit=0; unrelated_exit=0 ;;
+    skipped) unrelated_exit=0 ;;
+    failure|cancelled|"") ;;
+    *)
+      echo "Unexpected result: '$result'" >&2
+      exit 1
+      ;;
+  esac
+
+  assert_exit "$applicable_exit" "policy change with validation result=${result:-missing}" \
+    CHANGED_VERIFICATION_POLICY=true "VERIFICATION_POLICY_RESULT=$result"
+  assert_exit "$unrelated_exit" "unrelated PR with validation result=${result:-missing}" \
+    CHANGED_VERIFICATION_POLICY=false "VERIFICATION_POLICY_RESULT=$result"
+done
 
 # Always-on documentation governance cannot be skipped or failed.
 assert_exit 1 "Doc Drift Check failure" \

@@ -94,13 +94,13 @@ class PRLabelPlanTests(unittest.TestCase):
         ):
             with (
                 self.subTest(plan=plan),
-                self.assertRaises(LabelPlanError),  # noqa: PT027
+                self.assertRaises(LabelPlanError),
             ):
                 build_label_plan(plan, 1, 1)
 
     def test_rejects_inconsistent_profile_and_level(self) -> None:
         plan = sample_plan(minimum_gauntlet_level="L2")
-        with self.assertRaises(LabelPlanError):  # noqa: PT027
+        with self.assertRaises(LabelPlanError):
             build_label_plan(plan, 1, 1)
 
     def test_rejects_non_report_only_or_unknown_planner(self) -> None:
@@ -110,7 +110,7 @@ class PRLabelPlanTests(unittest.TestCase):
         ):
             with (
                 self.subTest(plan=plan),
-                self.assertRaises(LabelPlanError),  # noqa: PT027
+                self.assertRaises(LabelPlanError),
             ):
                 build_label_plan(plan, 1, 1)
 
@@ -121,7 +121,7 @@ class PRLabelPlanTests(unittest.TestCase):
         ):
             with (
                 self.subTest(plan=plan),
-                self.assertRaises(LabelPlanError),  # noqa: PT027
+                self.assertRaises(LabelPlanError),
             ):
                 build_label_plan(plan, 1, 1)
 
@@ -129,7 +129,7 @@ class PRLabelPlanTests(unittest.TestCase):
         for additions in (-1, True):
             with (
                 self.subTest(additions=additions),
-                self.assertRaises(LabelPlanError),  # noqa: PT027
+                self.assertRaises(LabelPlanError),
             ):
                 size_label(additions, 0)
 
@@ -141,9 +141,7 @@ class PRLabelPlanTests(unittest.TestCase):
             assert resolved == Path(
                 "/home/runner/work/_temp/verification-plan.json"
             ).resolve(strict=False)
-            with self.assertRaisesRegex(  # noqa: PT027
-                LabelPlanError, "repository or temp directory"
-            ):
+            with self.assertRaisesRegex(LabelPlanError, "repository or temp directory"):
                 _resolve_plan_path("/home/runner/work/outside.json")
 
 

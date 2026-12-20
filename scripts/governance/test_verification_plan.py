@@ -78,6 +78,25 @@ def _needs_list(job: dict[str, Any]) -> list[str]:
     return needs
 
 
+def _normalized_run_lines(step: dict[str, Any]) -> list[str]:
+    run_script = step.get("run")
+    if not isinstance(run_script, str):
+        return []
+    normalized: list[str] = []
+    for raw_line in run_script.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        line = re.sub(
+            r"^uv run(?:\s+--project\s+\S+|\s+--no-sync|\s+--locked)*\s+",
+            "",
+            line,
+        )
+        line = re.sub(r"^python(?=\s+-)", "python3", line)
+        normalized.append(line)
+    return normalized
+
+
 class VerificationPlanTests(unittest.TestCase):
     policy: dict[str, Any]
 
@@ -291,23 +310,23 @@ class VerificationPlanTests(unittest.TestCase):
         assert "unmapped\\|path\u02cbname\\nsecond-line" in summary
 
     def test_name_status_parser_rejects_non_utf8_path(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_name_status(b"M\0\xff\0")
 
     def test_name_status_parser_rejects_truncated_rename(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_name_status(b"R100\0only-one-path\0")
 
     def test_name_status_parser_rejects_malformed_rename_status(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_name_status(b"R\\0old.go\\0new.go\\0")
 
     def test_name_status_parser_rejects_unknown_status(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_name_status(b"Z\0path.txt\0")
 
     def test_invalid_repository_path_fails_closed(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             build_plan([{"status": "M", "path": "../outside.txt"}], self.policy)
 
     def test_resolve_repo_path_rejects_paths_outside_policy_dir(self) -> None:
@@ -326,7 +345,7 @@ class VerificationPlanTests(unittest.TestCase):
         for bad_path in bad_paths:
             with (
                 self.subTest(path=bad_path),
-                self.assertRaises(PlanError),  # noqa: PT027
+                self.assertRaises(PlanError),
             ):
                 _resolve_repo_path(bad_path, "Mapping policy")
 
@@ -367,7 +386,7 @@ class VerificationPlanTests(unittest.TestCase):
                     )
                     with (
                         self.subTest(catalog=bad_catalog),
-                        self.assertRaisesRegex(  # noqa: PT027
+                        self.assertRaisesRegex(
                             PlanError, "canonical invariant catalogue"
                         ),
                     ):
@@ -375,16 +394,12 @@ class VerificationPlanTests(unittest.TestCase):
 
                 symlink_policy = policy_dir / "symlink-mapping.json"
                 symlink_policy.symlink_to(outside_file)
-                with self.assertRaisesRegex(  # noqa: PT027
-                    PlanError, "Unable to read Mapping policy"
-                ):
+                with self.assertRaisesRegex(PlanError, "Unable to read Mapping policy"):
                     load_policy("docs/verification/symlink-mapping.json")
 
                 symlink_dir = policy_dir / "nested"
                 symlink_dir.symlink_to(repo_root)
-                with self.assertRaisesRegex(  # noqa: PT027
-                    PlanError, "Unable to read Mapping policy"
-                ):
+                with self.assertRaisesRegex(PlanError, "Unable to read Mapping policy"):
                     load_policy("docs/verification/nested/secret.json")
 
                 valid_policy = policy_dir / "change-mapping.json"
@@ -582,6 +597,103 @@ class VerificationPlanTests(unittest.TestCase):
                     == "${{ runner.temp }}/upload-scan-gate-model.log"
                 )
                 assert upload["with"]["retention-days"] == 30
+
+    def test_policy_validation_filter_is_limited_to_policy_inputs(self) -> None:
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        self.assertCountEqual(
+            _load_changes_filter_patterns(ci)["verification_policy"],
+            [
+                "docs/verification/**",
+                "docs/governance.md",
+                "docs/branch-protection-mapping.md",
+                "scripts/governance/verification_plan*.py",
+                "scripts/governance/test_verification_plan*.py",
+                "scripts/governance/test_branch_rules_policy.py",
+                "scripts/governance/pr-merge-gate.sh",
+                "scripts/governance/test-pr-merge-gate.sh",
+                ".github/rulesets/branch-rules.json",
+                ".github/workflows/ci.yml",
+                ".github/workflows/ci-pr-validation.yaml",
+                ".github/workflows/ci-pr-security-scan.yaml",
+                ".github/workflows/codeql.yml",
+            ],
+        )
+
+    def test_policy_validation_is_required_via_the_aggregate_gate(self) -> None:
+        jobs = _load_yaml_mapping(WORKFLOWS / "ci.yml")["jobs"]
+        self.assertEqual(
+            jobs["changes"]["outputs"]["verification_policy"],
+            "${{ steps.filter.outputs.verification_policy_any_changed }}",
+        )
+
+        policy_job_id = "verification-policy-validation"
+        policy = jobs[policy_job_id]
+        self.assertEqual(_needs_list(policy), ["changes"])
+        self.assertEqual(
+            policy["if"], "${{ needs.changes.outputs.verification_policy == 'true' }}"
+        )
+        self.assertEqual(policy["permissions"], {"contents": "read"})
+        self.assertFalse(policy.get("continue-on-error", False))
+
+        gate = jobs["pr-merge-gate"]
+        self.assertEqual(
+            gate["if"], "${{ always() && github.event_name == 'pull_request' }}"
+        )
+        self.assertIn(policy_job_id, _needs_list(gate))
+        evaluator = next(
+            step
+            for step in gate["steps"]
+            if step.get("run") == "bash scripts/governance/pr-merge-gate.sh"
+        )
+        self.assertEqual(
+            evaluator["env"]["CHANGED_VERIFICATION_POLICY"],
+            "${{ needs.changes.outputs.verification_policy }}",
+        )
+        self.assertEqual(
+            evaluator["env"]["VERIFICATION_POLICY_RESULT"],
+            "${{ needs['verification-policy-validation'].result }}",
+        )
+
+    def test_policy_validation_runs_each_check_as_a_required_step(self) -> None:
+        jobs = _load_yaml_mapping(WORKFLOWS / "ci.yml")["jobs"]
+        steps = jobs["verification-policy-validation"]["steps"]
+        for command in (
+            "python3 -m json.tool docs/verification/change-mapping.json",
+            "python3 -m json.tool .github/rulesets/branch-rules.json",
+            "python3 -m unittest scripts/governance/test_branch_rules_policy.py",
+            "python3 -m unittest scripts/governance/test_verification_plan.py",
+            "python3 -m unittest scripts/governance/test_verification_plan_from_api.py",
+            "bash scripts/governance/test-pr-merge-gate.sh",
+        ):
+            with self.subTest(command=command):
+                matching_steps = [
+                    step
+                    for step in steps
+                    if any(
+                        line == command or line.startswith(command + " ")
+                        for line in _normalized_run_lines(step)
+                    )
+                ]
+                self.assertEqual(len(matching_steps), 1)
+                self.assertNotIn("if", matching_steps[0])
+                self.assertFalse(matching_steps[0].get("continue-on-error", False))
+
+    def test_renamed_title_context_matches_its_workflow_job_name(self) -> None:
+        ruleset = json.loads(
+            (ROOT / ".github" / "rulesets" / "branch-rules.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        checks = next(
+            rule["parameters"]["required_status_checks"]
+            for rule in ruleset["rules"]
+            if rule["type"] == "required_status_checks"
+        )
+        title_workflow = _load_yaml_mapping(WORKFLOWS / "ci-pr-validation.yaml")
+        self.assertIn(
+            title_workflow["jobs"]["main"]["name"],
+            {check["context"] for check in checks},
+        )
 
 
 if __name__ == "__main__":

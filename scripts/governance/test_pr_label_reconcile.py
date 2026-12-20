@@ -72,41 +72,35 @@ class PRLabelReconciliationTests(unittest.TestCase):
         assert "backend" not in result["remove"]
 
     def test_stale_observed_head_is_rejected(self) -> None:
-        with self.assertRaisesRegex(  # noqa: PT027
-            ReconciliationError, "stale classification"
-        ):
+        with self.assertRaisesRegex(ReconciliationError, "stale classification"):
             build_reconciliation(PLAN, [], HEAD, "c" * 40)
 
     def test_plan_for_different_head_is_rejected(self) -> None:
-        with self.assertRaisesRegex(  # noqa: PT027
-            ReconciliationError, "stale classification"
-        ):
+        with self.assertRaisesRegex(ReconciliationError, "stale classification"):
             build_reconciliation(PLAN, [], "c" * 40, "c" * 40)
 
     def test_rejects_short_or_malformed_shas(self) -> None:
-        with self.assertRaises(ReconciliationError):  # noqa: PT027
+        with self.assertRaises(ReconciliationError):
             build_reconciliation(PLAN, [], "not-a-sha", HEAD)
 
     def test_rejects_non_advisory_or_malformed_plan(self) -> None:
         for bad_plan in ({**PLAN, "advisory": False}, {"schema_version": 2}):
             with (
                 self.subTest(plan=bad_plan),
-                self.assertRaises(ReconciliationError),  # noqa: PT027
+                self.assertRaises(ReconciliationError),
             ):
                 build_reconciliation(bad_plan, [], HEAD, HEAD)
 
     def test_rejects_desired_labels_outside_owned_namespaces(self) -> None:
         bad_plan = {**PLAN, "labels": ["bug"]}
-        with self.assertRaisesRegex(  # noqa: PT027
-            ReconciliationError, "outside bot-owned"
-        ):
+        with self.assertRaisesRegex(ReconciliationError, "outside bot-owned"):
             build_reconciliation(bad_plan, [], HEAD, HEAD)
 
     def test_rejects_duplicate_or_malformed_current_labels(self) -> None:
         for labels in (["bug", "bug"], [" "]):
             with (
                 self.subTest(labels=labels),
-                self.assertRaises(ReconciliationError),  # noqa: PT027
+                self.assertRaises(ReconciliationError),
             ):
                 build_reconciliation(PLAN, labels, HEAD, HEAD)
 

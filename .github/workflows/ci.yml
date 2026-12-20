@@ -28,11 +28,11 @@ jobs:
       monitoring: ${{ steps.filter.outputs.monitoring_any_changed }}
       ledger: ${{ steps.filter.outputs.ledger_any_changed }}
       verification_model: ${{ steps.filter.outputs.verification_model_any_changed }}
+      verification_policy: ${{ steps.filter.outputs.verification_policy_any_changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          
       - uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         id: filter
         with:
@@ -69,11 +69,25 @@ jobs:
               - 'docs/verification/upload-scan-gate-conformance.md'
               - '.github/workflows/ci.yml'
               - '.github/workflows/upload-scan-gate-model.yml'
-              
+            verification_policy:
+              - 'docs/verification/**'
+              - 'docs/governance.md'
+              - 'docs/branch-protection-mapping.md'
+              - 'scripts/governance/verification_plan*.py'
+              - 'scripts/governance/test_verification_plan*.py'
+              - 'scripts/governance/test_branch_rules_policy.py'
+              - 'scripts/governance/pr-merge-gate.sh'
+              - 'scripts/governance/test-pr-merge-gate.sh'
+              - '.github/rulesets/branch-rules.json'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/ci-pr-validation.yaml'
+              - '.github/workflows/ci-pr-security-scan.yaml'
+              - '.github/workflows/codeql.yml'
+
   backend:
     name: Test Backend
     needs: changes
-    if: ${{ needs.changes.outputs.backend == 'true' }} 
+    if: ${{ needs.changes.outputs.backend == 'true' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -149,7 +163,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -167,7 +180,6 @@ jobs:
 
       - name: Run known-working file-engine dev checks
         run: ./file-engine/scripts/dev.sh
-        
       - name: Run gateway route test (explicit)
         run: cd file-engine && go test -race ./internal/server -run TestGatewayCreateFolderAndGetTaskStatusRoutes -v
 
@@ -196,7 +208,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -211,7 +222,6 @@ jobs:
           key: ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-${{ hashFiles('file-engine/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-
-      
       - name: Generate File Engine coverage profile
         run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
 
@@ -263,7 +273,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      
       - name: Test documentation drift checker
         run: bash scripts/governance/test-doc-drift-check.sh
 
@@ -520,6 +529,41 @@ jobs:
         run: |
           ./scripts/e2e/run_oidc_profile.sh
 
+  verification-policy-validation:
+    name: Verification Policy Validation (conditional)
+    needs: changes
+    if: ${{ needs.changes.outputs.verification_policy == 'true' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install UV
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "scripts/uv.lock"
+      - name: Install PyYaml
+        run: |
+          uv sync --project scripts --locked --no-install-project --no-build --only-group yaml
+      - name: Validate JSON policy files
+        run: |
+          uv run --project scripts --no-sync python -m json.tool docs/verification/change-mapping.json > /dev/null
+          uv run --project scripts --no-sync python -m json.tool .github/rulesets/branch-rules.json > /dev/null
+      - name: Validate required-check manifest and governance documentation
+        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_branch_rules_policy.py -v
+      - name: Run planner policy and API adapter tests
+        run: |
+          uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan.py -v
+          uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan_from_api.py -v
+      - name: Run aggregate merge-gate tests
+        run: bash scripts/governance/test-pr-merge-gate.sh
+
   pr-merge-gate:
     name: PR Merge Gate
     if: ${{ always() && github.event_name == 'pull_request' }}
@@ -537,6 +581,7 @@ jobs:
       - sustainability-metrics
       - ledger-baseline
       - pre-e2e-gate
+      - verification-policy-validation
       - cl020-e2e
       - upload-lifecycle-e2e
       - oidc-e2e
@@ -557,6 +602,7 @@ jobs:
           CHANGED_AUTHZ: ${{ needs.changes.outputs.authz }}
           CHANGED_MONITORING: ${{ needs.changes.outputs.monitoring }}
           CHANGED_LEDGER: ${{ needs.changes.outputs.ledger }}
+          CHANGED_VERIFICATION_POLICY: ${{ needs.changes.outputs.verification_policy }}
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           BACKEND_RESULT: ${{ needs.backend.result }}
           LINT_BACKEND_RESULT: ${{ needs['lint-backend'].result }}
@@ -573,6 +619,7 @@ jobs:
           CL020_E2E_RESULT: ${{ needs['cl020-e2e'].result }}
           UPLOAD_E2E_RESULT: ${{ needs['upload-lifecycle-e2e'].result }}
           OIDC_E2E_RESULT: ${{ needs['oidc-e2e'].result }}
+          VERIFICATION_POLICY_RESULT: ${{ needs['verification-policy-validation'].result }}
         run: bash scripts/governance/pr-merge-gate.sh
 
   # Advisory planning only. This job is intentionally not a dependency of pr-merge-gate.
@@ -598,18 +645,19 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: "scripts/uv.lock"
-      
       - name: Install PyYaml
-        run: uv sync --project scripts --locked --no-install-project --no-build --only-group yaml
-
+        run: |
+          uv sync --project scripts --locked --no-install-project --no-build --only-group yaml
       - name: Validate mapping policy
-        run: uv run --project scripts --no-sync python -m json.tool docs/verification/change-mapping.json > /dev/null
+        run: |
+          uv run --project scripts --no-sync python -m json.tool docs/verification/change-mapping.json > /dev/null
 
       - name: Run planner adversarial tests
-        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan.py -v
-
+        run: |
+          uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan.py -v
       - name: Run GitHub API planner adapter tests
-        run: uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan_from_api.py -v
+        run: |
+          uv run --project scripts --no-sync python -m unittest scripts/governance/test_verification_plan_from_api.py -v
 
       - name: Generate deterministic verification plan
         shell: bash

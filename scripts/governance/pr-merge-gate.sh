@@ -43,10 +43,12 @@ CHANGED_INFRA="${CHANGED_INFRA:-false}"
 CHANGED_AUTHZ="${CHANGED_AUTHZ:-false}"
 CHANGED_MONITORING="${CHANGED_MONITORING:-false}"
 CHANGED_LEDGER="${CHANGED_LEDGER:-false}"
+CHANGED_VERIFICATION_POLICY="${CHANGED_VERIFICATION_POLICY:-false}"
 
 require_success "Change Detection" "${CHANGES_RESULT:-missing}"
 require_success "Doc Drift Check" "${DOC_DRIFT_RESULT:-missing}"
 require_success "Pre-E2E Gate" "${PRE_E2E_RESULT:-missing}"
+require_if_applicable "Verification Policy Validation" "$CHANGED_VERIFICATION_POLICY" "${VERIFICATION_POLICY_RESULT:-missing}"
 
 require_if_applicable "Test Backend" "$CHANGED_BACKEND" "${BACKEND_RESULT:-missing}"
 require_if_applicable "Lint Backend" "$CHANGED_BACKEND" "${LINT_BACKEND_RESULT:-missing}"

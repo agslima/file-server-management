@@ -2,7 +2,7 @@
 
 [//]: # (owner: Project Maintainers)
 [//]: # (review_cadence: Quarterly)
-[//]: # (last_reviewed: 2026-12-14)
+[//]: # (last_reviewed: 2026-12-18)
 
 This document maps the active `main` ruleset to the workflows that produce
 the required checks. The checked-in declarative snapshot is
@@ -17,10 +17,12 @@ This mapping describes only the checks enforced by the active branch ruleset. Pa
 
 ## Required status checks
 
+The checked-in ruleset manifest requires exactly these eight contexts. The live ruleset remains subject to the post-merge synchronization procedure below; this document does not imply that the live server-side configuration has already been updated.
+
 | Required context | Producer / enforcement | Policy |
 | :-- | :-- | :-- |
 | `PR Merge Gate` | `.github/workflows/ci.yml` → `PR Merge Gate` | Required aggregate of all applicable CI jobs, documentation governance, ledger baseline, and E2E results |
-| `title-check` | `.github/workflows/ci-pr-validation.yaml` → `title-check` | Required semantic PR title |
+| `Validate PR Title` | `.github/workflows/ci-pr-validation.yaml` → `Validate PR Title` | Required semantic PR title |
 | `Secret Scan (Gitleaks)` | `.github/workflows/ci-pr-security-scan.yaml` | Required on PRs; manual dispatch is non-blocking only |
 | `Trivy Gate (Dependencies)` | `.github/workflows/ci-pr-security-scan.yaml` | Required HIGH/CRITICAL dependency scan |
 | `Trivy Gate - Misconfig (IaC)` | `.github/workflows/ci-pr-security-scan.yaml` | Required HIGH/CRITICAL IaC scan |
@@ -50,10 +52,13 @@ individual jobs according to their changed-path predicates.
 | Auth/AuthZ paths | Security ownership metadata reference check |
 | Monitoring / observability | Platform ownership metadata reference check; Sustainability metrics |
 | `docs/capability-ledger.md` | Ledger Baseline Gate |
+| Verification planner/policy, merge-gate evaluator/tests, branch-rules manifest, or required-check producer workflows | Verification Policy Validation (conditional), evaluated by PR Merge Gate |
 | Other documentation | Always-on Doc Drift Check and governance checks |
 
 The aggregate fails if an applicable job is skipped, fails, is cancelled, or
-returns any result other than success. A path-scoped job may be skipped only
+returns any result other than success. The conditional Verification Policy
+Validation job is also evaluated by the aggregate when planner/policy, gate,
+ruleset, or required-check producer paths change. A path-scoped job may be skipped only
 when its path does not apply. File Engine coverage is exempt from the
 success requirement for bot-authored PRs because the workflow explicitly
 excludes those runs.
@@ -64,9 +69,11 @@ predicates, or E2E conditions must update the evaluator and this mapping in
 the same PR.
 
 
-## Report-only verification planning
+## Verification planning and policy validation
 
-The existing `.github/workflows/ci.yml` also runs `Verification Plan (report-only)` on pull requests. It publishes a deterministic change-to-risk/invariant plan and is intentionally **not** listed in the `PR Merge Gate` job's `needs` dependencies. It is not a required status context and does not alter the active ruleset. Its output is advisory planning evidence, not proof that any recommended activity ran or passed.
+The `.github/workflows/ci.yml` runs `Verification Plan (report-only)` on pull requests. It publishes a deterministic change-to-risk/invariant plan and remains advisory; it is not a required status context and is not execution evidence.
+
+A separate `Verification Policy Validation (conditional)` job runs only when planner/mapping policy, its tests, merge-gate evaluator, branch-rules manifest, governance documentation, or required-check producer workflows change. It validates JSON, planner/API-adapter tests, the exact required-check manifest contract, and aggregate-gate tests. It is a dependency of `PR Merge Gate`, so failure blocks a policy-changing PR without adding a ninth required status context. For unrelated PRs it is skipped and the aggregate accepts that skip.
 
 ## Documentation and ADR drift contract
 
@@ -121,13 +128,16 @@ After merging a change to this policy:
 1. Update the active `branch-rules` ruleset in GitHub Settings to match
    `.github/rulesets/branch-rules.json`.
 2. Confirm the live required contexts exactly match the eight entries in
-   **Required status checks** above.
-3. Confirm CodeQL's three distinct controls remain enabled: GHAS status,
+   **Required status checks** above. The last audit (2026-12-18) found 13 live
+   contexts; the five redundant individual CI contexts must be removed.
+3. Confirm the title context is exactly `Validate PR Title`, matching the
+   configured workflow job name; `title-check` is stale documentation.
+4. Confirm CodeQL's three distinct controls remain enabled: GHAS status,
    Actions matrix checks, and code-scanning alert thresholds.
-4. Verify a docs-only PR passes through `PR Merge Gate` without requiring
+5. Verify a docs-only PR passes through `PR Merge Gate` without requiring
    path-inapplicable code tests.
-5. Verify a File Engine PR cannot pass if File Engine Go Checks, lint,
+6. Verify a File Engine PR cannot pass if File Engine Go Checks, lint,
    applicable coverage, ledger baseline, or any applicable E2E job is skipped
    or fails.
-6. Confirm the single-maintainer limitation remains accurately disclosed.
-7. Update `last_reviewed` after the live ruleset has been verified.
+7. Confirm the single-maintainer limitation remains accurately disclosed.
+8. Update `last_reviewed` after the live ruleset has been verified.

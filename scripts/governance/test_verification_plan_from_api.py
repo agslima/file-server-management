@@ -71,28 +71,28 @@ class VerificationPlanFromAPITests(unittest.TestCase):
         assert "misc/new.go" in plan["unmapped_paths"]
 
     def test_rejects_unknown_status_instead_of_under_classifying(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_github_files([{"status": "copied", "filename": "copy.go"}])
 
     def test_rejects_missing_rename_source(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_github_files([{"status": "renamed", "filename": "new.go"}])
 
     def test_rejects_path_traversal(self) -> None:
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_github_files([{"status": "modified", "filename": "../outside.txt"}])
 
     def test_rejects_non_array_and_non_object_entries(self) -> None:
         for payload in ({"filename": "file.go"}, ["not-an-object"]):
             with (
                 self.subTest(payload=payload),
-                self.assertRaises(PlanError),  # noqa: PT027
+                self.assertRaises(PlanError),
             ):
                 parse_github_files(payload)
 
     def test_rejects_duplicate_file_records(self) -> None:
         item = {"status": "modified", "filename": "backend/app/File.php"}
-        with self.assertRaises(PlanError):  # noqa: PT027
+        with self.assertRaises(PlanError):
             parse_github_files([item, item])
 
     def test_fails_closed_at_github_api_3000_file_limit(self) -> None:
@@ -100,7 +100,7 @@ class VerificationPlanFromAPITests(unittest.TestCase):
             {"status": "modified", "filename": f"docs/file-{index}.md"}
             for index in range(MAX_GITHUB_PR_FILES)
         ]
-        with self.assertRaisesRegex(PlanError, "3000-file API limit"):  # noqa: PT027
+        with self.assertRaisesRegex(PlanError, "3000-file API limit"):
             parse_github_files(payload)
 
     def test_allows_artifact_paths_inside_runner_temp_and_rejects_outside(self) -> None:
@@ -111,9 +111,7 @@ class VerificationPlanFromAPITests(unittest.TestCase):
             assert resolved == Path("/home/runner/work/_temp/pr-files.json").resolve(
                 strict=False
             )
-            with self.assertRaisesRegex(  # noqa: PT027
-                PlanError, "repository or temp directory"
-            ):
+            with self.assertRaisesRegex(PlanError, "repository or temp directory"):
                 _resolve_artifact_path(
                     "/home/runner/work/outside.json", "GitHub PR files JSON"
                 )
