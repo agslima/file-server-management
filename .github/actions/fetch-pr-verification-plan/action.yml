@@ -1,0 +1,176 @@
+# .github/actions/fetch-pr-verification-plan/action.yml
+name: 'Fetch PR Metadata and Verification Plan'
+description: 'Reads PR file metadata via GitHub API (no PR-head checkout) and generates a verification plan JSON.'
+
+inputs:
+  pr-number:
+    description: 'Pull request number.'
+    required: true
+  base-sha:
+    description: 'Expected PR base commit SHA.'
+    required: true
+  expected-head-sha:
+    description: 'Expected PR head commit SHA.'
+    required: true
+  files-json-path:
+    description: 'Path under runner temp to write normalized PR files JSON.'
+    required: false
+    default: ''
+  plan-path:
+    description: 'Path under runner temp to write verification plan JSON.'
+    required: false
+    default: ''
+
+outputs:
+  additions:
+    description: 'Total PR additions.'
+    value: ${{ steps.metadata.outputs.additions }}
+  deletions:
+    description: 'Total PR deletions.'
+    value: ${{ steps.metadata.outputs.deletions }}
+  files-json-path:
+    description: 'Resolved path to normalized PR files JSON.'
+    value: ${{ steps.paths.outputs.files_json_path }}
+  plan-path:
+    description: 'Resolved path to verification plan JSON.'
+    value: ${{ steps.paths.outputs.plan_path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve temp artifact paths
+      id: paths
+      shell: bash
+      env:
+        INPUT_FILES_PATH: ${{ inputs.files-json-path }}
+        INPUT_PLAN_PATH: ${{ inputs.plan-path }}
+      run: |
+        set -euo pipefail
+        files_path="${INPUT_FILES_PATH:-${{ runner.temp }}/pr-files.json}"
+        plan_path="${INPUT_PLAN_PATH:-${{ runner.temp }}/verification-plan.json}"
+        {
+          echo "files_json_path=${files_path}"
+          echo "plan_path=${plan_path}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Read PR metadata and changed paths through GitHub API
+      id: metadata
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        EXPECTED_BASE_SHA: ${{ inputs.base-sha }}
+        EXPECTED_HEAD_SHA: ${{ inputs.expected-head-sha }}
+        FILES_JSON_PATH: ${{ steps.paths.outputs.files_json_path }}
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+          const pull_number = Number(process.env.PR_NUMBER);
+          const expectedHead = process.env.EXPECTED_HEAD_SHA;
+          const expectedBase = process.env.EXPECTED_BASE_SHA;
+
+          const pr = await github.rest.pulls.get({ owner, repo, pull_number });
+
+          if (pr.data.head.sha !== expectedHead || pr.data.base.sha !== expectedBase) {
+            throw new Error('PR refs changed before planning; refusing stale metadata.');
+          }
+
+          if (
+            !Number.isSafeInteger(pr.data.changed_files) ||
+            pr.data.changed_files < 0 ||
+            pr.data.changed_files >= 3000
+          ) {
+            throw new Error('PR file count is invalid or reaches GitHub API pagination limits.');
+          }
+
+          for (const field of ['additions', 'deletions']) {
+            if (!Number.isSafeInteger(pr.data[field]) || pr.data[field] < 0) {
+              throw new Error('GitHub returned invalid PR ' + field + ' metadata.');
+            }
+
+            core.setOutput(field, String(pr.data[field]));
+          }
+
+          const files = await github.paginate(github.rest.pulls.listFiles, {
+            owner,
+            repo,
+            pull_number,
+            per_page: 100,
+          });
+
+          if (files.length !== pr.data.changed_files || files.length >= 3000) {
+            throw new Error('GitHub changed-file response is incomplete or truncated.');
+          }
+
+          const current = await github.rest.pulls.get({ owner, repo, pull_number });
+
+          if (current.data.head.sha !== expectedHead || current.data.base.sha !== expectedBase) {
+            throw new Error('PR refs changed while reading file metadata; refusing stale plan.');
+          }
+
+          const normalized = files.map(file => ({
+            filename: file.filename,
+            status: file.status,
+            ...(file.previous_filename
+              ? { previous_filename: file.previous_filename }
+              : {}),
+          }));
+
+          // Validate the output path.
+          const filesJsonPath = process.env.FILES_JSON_PATH;
+
+          if (!filesJsonPath) {
+            throw new Error('FILES_JSON_PATH environment variable is required.');
+          }
+
+          // Ensure the parent directory exists.
+          const filesJsonDir = path.dirname(filesJsonPath);
+
+          fs.mkdirSync(filesJsonDir, {
+            recursive: true,
+            mode: 0o700,
+          });
+
+          // Open the target without following symbolic links.
+          // O_TRUNC allows overwriting existing files.
+          // O_CREAT creates the file if it does not exist.
+          // O_NOFOLLOW rejects symbolic links at the final path component.
+          const flags =
+            fs.constants.O_WRONLY |
+            fs.constants.O_CREAT |
+            fs.constants.O_TRUNC |
+            fs.constants.O_NOFOLLOW;
+
+          const fd = fs.openSync(filesJsonPath, flags, 0o600);
+
+          try {
+            // Enforce restrictive permissions even when overwriting an existing file.
+            fs.fchmodSync(fd, 0o600);
+
+            fs.writeFileSync(fd, JSON.stringify(normalized));
+          } finally {
+            fs.closeSync(fd);
+          }
+
+          core.info(
+            'Retrieved ' + normalized.length +
+            ' changed paths through the GitHub API.'
+          );
+
+    - name: Generate verification plan from trusted policy and API metadata
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        EXPECTED_HEAD_SHA: ${{ inputs.expected-head-sha }}
+        FILES_JSON_PATH: ${{ steps.paths.outputs.files_json_path }}
+        PLAN_PATH: ${{ steps.paths.outputs.plan_path }}
+        RUNNER_TEMP: ${{ runner.temp }}
+      run: |
+        set -euo pipefail
+        python3 scripts/governance/verification_plan_from_api.py \
+          --base "$BASE_SHA" \
+          --head "$EXPECTED_HEAD_SHA" \
+          --files-json "$FILES_JSON_PATH" \
+          --output-json "$PLAN_PATH"

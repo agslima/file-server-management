@@ -329,7 +329,7 @@ python-lint-test: python-fmt-check python-lint python-typecheck python-test ## R
 # ------------------------------------------------------------------------------
 # Shell & Workflow Targets (scripts/, file-engine/scripts/, hack/, .github/)
 # ------------------------------------------------------------------------------
-.PHONY: shell-fmt shell-fmt-check shell-lint workflow-lint
+.PHONY: shell-fmt shell-fmt-check shell-lint workflow-lint actionlint
 
 shell-fmt: install-shfmt ## Format shell scripts with shfmt (2-space indent, switch case indent)
 	@find $(SHELL_DIRS) -type f -name '*.sh' 2>/dev/null | xargs -r $(SHFMT) -w -i 2 -ci
@@ -342,10 +342,17 @@ shell-lint: shell-fmt-check install-shellcheck install-shfmt ## Lint all shell s
 
 workflow-lint: ## Lint GitHub Actions workflows and inline shell blocks with actionlint
 	@if command -v $(ACTIONLINT) >/dev/null 2>&1; then \
-		$(ACTIONLINT); \
+		$(ACTIONLINT) -verbose ; \
 	else \
 		echo "[workflow-lint] actionlint not installed, skipping"; \
 	fi
+
+actionlint: ## Lint GitHub Actions workflows and inline shell blocks with >
+	@if command -v $(ACTIONLINT) >/dev/null 2>&1; then \
+                $(ACTIONLINT) -verbose ; \
+        else \
+                echo "[workflow-lint] actionlint not installed, skipping"; \
+        fi
 
 # ------------------------------------------------------------------------------
 # Container / Legacy Targets (Preserved from your original Makefile)

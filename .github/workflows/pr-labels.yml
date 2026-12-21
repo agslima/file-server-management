@@ -38,81 +38,20 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Read PR metadata and changed paths through GitHub API
-        id: pr-metadata
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
-          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
-          FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
+      - name: Fetch PR metadata and verification plan
+        id: plan
+        uses: ./.github/actions/fetch-pr-verification-plan
         with:
-          script: |
-            const fs = require('node:fs');
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const pull_number = context.issue.number;
-            const pr = await github.rest.pulls.get({ owner, repo, pull_number });
-
-            if (pr.data.head.sha !== process.env.EXPECTED_HEAD_SHA ||
-                pr.data.base.sha !== process.env.EXPECTED_BASE_SHA) {
-              throw new Error('PR refs changed before planning; this run is stale.');
-            }
-            if (!Number.isSafeInteger(pr.data.changed_files) ||
-                pr.data.changed_files < 0 || pr.data.changed_files >= 3000) {
-              throw new Error('PR file count is invalid or reaches the GitHub API 3000-file limit.');
-            }
-            for (const field of ['additions', 'deletions']) {
-              if (!Number.isSafeInteger(pr.data[field]) || pr.data[field] < 0) {
-                throw new Error('GitHub returned invalid PR ' + field + ' metadata.');
-              }
-              core.setOutput(field, String(pr.data[field]));
-            }
-
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner, repo, pull_number, per_page: 100,
-            });
-            if (files.length !== pr.data.changed_files || files.length >= 3000) {
-              throw new Error('GitHub changed-file response is incomplete or truncated.');
-            }
-
-            const current = await github.rest.pulls.get({ owner, repo, pull_number });
-            if (current.data.head.sha !== process.env.EXPECTED_HEAD_SHA ||
-                current.data.base.sha !== process.env.EXPECTED_BASE_SHA) {
-              throw new Error('PR refs changed while reading file metadata; this run is stale.');
-            }
-
-            // The REST response may include patch text; discard it. Only filenames/statuses
-            // are persisted or passed to the classifier. No PR-supplied content is executed.
-            const normalized = files.map(file => ({
-              filename: file.filename,
-              status: file.status,
-              ...(file.previous_filename ? { previous_filename: file.previous_filename } : {}),
-            }));
-            fs.writeFileSync(process.env.FILES_JSON_PATH, JSON.stringify(normalized), {
-              mode: 0o600,
-              flag: 'wx',
-            });
-            core.info('Retrieved ' + files.length + ' changed paths through the GitHub API.');
-          
-      - name: Generate Stage 6C verification plan from API metadata
-        shell: bash
-        env:
-          FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
-          PLAN_PATH: ${{ runner.temp }}/verification-plan.json
-        run: |
-          set -euo pipefail
-          python3 scripts/governance/verification_plan_from_api.py \
-            --base "$BASE_SHA" \
-            --head "$EXPECTED_HEAD_SHA" \
-            --files-json "$FILES_JSON_PATH" \
-            --output-json "$PLAN_PATH"
+          pr-number: ${{ env.PR_NUMBER }}
+          base-sha: ${{ env.BASE_SHA }}
+          expected-head-sha: ${{ env.EXPECTED_HEAD_SHA }}
           
       - name: Generate deterministic advisory label plan
         shell: bash
         env:
-          PR_ADDITIONS: ${{ steps.pr-metadata.outputs.additions }}
-          PR_DELETIONS: ${{ steps.pr-metadata.outputs.deletions }}
-          PLAN_PATH: ${{ runner.temp }}/verification-plan.json
+          PR_ADDITIONS: ${{ steps.plan.outputs.additions }}
+          PR_DELETIONS: ${{ steps.plan.outputs.deletions }}
+          PLAN_PATH: ${{ steps.plan.outputs.plan-path }}
           LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
         run: |
           set -euo pipefail
@@ -207,25 +146,6 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-issues: write
           permission-pull-requests: write
-
-      - name: Verify GitHub App token access
-        if: vars.PR_LABEL_WRITES_ENABLED == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          PR_NUMBER: ${{ env.PR_NUMBER }}
-        with:
-          github-token: ${{ steps.app-token.outputs.token }}
-          script: |
-            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
-            const issue_number = Number(process.env.PR_NUMBER);
-
-            const repository = await github.rest.repos.get({ owner, repo });
-            core.info('App token repository access verified: ' + repository.data.full_name);
-
-            const labels = await github.rest.issues.listLabelsOnIssue({
-              owner, repo, issue_number, per_page: 100,
-            });
-            core.info('App token PR-label read access verified; labels returned: ' + labels.data.length);
 
       - name: Reconcile bot-owned labels
         if: vars.PR_LABEL_WRITES_ENABLED == 'true'
