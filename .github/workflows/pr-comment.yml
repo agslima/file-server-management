@@ -41,88 +41,27 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Read PR metadata and changed paths through GitHub API
-        id: pr-metadata
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
-          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
-          FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
+      - name: Fetch PR metadata and verification plan
+        id: plan
+        uses: ./.github/actions/fetch-pr-verification-plan
         with:
-          script: |
-            const fs = require('node:fs');
-            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
-            const pull_number = Number(process.env.PR_NUMBER);
-            const expectedHead = process.env.EXPECTED_HEAD_SHA;
-            const expectedBase = process.env.EXPECTED_BASE_SHA;
-
-            const pr = await github.rest.pulls.get({ owner, repo, pull_number });
-            if (pr.data.head.sha !== expectedHead || pr.data.base.sha !== expectedBase) {
-              throw new Error('PR refs changed before planning; refusing to publish a stale summary.');
-            }
-            if (!Number.isSafeInteger(pr.data.changed_files) ||
-                pr.data.changed_files < 0 || pr.data.changed_files >= 3000) {
-              throw new Error('PR file count is invalid or reaches GitHub API pagination limits.');
-            }
-
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner, repo, pull_number, per_page: 100,
-            });
-            if (files.length !== pr.data.changed_files || files.length >= 3000) {
-              throw new Error('GitHub changed-file response is incomplete or truncated.');
-            }
-
-            const current = await github.rest.pulls.get({ owner, repo, pull_number });
-            if (current.data.head.sha !== expectedHead || current.data.base.sha !== expectedBase) {
-              throw new Error('PR refs changed while reading file metadata; refusing a stale plan.');
-            }
-
-            // Discard patch contents. The planner receives only paths and statuses.
-            const normalized = files.map(file => ({
-              filename: file.filename,
-              status: file.status,
-              ...(file.previous_filename ? { previous_filename: file.previous_filename } : {}),
-            }));
-            fs.writeFileSync(process.env.FILES_JSON_PATH, JSON.stringify(normalized), {
-              mode: 0o600,
-              flag: 'wx',
-            });
-            core.info('Retrieved ' + normalized.length + ' changed paths through the GitHub API.');
-
-      - name: Generate verification plan from trusted policy and API metadata
-        shell: bash
-        env:
-          FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
-          PLAN_PATH: ${{ runner.temp }}/verification-plan.json
-        run: |
-          set -euo pipefail
-          python3 scripts/governance/verification_plan_from_api.py \
-            --base "$BASE_SHA" \
-            --head "$EXPECTED_HEAD_SHA" \
-            --files-json "$FILES_JSON_PATH" \
-            --output-json "$PLAN_PATH"
+          pr-number: ${{ env.PR_NUMBER }}
+          base-sha: ${{ env.BASE_SHA }}
+          expected-head-sha: ${{ env.EXPECTED_HEAD_SHA }}
 
       - name: Render concise PR comment
         shell: bash
         env:
-          PLAN_PATH: ${{ runner.temp }}/verification-plan.json
+          PLAN_PATH: ${{ steps.plan.outputs.plan-path }}
           COMMENT_PATH: ${{ runner.temp }}/pr-comment.md
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json
-          import os
+          import json, os
           from pathlib import Path
-
-          with open(os.environ["PLAN_PATH"], encoding="utf-8") as stream:
-              plan = json.load(stream)
-
-          def short_sha(value):
-              return value[:12] if value else "not supplied"
-
-          def safe_cell(value):
-              return str(value).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
-
+          plan = json.load(open(os.environ["PLAN_PATH"], encoding="utf-8"))
+          def short_sha(v): return v[:12] if v else "not supplied"
+          def safe_cell(v): return str(v).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
           lines = [
               "<!-- fsm-verification-plan-comment -->",
               "## Risk-driven verification plan",
@@ -138,34 +77,19 @@ jobs:
               "- **Mapped invariants:** " + (", ".join(plan["affected_invariants"]) or "none identified by path mapping"),
               f"- **Unmapped paths:** {len(plan['unmapped_paths'])}",
           ]
-
           if plan["potentially_affected_invariants"]:
-              lines.append(
-                  "- **Conservative triage candidates (not confirmed impact):** "
-                  + ", ".join(plan["potentially_affected_invariants"])
-              )
-
+              lines.append("- **Conservative triage candidates (not confirmed impact):** " + ", ".join(plan["potentially_affected_invariants"]))
           checks = plan["planned_verification"]
           lines.extend(["", "### Planned verification activities", ""])
           if checks:
-              for check in checks[:8]:
-                  lines.append(
-                      f"- {safe_cell(check['label'])} (`{safe_cell(check['id'])}`) — "
-                      f"{safe_cell(check['availability'])}"
-                  )
+              for c in checks[:8]:
+                  lines.append(f"- {safe_cell(c['label'])} (`{safe_cell(c['id'])}`) — {safe_cell(c['availability'])}")
               if len(checks) > 8:
                   lines.append(f"- …and {len(checks) - 8} additional planned activities.")
           else:
               lines.append("- No activities identified by the current mapping policy.")
-
-          lines.extend([
-              "",
-              "> Advisory planning only — this is not execution evidence. A planned activity has not necessarily run or passed. "
-              "Path mappings are review prompts, not semantic proof. Existing CI jobs and merge requirements are unchanged.",
-              "",
-          ])
-
-          Path(os.environ["COMMENT_PATH"]).write_text("\\n".join(lines), encoding="utf-8")
+          lines.extend(["", "> Advisory planning only — this is not execution evidence. A planned activity has not necessarily run or passed. Path mappings are review prompts, not semantic proof. Existing CI jobs and merge requirements are unchanged.", ""])
+          Path(os.environ["COMMENT_PATH"]).write_text("\n".join(lines), encoding="utf-8")
           PY
 
       - name: Create narrowly scoped GitHub App token
@@ -197,54 +121,22 @@ jobs:
             const expectedBase = process.env.EXPECTED_BASE_SHA;
             const marker = '<!-- fsm-verification-plan-comment -->';
             const body = fs.readFileSync(process.env.COMMENT_PATH, 'utf8');
-
-            if (!body.includes(marker)) {
-              throw new Error('Generated comment is missing its stable ownership marker.');
-            }
-
-            // The token action exposes the installed App slug; comments must be authored by
-            // that App's bot account, not merely contain the marker.
+            if (!body.includes(marker)) throw new Error('Generated comment is missing its stable ownership marker.');
             const expectedBotLogin = process.env.APP_SLUG + '[bot]';
             const current = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
-            if (current.data.state !== 'open' ||
-                current.data.head.sha !== expectedHead ||
-                current.data.base.sha !== expectedBase) {
+            if (current.data.state !== 'open' || current.data.head.sha !== expectedHead || current.data.base.sha !== expectedBase) {
               throw new Error('PR is closed or its refs changed before comment publication.');
             }
-
-            const comments = await github.paginate(github.rest.issues.listComments, {
-              owner, repo, issue_number, per_page: 100,
-            });
-            const owned = comments
-              .filter(comment =>
-                comment.user?.type === 'Bot' &&
-                comment.user?.login === expectedBotLogin &&
-                typeof comment.body === 'string' &&
-                comment.body.includes(marker)
-              )
-              .sort((a, b) => a.id - b.id);
-
-            // Recheck immediately before the write. The per-PR concurrency group also
-            // serializes this workflow's normal push-triggered updates.
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const owned = comments.filter(c => c.user?.type === 'Bot' && c.user?.login === expectedBotLogin && typeof c.body === 'string' && c.body.includes(marker)).sort((a, b) => a.id - b.id);
             const latest = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
-            if (latest.data.state !== 'open' ||
-                latest.data.head.sha !== expectedHead ||
-                latest.data.base.sha !== expectedBase) {
+            if (latest.data.state !== 'open' || latest.data.head.sha !== expectedHead || latest.data.base.sha !== expectedBase) {
               throw new Error('PR refs changed during comment lookup; refusing a stale write.');
             }
-
             if (owned.length > 0) {
-              await github.rest.issues.updateComment({
-                owner, repo, comment_id: owned[0].id, body,
-              });
+              await github.rest.issues.updateComment({ owner, repo, comment_id: owned[0].id, body });
               core.info('Updated existing bot-owned verification comment #' + owned[0].id + '.');
-              if (owned.length > 1) {
-                core.warning('Found ' + (owned.length - 1) +
-                  ' additional marker comments from this App; only the oldest was updated.');
-              }
             } else {
-              const created = await github.rest.issues.createComment({
-                owner, repo, issue_number, body,
-              });
+              const created = await github.rest.issues.createComment({ owner, repo, issue_number, body });
               core.info('Created bot-owned verification comment #' + created.data.id + '.');
             }
