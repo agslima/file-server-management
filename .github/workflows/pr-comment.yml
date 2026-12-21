@@ -1,0 +1,250 @@
+name: PR Verification Comment
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# The workflow executes trusted base-branch code only. PR-head data is read through
+# GitHub's API and is never checked out, fetched, imported, or executed.
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: pr-verification-comment-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  publish-summary:
+    name: Publish advisory verification summary
+    if: >-
+      github.repository == 'agslima/file-server-management' &&
+      github.event.pull_request.number > 0 &&
+      github.event.pull_request.head.sha != '' &&
+      github.event.pull_request.base.sha != ''
+    # This is informational only. A failure must not become a required check or merge gate.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+    steps:
+      - name: Checkout trusted PR base revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Read PR metadata and changed paths through GitHub API
+        id: pr-metadata
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
+          FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+            const pull_number = Number(process.env.PR_NUMBER);
+            const expectedHead = process.env.EXPECTED_HEAD_SHA;
+            const expectedBase = process.env.EXPECTED_BASE_SHA;
+
+            const pr = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (pr.data.head.sha !== expectedHead || pr.data.base.sha !== expectedBase) {
+              throw new Error('PR refs changed before planning; refusing to publish a stale summary.');
+            }
+            if (!Number.isSafeInteger(pr.data.changed_files) ||
+                pr.data.changed_files < 0 || pr.data.changed_files >= 3000) {
+              throw new Error('PR file count is invalid or reaches GitHub API pagination limits.');
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number, per_page: 100,
+            });
+            if (files.length !== pr.data.changed_files || files.length >= 3000) {
+              throw new Error('GitHub changed-file response is incomplete or truncated.');
+            }
+
+            const current = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (current.data.head.sha !== expectedHead || current.data.base.sha !== expectedBase) {
+              throw new Error('PR refs changed while reading file metadata; refusing a stale plan.');
+            }
+
+            // Discard patch contents. The planner receives only paths and statuses.
+            const normalized = files.map(file => ({
+              filename: file.filename,
+              status: file.status,
+              ...(file.previous_filename ? { previous_filename: file.previous_filename } : {}),
+            }));
+            fs.writeFileSync(process.env.FILES_JSON_PATH, JSON.stringify(normalized), {
+              mode: 0o600,
+              flag: 'wx',
+            });
+            core.info('Retrieved ' + normalized.length + ' changed paths through the GitHub API.');
+
+      - name: Generate verification plan from trusted policy and API metadata
+        shell: bash
+        env:
+          FILES_JSON_PATH: ${{ runner.temp }}/pr-files.json
+          PLAN_PATH: ${{ runner.temp }}/verification-plan.json
+        run: |
+          set -euo pipefail
+          python3 scripts/governance/verification_plan_from_api.py \
+            --base "$BASE_SHA" \
+            --head "$EXPECTED_HEAD_SHA" \
+            --files-json "$FILES_JSON_PATH" \
+            --output-json "$PLAN_PATH"
+
+      - name: Render concise PR comment
+        shell: bash
+        env:
+          PLAN_PATH: ${{ runner.temp }}/verification-plan.json
+          COMMENT_PATH: ${{ runner.temp }}/pr-comment.md
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          with open(os.environ["PLAN_PATH"], encoding="utf-8") as stream:
+              plan = json.load(stream)
+
+          def short_sha(value):
+              return value[:12] if value else "not supplied"
+
+          def safe_cell(value):
+              return str(value).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+          lines = [
+              "<!-- fsm-verification-plan-comment -->",
+              "## Risk-driven verification plan",
+              "",
+              f"- **Base:** `{short_sha(plan['base'])}`",
+              f"- **Head:** `{short_sha(plan['head'])}`",
+              f"- **Changed paths:** {plan['path_count']} across {plan['change_count']} change records",
+              f"- **Recommended profile:** **{plan['risk_profile']} / {plan['minimum_gauntlet_level']}**",
+              f"- **Invariant assessment:** **{safe_cell(plan['invariant_assessment'])}**",
+              "",
+              "### Invariant review",
+              "",
+              "- **Mapped invariants:** " + (", ".join(plan["affected_invariants"]) or "none identified by path mapping"),
+              f"- **Unmapped paths:** {len(plan['unmapped_paths'])}",
+          ]
+
+          if plan["potentially_affected_invariants"]:
+              lines.append(
+                  "- **Conservative triage candidates (not confirmed impact):** "
+                  + ", ".join(plan["potentially_affected_invariants"])
+              )
+
+          checks = plan["planned_verification"]
+          lines.extend(["", "### Planned verification activities", ""])
+          if checks:
+              for check in checks[:8]:
+                  lines.append(
+                      f"- {safe_cell(check['label'])} (`{safe_cell(check['id'])}`) — "
+                      f"{safe_cell(check['availability'])}"
+                  )
+              if len(checks) > 8:
+                  lines.append(f"- …and {len(checks) - 8} additional planned activities.")
+          else:
+              lines.append("- No activities identified by the current mapping policy.")
+
+          lines.extend([
+              "",
+              "> Advisory planning only — this is not execution evidence. A planned activity has not necessarily run or passed. "
+              "Path mappings are review prompts, not semantic proof. Existing CI jobs and merge requirements are unchanged.",
+              "",
+          ])
+
+          Path(os.environ["COMMENT_PATH"]).write_text("\\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Create narrowly scoped GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+          permission-pull-requests: read
+
+      - name: Upsert the bot-owned PR comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ env.PR_NUMBER }}
+          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
+          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
+          COMMENT_PATH: ${{ runner.temp }}/pr-comment.md
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const fs = require('node:fs');
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+            const issue_number = Number(process.env.PR_NUMBER);
+            const expectedHead = process.env.EXPECTED_HEAD_SHA;
+            const expectedBase = process.env.EXPECTED_BASE_SHA;
+            const marker = '<!-- fsm-verification-plan-comment -->';
+            const body = fs.readFileSync(process.env.COMMENT_PATH, 'utf8');
+
+            if (!body.includes(marker)) {
+              throw new Error('Generated comment is missing its stable ownership marker.');
+            }
+
+            // The token action exposes the installed App slug; comments must be authored by
+            // that App's bot account, not merely contain the marker.
+            const expectedBotLogin = process.env.APP_SLUG + '[bot]';
+            const current = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+            if (current.data.state !== 'open' ||
+                current.data.head.sha !== expectedHead ||
+                current.data.base.sha !== expectedBase) {
+              throw new Error('PR is closed or its refs changed before comment publication.');
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const owned = comments
+              .filter(comment =>
+                comment.user?.type === 'Bot' &&
+                comment.user?.login === expectedBotLogin &&
+                typeof comment.body === 'string' &&
+                comment.body.includes(marker)
+              )
+              .sort((a, b) => a.id - b.id);
+
+            // Recheck immediately before the write. The per-PR concurrency group also
+            // serializes this workflow's normal push-triggered updates.
+            const latest = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+            if (latest.data.state !== 'open' ||
+                latest.data.head.sha !== expectedHead ||
+                latest.data.base.sha !== expectedBase) {
+              throw new Error('PR refs changed during comment lookup; refusing a stale write.');
+            }
+
+            if (owned.length > 0) {
+              await github.rest.issues.updateComment({
+                owner, repo, comment_id: owned[0].id, body,
+              });
+              core.info('Updated existing bot-owned verification comment #' + owned[0].id + '.');
+              if (owned.length > 1) {
+                core.warning('Found ' + (owned.length - 1) +
+                  ' additional marker comments from this App; only the oldest was updated.');
+              }
+            } else {
+              const created = await github.rest.issues.createComment({
+                owner, repo, issue_number, body,
+              });
+              core.info('Created bot-owned verification comment #' + created.data.id + '.');
+            }
