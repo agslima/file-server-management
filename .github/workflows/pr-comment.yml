@@ -66,28 +66,62 @@ jobs:
               "<!-- fsm-verification-plan-comment -->",
               "## Risk-driven verification plan",
               "",
-              f"- **Base:** `{short_sha(plan['base'])}`",
-              f"- **Head:** `{short_sha(plan['head'])}`",
-              f"- **Changed paths:** {plan['path_count']} across {plan['change_count']} change records",
-              f"- **Recommended profile:** **{plan['risk_profile']} / {plan['minimum_gauntlet_level']}**",
-              f"- **Invariant assessment:** **{safe_cell(plan['invariant_assessment'])}**",
+              f"- **Base:** `{plan['base'] or 'not supplied'}`",
+              f"- Head: `{plan['head'] or 'not supplied'}`",
+              f"- Changed paths: {plan['path_count']} across {plan['change_count']} change records",
+              f"- Recommended profile: **{plan['risk_profile']} / {plan['minimum_gauntlet_level']}**",
+              f"- Invariant assessment: **{plan['invariant_assessment']}**",
               "",
               "### Invariant review",
               "",
-              "- **Mapped invariants:** " + (", ".join(plan["affected_invariants"]) or "none identified by path mapping"),
-              f"- **Unmapped paths:** {len(plan['unmapped_paths'])}",
+              f"- **Mapped invariants:** {', '.join(plan['affected_invariants']) or 'none identified by path mapping'}",
+              f"- **Unmapped paths:** {', '.join(plan['unmapped_paths']) or 'none'}",
           ]
           if plan["potentially_affected_invariants"]:
-              lines.append("- **Conservative triage candidates (not confirmed impact):** " + ", ".join(plan["potentially_affected_invariants"]))
-          checks = plan["planned_verification"]
-          lines.extend(["", "### Planned verification activities", ""])
-          if checks:
-              for c in checks[:8]:
-                  lines.append(f"- {safe_cell(c['label'])} (`{safe_cell(c['id'])}`) — {safe_cell(c['availability'])}")
-              if len(checks) > 8:
-                  lines.append(f"- …and {len(checks) - 8} additional planned activities.")
-          else:
-              lines.append("- No activities identified by the current mapping policy.")
+              lines.extend(
+                  [
+                      "- Conservative triage candidates (not confirmed impact): "
+                      + ", ".join(plan["potentially_affected_invariants"])
+                  ]
+              )
+
+          lines.extend(
+              [
+                  "",
+                  "## Planned verification activities",
+                  "",
+                  "| Activity | Availability | Source / limitation |",
+                  "|---|---|---|",
+              ]
+          )
+          for check in plan["planned_verification"]:
+              source = (
+                  check.get("source", "")
+                  .replace("|", "\\|")
+                  .replace("\r", " ")
+                  .replace("\n", " ")
+              )
+              lines.append(
+                  f"| {check['label']} (`{check['id']}`) | {check['availability']} | {source} |"
+              )
+
+          lines.extend(
+              [
+                  "",
+                  "## Changed paths",
+                  "",
+                  "| Status | Path | Risk | Invariants | Mapping rules |",
+                  "|---|---|---|---|---|",
+              ]
+          )
+          for item in plan["classified_paths"]:
+              path = markdown_code(item["path"])
+              invs = ", ".join(item["invariants"]) or "—"
+              rules = ", ".join(item["matched_rule_ids"]) or "UNMAPPED"
+              lines.append(
+                  f"| {item['status']} | {path} | {item['risk_profile']} / {item['gauntlet_level']} | {invs} | {rules} |"
+              )
+
           lines.extend(["", "> Advisory planning only — this is not execution evidence. A planned activity has not necessarily run or passed. Path mappings are review prompts, not semantic proof. Existing CI jobs and merge requirements are unchanged.", ""])
           Path(os.environ["COMMENT_PATH"]).write_text("\n".join(lines), encoding="utf-8")
           PY
@@ -101,7 +135,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-issues: write
-          permission-pull-requests: read
+          permission-pull-requests: write
 
       - name: Upsert the bot-owned PR comment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
