@@ -3,7 +3,7 @@ name: Semantic PR Check
 on:
   pull_request:
     branches: ["main"]
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited]
 permissions:
   pull-requests: read
   statuses: read
