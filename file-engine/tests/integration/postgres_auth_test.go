@@ -1,0 +1,69 @@
+package integration
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestPostgresAuthorization(t *testing.T) {
+	if os.Getenv("FILEENGINE_TEST_POSTGRES_DSN") == "" {
+		t.Skip("set FILEENGINE_TEST_POSTGRES_DSN to run PostgreSQL authorization tests")
+	}
+	cfg, err := pgxpool.ParseConfig(testPostgresDSN())
+	if err != nil {
+		t.Fatal("invalid test PostgreSQL configuration")
+	}
+	// Run the real migrations in this session's temporary schema only.
+	cfg.MaxConns = 1
+	cfg.ConnConfig.RuntimeParams["search_path"] = "pg_temp"
+	ctx := t.Context()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for _, name := range []string{"0001_create_acl_entries.sql", "0002_create_tenant_identity_tables.sql"} {
+		sql, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, string(sql)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO pg_temp.users(id) VALUES ('alice');
+		INSERT INTO pg_temp.tenants(id,name) VALUES ('acme','Acme'),('beta','Beta');
+		INSERT INTO pg_temp.user_tenants(user_id,tenant_id) VALUES ('alice','acme')`); err != nil {
+		t.Fatal(err)
+	}
+	tenants := auth.NewPostgresTenantResolver(pool)
+	for tenant, want := range map[string]bool{"acme": true, "beta": false} {
+		if got, err := tenants.UserHasTenant(ctx, "alice", tenant); err != nil || got != want {
+			t.Fatalf("membership in %s: %v, %v", tenant, got, err)
+		}
+	}
+
+	store := auth.NewPostgresACLStore(pool)
+	caller := auth.AuthContext{UserID: "alice", Roles: []string{"admin"}}
+	const parent = "/tenants/acme"
+	const target = parent + "/docs"
+	if !auth.CanAccess(caller, target, auth.PermWrite, store) {
+		t.Fatal("empty ACLs should permit admin fallback")
+	}
+	if err := store.SetACL(auth.ACL{Path: parent, PrincipalID: "user:alice", Permissions: map[auth.Permission]bool{auth.PermWrite: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if auth.CanAccess(caller, target, auth.PermWrite, store) {
+		t.Fatal("inherited deny must override admin fallback")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE pg_temp.acl_entries SET permissions='{"write":false,"read":"invalid"}'`); err != nil {
+		t.Fatal(err)
+	}
+	if auth.CanAccess(caller, target, auth.PermWrite, store) {
+		t.Fatal("malformed parent permissions must not erase a deny and allow admin fallback")
+	}
+}
