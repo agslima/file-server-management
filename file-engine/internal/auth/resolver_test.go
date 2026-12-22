@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -70,7 +71,7 @@ func TestUserDenyPrecedesRoleAllowAndRBAC(t *testing.T) {
 	}
 }
 
-func TestRoleDenyPrecedesRoleAllowAtSameLevel(t *testing.T) {
+func TestRoleDenyPrecedesRoleAllowAtSamePath(t *testing.T) {
 	store := NewInMemoryACLStore()
 	_ = store.SetACL(ACL{Path: "/tenants/acme", PrincipalID: "role:editor", Permissions: map[Permission]bool{PermWrite: false}})
 	_ = store.SetACL(ACL{Path: "/tenants/acme", PrincipalID: "role:admin", Permissions: map[Permission]bool{PermWrite: true}})
@@ -171,5 +172,80 @@ func TestDuplicateUserAllowDenyDeniesRegardlessOfOrder(t *testing.T) {
 
 	if CanAccess(ctx, "/tenants/acme/docs", PermWrite, store2) {
 		t.Fatal("deny must win when deny entry precedes allow entry")
+	}
+}
+
+func TestEffectiveActorIDFallsBackToUserID(t *testing.T) {
+	ctx := AuthContext{UserID: "alice"}
+	if got := ctx.EffectiveActorID(); got != ctx.UserID {
+		t.Fatalf("got actor %q, want %q", got, ctx.UserID)
+	}
+}
+
+func TestParentPaths(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want []string
+	}{
+		{"", []string{"/"}},
+		{"projects/alpha", []string{"/projects/alpha", "/projects", "/"}},
+		{`  \projects\alpha\..\docs  `, []string{"/projects/docs", "/projects", "/"}},
+	} {
+		if got := parentPaths(tc.raw); !slices.Equal(got, tc.want) {
+			t.Errorf("parentPaths(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestCanAccessNilStoreDenies(t *testing.T) {
+	if CanAccess(AuthContext{Roles: []string{"admin"}}, "/docs", PermWrite, nil) {
+		t.Fatal("nil store must deny even when RBAC grants write")
+	}
+}
+
+func TestCanAccessPrincipalMatching(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		ctx     AuthContext
+		entries []ACL
+		want    bool
+	}{
+		{"empty user falls through to role", AuthContext{Roles: []string{"viewer"}}, []ACL{
+			{PrincipalID: "user:", Permissions: map[Permission]bool{PermWrite: false}},
+			{PrincipalID: "role:viewer", Permissions: map[Permission]bool{PermWrite: true}},
+		}, true},
+		{"no roles", AuthContext{UserID: "alice"}, []ACL{
+			{PrincipalID: "role:editor", Permissions: map[Permission]bool{PermWrite: true}},
+		}, false},
+		{"empty roles cannot grant", AuthContext{Roles: []string{"", ""}}, []ACL{
+			{PrincipalID: "role:", Permissions: map[Permission]bool{PermWrite: true}},
+		}, false},
+		{"unrelated deny falls through to RBAC", AuthContext{Roles: []string{"editor"}}, []ACL{
+			{PrincipalID: "role:admin", Permissions: map[Permission]bool{PermWrite: false}},
+			{PrincipalID: "role:editor", Permissions: map[Permission]bool{PermRead: false}},
+		}, true},
+		{"later role deny overrides allow", AuthContext{Roles: []string{"viewer", "", "editor"}}, []ACL{
+			{PrincipalID: "role:viewer", Permissions: map[Permission]bool{PermWrite: true}},
+			{PrincipalID: "role:editor", Permissions: map[Permission]bool{PermWrite: false}},
+		}, false},
+		{"unrelated child ACL preserves parent role deny", AuthContext{Roles: []string{"editor"}}, []ACL{
+			{PrincipalID: "role:viewer", Permissions: map[Permission]bool{PermWrite: true}},
+			{Path: "/", PrincipalID: "role:editor", Permissions: map[Permission]bool{PermWrite: false}},
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewInMemoryACLStore()
+			for _, entry := range tc.entries {
+				if entry.Path == "" {
+					entry.Path = "/docs"
+				}
+				if err := store.SetACL(entry); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := CanAccess(tc.ctx, "/docs", PermWrite, store); got != tc.want {
+				t.Fatalf("CanAccess = %t, want %t", got, tc.want)
+			}
+		})
 	}
 }

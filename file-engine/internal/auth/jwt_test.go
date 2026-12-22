@@ -1,6 +1,15 @@
 package auth
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,20 +104,119 @@ func TestJWTNormalizesKeycloakStyleRoles(t *testing.T) {
 	}
 }
 
-func TestJWTVerifierWithSecretDoesNotRequireJWKSAtStartup(t *testing.T) {
-	verifier, err := NewJWTVerifierWithOIDC(
-		"test-secret",
-		"",
-		"",
-		"",
-		"http://127.0.0.1:1/realms/file-engine/protocol/openid-connect/certs",
-		"sub",
-	)
-	if err != nil {
-		t.Fatalf("new verifier with secret+jwks should not fail startup: %v", err)
+func TestJWTIssuerValidation(t *testing.T) {
+	const secret = "test-secret"
+	const issuer = "https://issuer.example"
+	for _, tc := range []struct {
+		name, configured, claimed string
+		reject                    bool
+	}{
+		{"matching issuer", issuer, issuer, false},
+		{"wrong issuer", issuer, "https://other.example", true},
+		{"missing issuer", issuer, "", true},
+		{"unconfigured issuer", "", issuer, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verifier, err := NewJWTVerifier(secret, "", tc.configured, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			claims := jwtgo.RegisteredClaims{Subject: "user-42", Issuer: tc.claimed}
+			token, err := jwtgo.NewWithClaims(jwtgo.SigningMethodHS256, claims).SignedString([]byte(secret))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, err := verifier.ParseAuthContext("Bearer " + token)
+			if tc.reject {
+				if err == nil || err.Error() != "invalid issuer" || ctx.UserID != "" {
+					t.Fatalf("expected issuer rejection without identity, got user %q, err %v", ctx.UserID, err)
+				}
+				return
+			}
+			if err != nil || ctx.UserID != claims.Subject {
+				t.Fatalf("expected authenticated subject, got user %q, err %v", ctx.UserID, err)
+			}
+		})
 	}
-	if verifier == nil {
-		t.Fatal("expected non-nil verifier")
+}
+
+func TestJWTVerifierConfiguration(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	for _, tc := range []struct {
+		name, secret, pem, endpoint string
+		wantRequests                int32
+		wantErr                     bool
+	}{
+		{"no verification source", "", "", "", 0, true},
+		{"HMAC only", "test-secret", "", "", 0, false},
+		{"static RSA only", "", publicKey, "", 0, false},
+		{"JWKS only", "", "", "/keys", 1, false},
+		{"unavailable JWKS only", "", "", "/unavailable", 1, true},
+		{"HMAC defers JWKS", "test-secret", "", "/unavailable", 0, false},
+		{"static RSA defers JWKS", "", publicKey, "/unavailable", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			var url string
+			if tc.endpoint != "" {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests.Add(1)
+					if r.URL.Path != "/keys" {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					doc := jwksDocument{Keys: []jsonWebKey{{
+						Kty: "RSA", Kid: "test-key", E: "AQAB",
+						N: base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+					}}}
+					if err := json.NewEncoder(w).Encode(doc); err != nil {
+						t.Error(err)
+					}
+				}))
+				defer server.Close()
+				url = server.URL + tc.endpoint
+			}
+
+			v, err := NewJWTVerifierWithOIDC(tc.secret, tc.pem, "", "", url, "sub")
+			if got := requests.Load(); got != tc.wantRequests {
+				t.Fatalf("got %d startup requests, want %d", got, tc.wantRequests)
+			}
+			if tc.wantErr {
+				if err == nil || v != nil {
+					t.Fatal("expected startup failure without a usable verification source")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if url == "" {
+				if v.jwks != nil {
+					t.Fatal("unexpected JWKS resolver")
+				}
+				return
+			}
+			if v.jwks == nil || v.jwks.url != url {
+				t.Fatal("configured JWKS resolver missing or misdirected")
+			}
+			if got := v.jwks.client.Timeout; got != 2*time.Second {
+				t.Errorf("JWKS timeout = %v, want 2s", got)
+			}
+			if tc.wantRequests == 1 {
+				cached := v.jwks.keys["test-key"]
+				if cached == nil || !key.PublicKey.Equal(cached) {
+					t.Fatal("startup did not cache the expected RSA public key")
+				}
+			}
+		})
 	}
 }
 
