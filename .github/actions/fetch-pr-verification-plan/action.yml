@@ -12,6 +12,9 @@ inputs:
   expected-head-sha:
     description: 'Expected PR head commit SHA.'
     required: true
+  skip-stale:
+    description: 'Skip planning if the PR closes or its refs change.'
+    default: 'false'
   files-json-path:
     description: 'Path under runner temp to write normalized PR files JSON.'
     required: false
@@ -22,6 +25,9 @@ inputs:
     default: ''
 
 outputs:
+  stale:
+    description: 'True when planning was skipped for a closed or superseded PR.'
+    value: ${{ steps.metadata.outputs.stale }}
   additions:
     description: 'Total PR additions.'
     value: ${{ steps.metadata.outputs.additions }}
@@ -57,6 +63,7 @@ runs:
       id: metadata
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
+        SKIP_STALE: ${{ inputs.skip-stale }}
         PR_NUMBER: ${{ inputs.pr-number }}
         EXPECTED_BASE_SHA: ${{ inputs.base-sha }}
         EXPECTED_HEAD_SHA: ${{ inputs.expected-head-sha }}
@@ -71,11 +78,20 @@ runs:
           const expectedHead = process.env.EXPECTED_HEAD_SHA;
           const expectedBase = process.env.EXPECTED_BASE_SHA;
 
-          const pr = await github.rest.pulls.get({ owner, repo, pull_number });
-
-          if (pr.data.head.sha !== expectedHead || pr.data.base.sha !== expectedBase) {
-            throw new Error('PR refs changed before planning; refusing stale metadata.');
+          async function readCurrentPR() {
+            const pr = await github.rest.pulls.get({ owner, repo, pull_number });
+            const refsChanged = pr.data.head.sha !== expectedHead || pr.data.base.sha !== expectedBase;
+            if (process.env.SKIP_STALE === 'true' && (refsChanged || pr.data.state === 'closed')) {
+              core.info('Skipping stale verification plan.');
+              core.setOutput('stale', 'true');
+              return null;
+            }
+            if (refsChanged) throw new Error('PR refs changed during planning; refusing stale metadata.');
+            return pr;
           }
+
+          const pr = await readCurrentPR();
+          if (!pr) return;
 
           if (
             !Number.isSafeInteger(pr.data.changed_files) ||
@@ -100,14 +116,9 @@ runs:
             per_page: 100,
           });
 
+          if (!(await readCurrentPR())) return;
           if (files.length !== pr.data.changed_files || files.length >= 3000) {
             throw new Error('GitHub changed-file response is incomplete or truncated.');
-          }
-
-          const current = await github.rest.pulls.get({ owner, repo, pull_number });
-
-          if (current.data.head.sha !== expectedHead || current.data.base.sha !== expectedBase) {
-            throw new Error('PR refs changed while reading file metadata; refusing stale plan.');
           }
 
           const normalized = files.map(file => ({
@@ -160,6 +171,7 @@ runs:
           );
 
     - name: Generate verification plan from trusted policy and API metadata
+      if: steps.metadata.outputs.stale != 'true'
       shell: bash
       env:
         BASE_SHA: ${{ inputs.base-sha }}
