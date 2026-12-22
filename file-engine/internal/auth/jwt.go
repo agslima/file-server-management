@@ -36,10 +36,11 @@ type Claims struct {
 }
 
 type jwksResolver struct {
-	url    string
-	client *http.Client
-	mu     sync.RWMutex
-	keys   map[string]*rsa.PublicKey
+	url       string
+	client    *http.Client
+	mu        sync.RWMutex
+	refreshMu sync.Mutex
+	keys      map[string]*rsa.PublicKey
 }
 
 type JWTVerifier struct {
