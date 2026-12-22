@@ -7,7 +7,7 @@ Progress is only considered “done” when it’s provable via the Capability L
 
 [//]: # (owner: Platform Engineering)
 [//]: # (review_cadence: Monthly)
-[//]: # (last_reviewed: 2026-12-14)
+[//]: # (last_reviewed: 2026-12-20)
 
 A product milestone is **complete** only when its stated evidence and documentation criteria are satisfied. For the AI Verification & Governance Initiative below, stage completion additionally requires the explicit exit criteria and evidence recorded in that section.
 
@@ -39,7 +39,7 @@ A product milestone is **complete** only when its stated evidence and documentat
 
 [//]: # (initiative_owner: Engineering Governance)
 [//]: # (initiative_review_cadence: Per release)
-[//]: # (initiative_last_reviewed: 2026-12-14)
+[//]: # (initiative_last_reviewed: 2026-12-20)
 
 ### Purpose and scope
 
@@ -64,7 +64,7 @@ This is a verification/governance roadmap, distinct from the product milestones 
 | Threat analysis | `docs/threat-model.md` remains authoritative for threats, assets, and trust boundaries. |
 | Formal tool selection | No theorem prover or model checker is selected as a repository-wide standard. Lean remains an option for a justified pilot, not a current dependency or commitment. |
 
-### Status snapshot — 2026-12-14
+### Status snapshot — 2026-12-20
 
 | Stage | Name | Status | Current evidence / disposition |
 | :-- | :-- | :--: | :-- |
@@ -73,7 +73,7 @@ This is a verification/governance roadmap, distinct from the product milestones 
 | 3 | Adversarial governance | ✅ Complete | Adversarial review and multi-agent workflow policies define review scope, findings, handoffs, disagreement handling, and human acceptance. |
 | 4 | Formal specifications | ✅ Specification baseline complete | Six critical domain invariants and the formal-methods approach are documented. Executable models and proofs are explicitly not complete. |
 | 5 | Repository-instruction integration | ✅ Complete | Root/scoped agent instructions and governance references direct agents to the canonical architecture, ledger, and verification policies without duplicating them. |
-| 6 | Progressive automation | 🟡 In progress | 6A and 6B are merged. 6C has a report-only planner prototype on the named branch, but PR #446 is closed unmerged and integration/CI acceptance remains outstanding. |
+| 6 | Progressive automation | 🟡 In progress | 6A–6E are complete for their approved scopes. 6F implementation and live ruleset alignment are merged; two post-merge PR-path acceptance scenarios remain pending. |
 
 Stage completion is evidence-based. A policy, script, workflow definition, or model file is not proof that the corresponding check executed successfully or that the implementation conforms.
 
@@ -156,9 +156,9 @@ Stage completion is evidence-based. A policy, script, workflow definition, or mo
 
 **Goal:** Turn the documented verification requirements into reproducible, traceable evidence without creating duplicate CI jobs, premature merge gates, or unmaintainable formal machinery.
 
-**Status:** 🟡 In progress
+**Status:** 🟡 In progress — implementation complete; final post-merge acceptance pending.
 
-Stage 6 is intentionally progressive. Its sub-stages below record the current execution sequence and proposed remaining work; they do not imply that every future sub-stage was part of the original stage definition.
+Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented and merged for their approved scopes. Stage 6 is not yet marked complete because the two Stage 6F post-merge path-selection acceptance scenarios below have not been executed and recorded. Future verification areas remain unscoped and are not prerequisites for this stage's defined exit criteria.
 
 #### Stage 6A — Automation baseline reconciliation
 
@@ -193,70 +193,68 @@ Stage 6 is intentionally progressive. Its sub-stages below record the current ex
 
 #### Stage 6C — Risk-driven verification planning
 
-**Status:** 🟡 Prototype exists; not integrated.
+**Status:** ✅ Complete — PR #446 merged (2026-12-16); mapping/evidence reconciliation in PR #477 (2026-12-19).
 
-**Current work**
-- A deterministic planner prototype exists on branch `stage-6c-risk-driven-verification`.
-- PR #446 (`feat(verification): add report-only risk-driven planner`) is closed without merge. Do not treat its contents as part of `main` or as an accepted repository control until they are reviewed, validated, and integrated.
-- The prototype maps changed paths to risk profiles (R0–R3), cumulative Gauntlet levels (L1–L4), invariant candidates, and verification activities.
-- Its policy is additive: the highest applicable risk wins, mapped requirements are unioned, and unknown or catch-all-only paths fall back conservatively to R3/L4.
-- The intended CI integration is report-only and must remain outside required merge-gate dependencies during the observation period.
+**Scope and outcome**
+- Integrated the deterministic, report-only planner and machine-readable path-to-risk/invariant/check mapping.
+- The planner resolves the highest applicable risk, unions mapped invariant/activity recommendations, classifies rename/delete paths, and uses a conservative R3/L4 fallback for unmapped or catch-all-only paths.
+- CI publishes planner recommendations separately from actual workflow outcomes; the planner is not an authorization engine, job selector, or merge gate.
+- Representative PR audits identified mapping false negatives. PR #477 corrected the `scripts/e2e/**` and `scripts/verification/**` mappings, added formal-model activity catalog coverage, and added workflow-alignment regression tests.
 
-**Remaining steps**
-1. Reconcile the branch prototype with the current `main` state and inspect the complete diff; do not assume the closed PR's checks are current or successful.
-2. Verify the planner and adversarial unit tests locally and in a fresh CI run; inspect both JSON and Markdown artifacts from representative PR diffs.
-3. Audit path mappings against the current repository layout, invariant catalogue, verification activity catalogue, and actual workflow/job identifiers.
-4. Compare planned activities with actual CI outcomes across multiple representative PRs; record false positives, false negatives, unmapped paths, and unavailable evidence.
-5. Correct policy/schema/test defects and update the Capability Ledger only if a durable capability claim and runnable validation are justified.
-6. Submit a reviewed replacement/reopened change when ready. Keep the planner advisory; do not change branch protection or required checks as part of this step.
+**Known limitation**
+- Path mapping is a recommendation aid and cannot infer semantic impact. Human review must correct invariant assessment where code-level effects exceed path-based mapping. The two controlled post-merge path-selection scenarios remain tracked under Stage 6F.
 
-**Exit criterion:** The planner is integrated, deterministic, tested, explainable, and shown to produce useful risk/invariant/check recommendations across representative changes. Its output remains clearly distinguished from proof that checks executed.
+**Exit criterion:** The planner is integrated, deterministic, tested, explainable, and compared with representative workflow outcomes; its output remains clearly distinguished from proof that checks executed.
 
 #### Stage 6D — Behavioral acceptance automation pilot
 
-**Status:** ⬜ Not started / not yet scoped.
+**Status:** ✅ Complete for the selected upload-lifecycle slice — PR #465 merged (2026-12-17).
 
-**Goal:** Close the gap between existing integration/E2E coverage and explicit behavior-oriented acceptance specifications.
+**Scope and outcome**
+- Inventoried Go, PHP, API-contract, integration, and cross-service E2E coverage before selecting tooling.
+- Added a traceable Gherkin-style acceptance contract for clean publication, infected-upload denial, and idempotent completion replay.
+- Reused the existing Compose-backed `scripts/e2e/upload_lifecycle.sh` and focused Go tests as executable evidence; no separate Godog/Behat runner was adopted because it would duplicate the current orchestration without materially increasing coverage.
+- Mapped the acceptance behaviors to CL-047 and supporting upload claims, plus INV-LIFECYCLE and INV-MUTATION.
 
-**Proposed work**
-- Inventory existing Go, PHP, API-contract, integration, and E2E scenarios before selecting a framework.
-- Determine whether Gherkin adds traceability/readability beyond the current tests; do not introduce a BDD framework solely to satisfy a tool checklist.
-- Select one bounded cross-service workflow and express its actor, preconditions, observable outcomes, and failure/denial behavior as acceptance criteria.
-- Evaluate candidate Go/PHP BDD tooling only after the scenario and maintenance model are clear.
-- Link scenarios to relevant invariant IDs, Capability Ledger claims, and existing tests; avoid duplicate test suites.
+**Known limitation**
+- The selected slice does not claim to validate a general interactive end-user identity or full multi-tenant authorization matrix. Its scope and assumptions are explicit in `docs/verification/behavioral-acceptance.md`.
 
-**Exit criterion:** At least one useful acceptance slice is reproducible and traceable, or a documented decision explains why the existing test style is preferable and what acceptance gap remains.
+**Exit criterion:** One useful acceptance slice is reproducible and traceable, with an evidence-based decision not to add a second BDD runner.
 
 #### Stage 6E — Formal-model pilot and implementation conformance
 
-**Status:** ⬜ Not started / not yet scoped.
+**Status:** ✅ Complete for one bounded model pilot — PR #475 merged (2026-12-18).
 
-**Goal:** Model one stable, high-value invariant and establish a credible connection between the model and Go/PHP behavior.
+**Scope and outcome**
+- Selected TLA+/TLC for the INV-LIFECYCLE scan-to-promotion safety question.
+- The positive bounded model completed without invariant violations; the negative control produced the expected stale-verdict counterexample when content-version binding was disabled.
+- Added a Go/PHP implementation-conformance map covering enforcement points, existing executable evidence, deployment assumptions, and residual gaps.
+- Kept model execution advisory; no formal proof or model result is represented as proof of production implementation correctness.
 
-**Proposed work**
-1. Resolve the policy decisions that affect the selected invariant before encoding them as model assumptions.
-2. Choose one bounded invariant based on risk, state-space size, implementation leverage, and ability to validate assumptions.
-3. Evaluate a suitable formal method (for example, a state-machine/model checker or Lean for proof-oriented domain properties); do not assume Lean is automatically the best fit.
-4. Define model states, transitions, safety/liveness properties, assumptions, and counterexample review.
-5. Map model elements to the enforcing Go/PHP boundary, tests, contracts, and Capability Ledger claims.
-6. Use property-based or differential tests to challenge implementation-to-model correspondence where practical.
-7. Keep model execution advisory until reproducibility, ownership, and maintenance costs are demonstrated.
+**Known limitations**
+- The scanner interface does not bind its verdict to a digest/immutable content version, and the Go DI default leaves clean-scan enforcement disabled when the environment variable is unset.
+- Storage adapter atomicity/crash recovery, scanner authenticity, policy changes, and automated differential model-to-code conformance remain outside the pilot.
 
-**Exit criterion:** One bounded model has reviewed assumptions and reproducible analysis, with an explicit implementation-conformance argument and recorded limitations. A proof of a model must not be represented as proof of production code.
+**Exit criterion:** One bounded model has reproducible positive/negative analysis, a documented implementation-conformance argument, and explicit limitations.
 
 #### Stage 6F — Evidence reconciliation and selective enforcement
 
-**Status:** ⬜ Not started / proposed.
+**Status:** 🟡 Implementation merged; post-merge acceptance results pending.
 
-**Goal:** Decide which risk-selected checks are mature enough for blocking enforcement and close the traceability loop.
+**Merged scope and outcome**
+- PR #477 reconciled planner mappings with actual E2E/formal-model workflow triggers, added regression tests, and corrected verification evidence cadence/ownership/retention documentation.
+- PR #479 introduced conditional verification-policy validation inside the aggregate PR Merge Gate. PR #485 integrated that change into `main` on 2026-12-20.
+- The active `branch-rules` ruleset (ID `11270237`) was checked after the update: its eight required status contexts and integration IDs exactly match `.github/rulesets/branch-rules.json`; the five redundant individual CI contexts are absent. Other branch controls remain enabled.
+- The planner, fuzzing, mutation analysis, and formal model remain advisory where documented; no universal coverage or mutation threshold was introduced.
+- CI policy validation checks the versioned manifest and documentation contract, and the aggregate gate requires a successful policy-validation result only when verification-policy paths change.
 
-**Proposed work**
-- Reconcile planner recommendations, actual workflow/job results, manual reviews, and artifacts.
-- Identify checks that are reliable, deterministic, maintainable, and materially reduce risk.
-- Define ownership, failure handling, timeout policy, rerun policy, and evidence retention for any candidate gate.
-- Promote only narrowly scoped checks through a separately reviewed governance change.
-- Keep expensive fuzzing, mutation campaigns, model checking, and formal proofs on an explicit cadence where per-PR execution is unjustified.
-- Ensure the Capability Ledger describes actual validation commands and execution cadence accurately.
+**Post-merge acceptance scenarios — PENDING**
+1. **Documentation-only PR:** verify policy validation triggers, `PR Merge Gate` passes, and path-inapplicable component checks do not become required failures.
+2. **File Engine PR:** verify File Engine Go/security/E2E checks are selected and enforced as appropriate, and the planner recommendations remain distinct from actual check outcomes.
+
+No result is recorded for either scenario yet. Do not mark Stage 6F or Stage 6 complete until both scenarios have been executed, their tested commit SHAs and workflow/job outcomes recorded, and any mapping/enforcement discrepancies resolved.
+
+**Exit criterion:** Selective enforcement is justified and operationally documented, the active ruleset matches the repository manifest, and post-merge path-selection behavior is demonstrated with the two controlled PR scenarios.
 
 **Stage 6 exit criteria**
 1. Existing and newly adopted verification activities are mapped to risk profiles, invariant domains, and relevant Capability Ledger claims.
@@ -283,13 +281,11 @@ The following areas remain within the broader blueprint objective but have not b
 
 The following items must be resolved as the corresponding work is planned; they do not invalidate the documentation baseline:
 
-1. **Stage 6C integration:** PR #446 is closed unmerged. Confirm whether its branch is to be revived or replaced, then require fresh review and CI evidence before calling 6C integrated.
-2. **Planner mapping governance:** Define who owns path-rule updates, how new repository areas are detected, and how false-positive/false-negative classifications are reviewed.
-3. **Behavioral acceptance approach:** Select a pilot scenario before choosing Gherkin tooling; decide whether BDD adds value over existing tests.
-4. **Formal pilot selection:** Resolve the open queued-authorization consistency decision in `INV-AUTHZ` before modeling queued-work authorization. For other candidates, clarify storage adapter/symlink/TOCTOU assumptions, duplicate-delivery/idempotency semantics, upload content-to-scan-verdict binding, and audit durability guarantees as applicable.
-5. **Formal tooling:** Choose Lean, a model checker, another specification technique, or a documented deferral only after evaluating the chosen invariant and its state space.
-6. **Enforcement policy:** Define the observation period and acceptance criteria for promoting any advisory check to a required gate. No global coverage or mutation threshold is approved by the current policy.
-7. **Evidence ownership:** Confirm who maintains the verification activity catalogue, CI mapping, and periodic campaigns as the repository and contributor base grow.
+1. **Planner mapping governance:** Define how new repository areas are detected and how false-positive/false-negative classifications are periodically reviewed; the existing PR #477 regression tests protect known workflow-trigger relationships but do not eliminate semantic mapping drift.
+2. **Behavioral acceptance expansion:** The upload-lifecycle pilot is complete; broader cross-service scenarios and a general multi-tenant authorization matrix remain outside the selected baseline.
+3. **Formal assurance expansion:** The upload scan-gate pilot is complete. Future candidates must resolve their own semantics first, including queued-work authorization consistency (`INV-AUTHZ`), filesystem symlink/TOCTOU and adapter-specific confinement (`INV-PATH`), content-to-verdict binding and adapter publication semantics (`INV-LIFECYCLE`/`INV-MUTATION`), and audit durability/failure behavior (`INV-AUDIT`).
+4. **Advisory campaign observation:** Fuzzing, mutation, and model checking remain advisory. Define an observation period and evidence-based promotion criteria before making any of them required; no global coverage or mutation threshold is approved.
+5. **Evidence ownership and retention:** Maintain accountable owners for planner mappings, periodic campaigns, and durable retention beyond the configured 30-day artifact windows.
 
 Review this roadmap at each material stage transition and at least once per release. Update status only when the exit criteria have supporting repository evidence. Do not copy detailed claim status or test inventories here; link to the Capability Ledger and canonical verification documents instead.
 

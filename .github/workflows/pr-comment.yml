@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: pr-verification-comment-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   publish-summary:
@@ -25,7 +25,6 @@ jobs:
       github.event.pull_request.head.sha != '' &&
       github.event.pull_request.base.sha != ''
     # This is informational only. A failure must not become a required check or merge gate.
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -47,9 +46,11 @@ jobs:
         with:
           pr-number: ${{ env.PR_NUMBER }}
           base-sha: ${{ env.BASE_SHA }}
+          skip-stale: true
           expected-head-sha: ${{ env.EXPECTED_HEAD_SHA }}
 
       - name: Render concise PR comment
+        if: steps.plan.outputs.stale != 'true'
         shell: bash
         env:
           PLAN_PATH: ${{ steps.plan.outputs.plan-path }}
@@ -59,15 +60,31 @@ jobs:
           python3 - <<'PY'
           import json, os
           from pathlib import Path
-          plan = json.load(open(os.environ["PLAN_PATH"], encoding="utf-8"))
-          def short_sha(v): return v[:12] if v else "not supplied"
-          def safe_cell(v): return str(v).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+          with open(os.environ["PLAN_PATH"], encoding="utf-8") as handle:
+              plan = json.load(handle)
+
+          def short_sha(v):
+              return v[:12] if v else "not supplied"
+
+          def markdown_code(value):
+              escaped = (
+                  str(value)
+                  .replace("`", "\u02cb")
+                  .replace("|", "\\|")
+                  .replace("\r", "\\r")
+                  .replace("\n", "\\n")
+              )
+              return f"`{escaped}`"
+
+          head_sha = plan.get("head") or os.environ["EXPECTED_HEAD_SHA"]
+          base_sha = plan.get("base") or os.environ["BASE_SHA"]
           lines = [
               "<!-- fsm-verification-plan-comment -->",
               "## Risk-driven verification plan",
               "",
-              f"- **Base:** `{plan['base'] or 'not supplied'}`",
-              f"- Head: `{plan['head'] or 'not supplied'}`",
+              f"- **Base:** `{short_sha(base_sha)}`",
+              f"- **Head (latest push):** `{short_sha(head_sha)}`",
               f"- Changed paths: {plan['path_count']} across {plan['change_count']} change records",
               f"- Recommended profile: **{plan['risk_profile']} / {plan['minimum_gauntlet_level']}**",
               f"- Invariant assessment: **{plan['invariant_assessment']}**",
@@ -75,7 +92,7 @@ jobs:
               "### Invariant review",
               "",
               f"- **Mapped invariants:** {', '.join(plan['affected_invariants']) or 'none identified by path mapping'}",
-              f"- **Unmapped paths:** {', '.join(plan['unmapped_paths']) or 'none'}",
+              f"- **Unmapped paths:** {len(plan['unmapped_paths'])} (marked UNMAPPED below)",
           ]
           if plan["potentially_affected_invariants"]:
               lines.extend(
@@ -114,19 +131,26 @@ jobs:
                   "|---|---|---|---|---|",
               ]
           )
-          for item in plan["classified_paths"]:
+          # Reserve room for the omission notice and advisory on large PRs.
+          footer = ["", "> Advisory planning only — this is not execution evidence. A planned activity has not necessarily run or passed. Path mappings are review prompts, not semantic proof. Existing CI jobs and merge requirements are unchanged.", ""]
+          remaining = 65000 - len("\n".join(lines + footer).encode("utf-8"))
+          for index, item in enumerate(plan["classified_paths"]):
               path = markdown_code(item["path"])
               invs = ", ".join(item["invariants"]) or "—"
-              rules = ", ".join(item["matched_rule_ids"]) or "UNMAPPED"
-              lines.append(
-                  f"| {item['status']} | {path} | {item['risk_profile']} / {item['gauntlet_level']} | {invs} | {rules} |"
-              )
+              rules = "UNMAPPED" if item["unmapped"] else ", ".join(item["matched_rule_ids"])
+              row = f"| {item['status']} | {path} | {item['risk_profile']} / {item['gauntlet_level']} | {invs} | {rules} |"
+              remaining -= len(row.encode("utf-8")) + 1
+              if remaining < 0:
+                  omitted = len(plan["classified_paths"]) - index
+                  lines.extend(["", f"Showing {index} paths. {omitted} omitted to fit the comment limit."])
+                  break
+              lines.append(row)
 
-          lines.extend(["", "> Advisory planning only — this is not execution evidence. A planned activity has not necessarily run or passed. Path mappings are review prompts, not semantic proof. Existing CI jobs and merge requirements are unchanged.", ""])
-          Path(os.environ["COMMENT_PATH"]).write_text("\n".join(lines), encoding="utf-8")
+          Path(os.environ["COMMENT_PATH"]).write_text("\n".join(lines + footer), encoding="utf-8")
           PY
 
       - name: Create narrowly scoped GitHub App token
+        if: steps.plan.outputs.stale != 'true'
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -138,11 +162,9 @@ jobs:
           permission-pull-requests: write
 
       - name: Upsert the bot-owned PR comment
+        if: steps.plan.outputs.stale != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          PR_NUMBER: ${{ env.PR_NUMBER }}
-          EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
-          EXPECTED_BASE_SHA: ${{ env.BASE_SHA }}
           COMMENT_PATH: ${{ runner.temp }}/pr-comment.md
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         with:
@@ -152,25 +174,51 @@ jobs:
             const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
             const issue_number = Number(process.env.PR_NUMBER);
             const expectedHead = process.env.EXPECTED_HEAD_SHA;
-            const expectedBase = process.env.EXPECTED_BASE_SHA;
+            const expectedBase = process.env.BASE_SHA;
             const marker = '<!-- fsm-verification-plan-comment -->';
             const body = fs.readFileSync(process.env.COMMENT_PATH, 'utf8');
-            if (!body.includes(marker)) throw new Error('Generated comment is missing its stable ownership marker.');
-            const expectedBotLogin = process.env.APP_SLUG + '[bot]';
-            const current = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
-            if (current.data.state !== 'open' || current.data.head.sha !== expectedHead || current.data.base.sha !== expectedBase) {
-              throw new Error('PR is closed or its refs changed before comment publication.');
+            if (!body.startsWith(marker)) throw new Error('Generated comment is missing its ownership marker.');
+            if (!process.env.APP_SLUG) throw new Error('Missing GitHub App slug.');
+            const botLogin = process.env.APP_SLUG.toLowerCase() + '[bot]';
+
+            async function isCurrent() {
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+              if (pr.state === 'open' && pr.head.sha === expectedHead && pr.base.sha === expectedBase) {
+                return true;
+              }
+              core.info('Skipping publication because the PR closed or its refs changed.');
+              return false;
             }
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
-            const owned = comments.filter(c => c.user?.type === 'Bot' && c.user?.login === expectedBotLogin && typeof c.body === 'string' && c.body.includes(marker)).sort((a, b) => a.id - b.id);
-            const latest = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
-            if (latest.data.state !== 'open' || latest.data.head.sha !== expectedHead || latest.data.base.sha !== expectedBase) {
-              throw new Error('PR refs changed during comment lookup; refusing a stale write.');
-            }
-            if (owned.length > 0) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: owned[0].id, body });
-              core.info('Updated existing bot-owned verification comment #' + owned[0].id + '.');
-            } else {
-              const created = await github.rest.issues.createComment({ owner, repo, issue_number, body });
-              core.info('Created bot-owned verification comment #' + created.data.id + '.');
+
+            // Recheck ownership and refs before retrying a missing comment or transient failure.
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number, per_page: 100,
+              });
+              const owned = comments.filter(c =>
+                c.user?.type === 'Bot' && c.user.login?.toLowerCase() === botLogin &&
+                typeof c.body === 'string' && c.body.startsWith(marker)
+              ).sort((a, b) => a.id - b.id);
+
+              if (!(await isCurrent())) return;
+              if (!owned.length) {
+                // Never retry a POST blindly. A lost response may still mean it succeeded.
+                const created = await github.rest.issues.createComment({ owner, repo, issue_number, body });
+                core.info('Created verification comment #' + created.data.id);
+                return;
+              }
+
+              const comment = owned[0];
+              if (comment.body.trimEnd() === body.trimEnd()) {
+                core.info('Verification comment #' + comment.id + ' is already current.');
+                return;
+              }
+              try {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: comment.id, body });
+                core.info('Updated verification comment #' + comment.id);
+                return;
+              } catch (error) {
+                if (attempt || ![404, 500, 502, 503, 504].includes(error.status)) throw error;
+                core.info('Update returned HTTP ' + error.status + '. Rechecking comments.');
+              }
             }
