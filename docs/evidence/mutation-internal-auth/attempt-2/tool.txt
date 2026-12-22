@@ -1,0 +1,2 @@
+	path	github.com/go-gremlins/gremlins/cmd/gremlins
+	mod	github.com/go-gremlins/gremlins	v0.8.0	h1:m8cECmZrqAxJ4jY89JJ9a2IZ+cPvNhDzCXTGrJjQB+k=

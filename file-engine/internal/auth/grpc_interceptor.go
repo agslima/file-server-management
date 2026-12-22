@@ -18,10 +18,6 @@ func GRPCAuthInterceptor(verifier *JWTVerifier) grpc.UnaryServerInterceptor {
 		}
 		vals := md.Get("authorization")
 		if len(vals) == 0 {
-			// Some gateways use "Authorization"
-			vals = md.Get("Authorization")
-		}
-		if len(vals) == 0 {
 			return nil, status.Error(codes.Unauthenticated, "missing authorization")
 		}
 
@@ -52,9 +48,6 @@ func GRPCStreamAuthInterceptor(verifier *JWTVerifier) grpc.StreamServerIntercept
 			return status.Error(codes.Unauthenticated, "missing metadata")
 		}
 		vals := md.Get("authorization")
-		if len(vals) == 0 {
-			vals = md.Get("Authorization")
-		}
 		if len(vals) == 0 {
 			return status.Error(codes.Unauthenticated, "missing authorization")
 		}

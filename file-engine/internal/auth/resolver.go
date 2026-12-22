@@ -25,8 +25,8 @@ func (a AuthContext) EffectiveActorID() string {
 // Guaranteed to terminate for any input string.
 func parentPaths(rawPath string) []string {
 	clean := strings.TrimSpace(strings.ReplaceAll(rawPath, "\\", "/"))
-	if clean == "" || !strings.HasPrefix(clean, "/") {
-		clean = "/" + strings.TrimLeft(clean, "/")
+	if !strings.HasPrefix(clean, "/") {
+		clean = "/" + clean
 	}
 	clean = path.Clean(clean)
 

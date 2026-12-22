@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -19,6 +20,38 @@ type authTestStream struct {
 }
 
 func (s *authTestStream) Context() context.Context { return s.ctx }
+
+type grpcAuthCase struct {
+	name       string
+	md         metadata.MD
+	reject     bool
+	handlerErr error
+}
+
+func (tc grpcAuthCase) handle(t *testing.T, ctx context.Context) error {
+	t.Helper()
+	if tc.reject {
+		t.Fatal("rejected credentials reached the handler")
+	}
+	a, ok := FromContext(ctx)
+	if !ok || a.UserID != "user-42" || !slices.Equal(a.Roles, []string{"viewer"}) {
+		t.Fatal("handler did not receive the authenticated subject and roles")
+	}
+	return tc.handlerErr
+}
+
+func (tc grpcAuthCase) checkResult(t *testing.T, calls int, err error) {
+	t.Helper()
+	if tc.reject {
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("got %v, want Unauthenticated", err)
+		}
+		return
+	}
+	if calls != 1 || !errors.Is(err, tc.handlerErr) {
+		t.Fatalf("got %d handler calls and error %v, want one call and %v", calls, err, tc.handlerErr)
+	}
+}
 
 func TestGRPCAuthInterceptors(t *testing.T) {
 	const secret = "test-secret"
@@ -43,12 +76,7 @@ func TestGRPCAuthInterceptors(t *testing.T) {
 	wrongKey := authorization("other-secret", now.Add(time.Hour))
 	handlerErr := status.Error(codes.PermissionDenied, "handler denied access")
 
-	for _, tc := range []struct {
-		name       string
-		md         metadata.MD
-		reject     bool
-		handlerErr error
-	}{
+	for _, tc := range []grpcAuthCase{
 		{"missing metadata", nil, true, nil},
 		{"missing authorization", metadata.Pairs("x-request-id", "test"), true, nil},
 		{"empty authorization", metadata.Pairs("authorization", ""), true, nil},
@@ -57,58 +85,39 @@ func TestGRPCAuthInterceptors(t *testing.T) {
 		{"expired token", metadata.Pairs("authorization", expired), true, nil},
 		{"valid token", metadata.Pairs("authorization", valid), false, nil},
 		{"mixed case header", metadata.MD{"Authorization": {valid}}, false, nil},
+		{"uppercase header", metadata.MD{"AUTHORIZATION": {valid}}, false, nil},
 		{"handler error", metadata.Pairs("authorization", valid), false, handlerErr},
 	} {
 		ctx := t.Context()
 		if tc.md != nil {
 			ctx = metadata.NewIncomingContext(ctx, tc.md)
 		}
-		for _, transport := range []string{"unary", "stream"} {
-			t.Run(transport+"/"+tc.name, func(t *testing.T) {
-				calls := 0
-				handle := func(ctx context.Context) error {
-					calls++
-					if tc.reject {
-						t.Fatal("rejected credentials reached the handler")
-					}
-					a, ok := FromContext(ctx)
-					if !ok || a.UserID != "user-42" || !slices.Equal(a.Roles, []string{"viewer"}) {
-						t.Fatal("handler did not receive the authenticated subject and roles")
-					}
-					return tc.handlerErr
-				}
 
-				var err error
-				switch transport {
-				case "unary":
-					var response any
-					response, err = GRPCAuthInterceptor(verifier)(ctx, "request", &grpc.UnaryServerInfo{},
-						func(ctx context.Context, req any) (any, error) {
-							return req, handle(ctx)
-						})
-					if tc.reject && response != nil {
-						t.Fatal("rejected call returned a response")
-					}
-					if !tc.reject && response != "request" {
-						t.Fatal("unary request or response was lost")
-					}
-				case "stream":
-					stream := &authTestStream{ctx: ctx}
-					err = GRPCStreamAuthInterceptor(verifier)(nil, stream, &grpc.StreamServerInfo{},
-						func(_ any, stream grpc.ServerStream) error {
-							return handle(stream.Context())
-						})
-				}
-				if tc.reject {
-					if status.Code(err) != codes.Unauthenticated {
-						t.Fatalf("got %v, want Unauthenticated", err)
-					}
-					return
-				}
-				if calls != 1 || err != tc.handlerErr {
-					t.Fatalf("got %d handler calls and error %v, want one call and %v", calls, err, tc.handlerErr)
-				}
-			})
-		}
+		t.Run("unary/"+tc.name, func(t *testing.T) {
+			calls := 0
+			response, err := GRPCAuthInterceptor(verifier)(ctx, "request", &grpc.UnaryServerInfo{},
+				func(ctx context.Context, req any) (any, error) {
+					calls++
+					return req, tc.handle(t, ctx)
+				})
+			tc.checkResult(t, calls, err)
+			if tc.reject && response != nil {
+				t.Fatal("rejected call returned a response")
+			}
+			if !tc.reject && response != "request" {
+				t.Fatal("unary request or response was lost")
+			}
+		})
+
+		t.Run("stream/"+tc.name, func(t *testing.T) {
+			calls := 0
+			stream := &authTestStream{ctx: ctx}
+			err := GRPCStreamAuthInterceptor(verifier)(nil, stream, &grpc.StreamServerInfo{},
+				func(_ any, stream grpc.ServerStream) error {
+					calls++
+					return tc.handle(t, stream.Context())
+				})
+			tc.checkResult(t, calls, err)
+		})
 	}
 }

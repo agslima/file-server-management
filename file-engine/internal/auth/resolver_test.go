@@ -188,6 +188,10 @@ func TestParentPaths(t *testing.T) {
 		want []string
 	}{
 		{"", []string{"/"}},
+		{"   ", []string{"/"}},
+		{"/", []string{"/"}},
+		{"///projects//alpha/", []string{"/projects/alpha", "/projects", "/"}},
+		{"../../docs", []string{"/docs", "/"}},
 		{"projects/alpha", []string{"/projects/alpha", "/projects", "/"}},
 		{`  \projects\alpha\..\docs  `, []string{"/projects/docs", "/projects", "/"}},
 	} {

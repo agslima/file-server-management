@@ -124,6 +124,77 @@ class VerificationPlanTests(unittest.TestCase):
         assert "adversarial-review" in planned_ids
         assert "invariant-assurance-argument" in planned_ids
 
+    def test_auth_mutation_pilot_workflow_alignment(self) -> None:
+        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-authz.yml")
+        triggers = _workflow_triggers(workflow)
+        assert set(triggers) == {"pull_request", "workflow_dispatch"}
+        paths = set(triggers["pull_request"]["paths"])
+        assert ".github/actions/go-mutation/**" in paths
+        assert workflow["permissions"] == {"contents": "read"}
+        for package in ("auth", "authz"):
+            with self.subTest(package=package):
+                assert f"file-engine/internal/{package}/**" in paths
+                assert f"docs/evidence/mutation_pilot_report_internal_{package}.md" in paths
+                job = workflow["jobs"][f"mutation-{package}"]
+                assert not _needs_list(job)
+                assert job["strategy"]["fail-fast"] is False
+                assert job["strategy"]["matrix"]["attempt"] == [1, 2, 3]
+                assert job["timeout-minutes"] == 15
+                assert ("postgres" in job.get("services", {})) == (package == "auth")
+                step = next(
+                    s
+                    for s in job["steps"]
+                    if s.get("uses") == "./.github/actions/go-mutation"
+                )
+                assert step["with"]["package"] == package
+                has_dsn = "FILEENGINE_TEST_POSTGRES_DSN" in step.get("env", {})
+                assert has_dsn == (package == "auth")
+
+        for path in (
+            "file-engine/internal/auth/jwt.go",
+            "file-engine/tests/integration/postgres_auth_test.go",
+            "file-engine/db/migrations/0001_create_acl_entries.sql",
+            "file-engine/db/migrations/0002_create_tenant_identity_tables.sql",
+        ):
+            with self.subTest(path=path):
+                if not path.startswith("file-engine/internal/"):
+                    assert path in paths
+                plan = build_plan([{"status": "M", "path": path}], self.policy)
+                assert plan["risk_profile"] == "R3"
+                assert "authz-mutation-pilot" in {
+                    item["id"] for item in plan["planned_verification"]
+                }
+
+    def test_mutation_postgres_password_is_scoped_to_auth(self) -> None:
+        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-authz.yml")
+        auth = workflow["jobs"]["mutation-auth"]
+        expected_expression = "${{ secrets.MUTATION_POSTGRES_PASSWORD }}"
+        assert auth["services"]["postgres"]["env"]["POSTGRES_PASSWORD"] == expected_expression
+        step = next(s for s in auth["steps"] if s.get("uses") == "./.github/actions/go-mutation")
+        assert step["env"]["PGPASSWORD"] == expected_expression
+        assert step["env"]["FILEENGINE_TEST_POSTGRES_DSN"].startswith("postgres://fileengine@")
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in auth["if"]
+        assert "github.event.pull_request.user.login != 'dependabot[bot]'" in auth["if"]
+        assert "MUTATION_POSTGRES_PASSWORD" not in str(workflow["jobs"]["mutation-authz"])
+        assert "MUTATION_POSTGRES_PASSWORD" not in str(workflow["env"])
+
+    def test_mutation_action_preserves_inconclusive_attempts(self) -> None:
+        action = _load_yaml_mapping(
+            ROOT / ".github" / "actions" / "go-mutation" / "action.yml"
+        )
+        steps = action["runs"]["steps"]
+        by_id = {step["id"]: step for step in steps if "id" in step}
+        for key in ("install", "prerequisite", "mutation"):
+            assert by_id[key]["continue-on-error"] is True
+        assert by_id["prerequisite"]["if"] == "steps.install.outcome == 'success'"
+        assert by_id["mutation"]["if"] == "steps.prerequisite.outcome == 'success'"
+        record, upload = steps[-2:]
+        assert record["if"] == upload["if"] == "always()"
+        assert upload["uses"].startswith("actions/upload-artifact@")
+        assert upload["with"]["retention-days"] == 30
+        for dimension in ("inputs.package", "github.run_id", "github.run_attempt", "inputs.attempt"):
+            assert dimension in upload["with"]["name"]
+
     def test_area_mapping_is_aggregated_deterministically(self) -> None:
         plan = build_plan(
             [

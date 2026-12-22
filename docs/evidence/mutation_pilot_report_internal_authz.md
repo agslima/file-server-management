@@ -152,6 +152,16 @@ The three `NOT VIABLE` mutants were compile-invalid mutations; they are not surv
 
 **Assurance boundary:** these results apply only to the generated mutations in `./internal/authz` under this Gremlins/toolchain configuration. They do not establish mutation adequacy for other packages, filesystem confinement, distributed idempotency, or formal invariant conformance. The workflow remains advisory.
 
-### 6.3 CI Pilot Acceptance Criteria
+### 6.3 AuthZ CI pilot acceptance criteria
 
-The CI workflow is advisory and executes three independent campaigns per invocation on Go `1.27.5` for Gremlins (the application module remains Go `1.26.0`), with Gremlins `v0.8.0`, `--timeout-coefficient=5`, and `--workers=2`. Each attempt retains its JSON report and execution log. The reviewed run recorded three identical results with no timed-out or uncovered mutants. No efficacy or mutator-coverage threshold is currently enforced. A future blocking-gate change requires a separate review and approval.
+The AuthZ job is advisory and runs three independent campaigns per invocation on Go `1.27.5` for Gremlins (the application module remains Go `1.26.0`), with Gremlins `v0.8.0`, `--timeout-coefficient=5`, and `--workers=2`. Each attempt retains its JSON report and execution log. The reviewed run recorded three identical results with no timed-out or uncovered mutants. No efficacy or mutator-coverage threshold is currently enforced. A future blocking-gate change requires a separate review and approval.
+
+### 6.4 Shared workflow
+
+The existing workflow now defines separate `mutation-authz` and
+`mutation-auth` jobs. Only [Auth](mutation_pilot_report_internal_auth.md)
+provisions PostgreSQL. Run `49167806272` and its artifact names above refer
+to the original AuthZ workflow. The expanded workflow awaits hosted
+validation for both packages. See [evidence operations](../verification/evidence-operations.md)
+for artifact names and interpretation. The [local validation record](mutation_pilot_report_internal_auth.md#shared-workflow-local-validation)
+includes the inconclusive third AuthZ attempt and its retry.

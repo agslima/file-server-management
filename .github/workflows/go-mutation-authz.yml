@@ -1,9 +1,16 @@
-name: Go Mutation Pilot (AuthZ)
+name: Go Mutation Testing (Auth & AuthZ)
 
 on:
   pull_request:
     paths:
+      - 'file-engine/internal/auth/**'
       - 'file-engine/internal/authz/**'
+      - 'file-engine/tests/integration/postgres_auth_test.go'
+      - 'file-engine/tests/integration/postgres_test_helpers.go'
+      - 'file-engine/db/migrations/0001_create_acl_entries.sql'
+      - 'file-engine/db/migrations/0002_create_tenant_identity_tables.sql'
+      - '.github/actions/go-mutation/**'
+      - 'docs/evidence/mutation_pilot_report_internal_auth.md'
       - 'file-engine/go.mod'
       - 'file-engine/go.sum'
       - '.github/workflows/go-mutation-authz.yml'
@@ -22,7 +29,45 @@ env:
   GREMLINS_VERSION: 'v0.8.0'
 
 jobs:
-  mutation-pilot:
+  mutation-auth:
+    # Fork and Dependabot PRs cannot use the repository's database secret.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]' &&
+       github.actor != 'dependabot[bot]')
+    name: Auth mutation pilot (advisory, attempt ${{ matrix.attempt }})
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        env:
+          POSTGRES_DB: fileengine
+          POSTGRES_USER: fileengine
+          POSTGRES_PASSWORD: ${{ secrets.MUTATION_POSTGRES_PASSWORD }}
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U fileengine -d fileengine"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-mutation
+        with:
+          package: auth
+          attempt: ${{ matrix.attempt }}
+        env:
+          PGPASSWORD: ${{ secrets.MUTATION_POSTGRES_PASSWORD }}
+          FILEENGINE_TEST_POSTGRES_DSN: postgres://fileengine@127.0.0.1:5432/fileengine?sslmode=disable
+
+  mutation-authz:
     name: AuthZ mutation pilot (advisory, attempt ${{ matrix.attempt }})
     strategy:
       fail-fast: false
@@ -32,62 +77,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GOLANG_VERSION }}
-          cache-dependency-path: file-engine/go.sum
-
-      - name: Install pinned Gremlins version
-        id: gremlins-install
-        continue-on-error: true
-        run: |
-          go install github.com/go-gremlins/gremlins/cmd/gremlins@${{ env.GREMLINS_VERSION }}
-
-      - name: Run AuthZ mutation analysis (advisory)
-        id: mutation
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -o pipefail
-          mkdir -p "${RUNNER_TEMP}/mutation-artifacts"
-          cd file-engine
-          gremlins unleash ./internal/authz \
-            --timeout-coefficient=5 \
-            --workers=2 \
-            --output="${RUNNER_TEMP}/mutation-artifacts/mutation-report.json" \
-            2>&1 | tee "${RUNNER_TEMP}/mutation-artifacts/mutation-run.log"
-
-      - name: Record advisory outcome
-        if: always()
-        shell: bash
-        env:
-          INSTALL_OUTCOME: ${{ steps.gremlins-install.outcome }}
-          MUTATION_OUTCOME: ${{ steps.mutation.outcome }}
-        run: |
-          mkdir -p "${RUNNER_TEMP}/mutation-artifacts"
-          printf 'Gremlins install outcome: %s\n' "${INSTALL_OUTCOME}" \
-            | tee "${RUNNER_TEMP}/mutation-artifacts/install-outcome.txt"
-          printf 'Gremlins mutation outcome: %s\n' "${MUTATION_OUTCOME}" \
-            | tee "${RUNNER_TEMP}/mutation-artifacts/mutation-outcome.txt"
-          {
-            echo "### AuthZ mutation pilot (advisory)"
-            echo
-            echo "- Gremlins: ${GREMLINS_VERSION}"
-            echo "- Go toolchain: ${GOLANG_VERSION} (Gremlins runtime; module go directive remains 1.26.0)"
-            echo "- Install outcome: ${INSTALL_OUTCOME}"
-            echo "- Attempt: ${{ matrix.attempt }} of 3"
-            echo "- Mutation outcome: ${MUTATION_OUTCOME}"
-            echo "- No mutation threshold is enforced; this job is not a merge gate."
-            echo '- Inspect the JSON report and run log, especially any TIMED OUT mutants.'
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Upload mutation evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          persist-credentials: false
+      - uses: ./.github/actions/go-mutation
         with:
-          name: authz-mutation-pilot-${{ github.run_id }}-attempt-${{ matrix.attempt }}
-          path: ${{ runner.temp }}/mutation-artifacts/
-          if-no-files-found: warn
-          retention-days: 30
+          package: authz
+          attempt: ${{ matrix.attempt }}

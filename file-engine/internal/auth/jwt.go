@@ -102,26 +102,7 @@ func (v *JWTVerifier) ParseAuthContext(authHeader string) (AuthContext, error) {
 	}
 
 	claims := &Claims{}
-	parsed, err := jwtgo.ParseWithClaims(token, claims, func(t *jwtgo.Token) (any, error) {
-		switch t.Method.(type) {
-		case *jwtgo.SigningMethodHMAC:
-			if len(v.secret) == 0 {
-				return nil, errors.New("hmac not configured")
-			}
-			return v.secret, nil
-		case *jwtgo.SigningMethodRSA:
-			if v.pubKey != nil {
-				return v.pubKey, nil
-			}
-			if v.jwks != nil {
-				kid, _ := t.Header["kid"].(string)
-				return v.jwks.keyForKID(kid)
-			}
-			return nil, errors.New("rsa public key not configured")
-		default:
-			return nil, fmt.Errorf("unsupported signing method: %s", t.Method.Alg())
-		}
-	})
+	parsed, err := jwtgo.ParseWithClaims(token, claims, v.verificationKey)
 	if err != nil {
 		return AuthContext{}, err
 	}
@@ -158,6 +139,27 @@ func (v *JWTVerifier) ParseAuthContext(authHeader string) (AuthContext, error) {
 	}
 	roles := normalizedRoles(claims)
 	return AuthContext{UserID: userID, ActorID: actorID, Email: claims.Email, Groups: claims.Groups, Roles: roles}, nil
+}
+
+func (v *JWTVerifier) verificationKey(t *jwtgo.Token) (any, error) {
+	switch t.Method.(type) {
+	case *jwtgo.SigningMethodHMAC:
+		if len(v.secret) == 0 {
+			return nil, errors.New("hmac not configured")
+		}
+		return v.secret, nil
+	case *jwtgo.SigningMethodRSA:
+		if v.pubKey != nil {
+			return v.pubKey, nil
+		}
+		if v.jwks != nil {
+			kid, _ := t.Header["kid"].(string)
+			return v.jwks.keyForKID(kid)
+		}
+		return nil, errors.New("rsa public key not configured")
+	default:
+		return nil, fmt.Errorf("unsupported signing method: %s", t.Method.Alg())
+	}
 }
 
 func resolveActorID(actorIDClaim string, claims *Claims) string {

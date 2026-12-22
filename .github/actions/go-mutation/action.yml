@@ -1,0 +1,108 @@
+name: Go mutation pilot
+description: Run one advisory Gremlins campaign and retain its evidence
+inputs:
+  package:
+    description: File Engine package (auth or authz)
+    required: true
+  attempt:
+    description: Matrix attempt number
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: ${{ env.GOLANG_VERSION }}
+        cache-dependency-path: file-engine/go.sum
+
+    - name: Install pinned Gremlins
+      id: install
+      continue-on-error: true
+      shell: bash
+      run: go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
+
+    - name: Verify package prerequisites
+      id: prerequisite
+      if: steps.install.outcome == 'success'
+      continue-on-error: true
+      shell: bash
+      working-directory: file-engine
+      env:
+        PACKAGE: ${{ inputs.package }}
+      run: |
+        set -euo pipefail
+        out="${RUNNER_TEMP}/mutation-artifacts"
+        mkdir -p "${out}"
+        case "${PACKAGE}" in
+          auth)
+            : "${FILEENGINE_TEST_POSTGRES_DSN:?missing test database}"
+            go test -json -count=1 ./internal/auth ./tests/integration -run '^TestPostgres' > "${out}/prerequisites.jsonl"
+            jq -es '
+              [ .[] | select(.Test != null) ] as $tests |
+              all($tests[]; .Action != "skip") and
+              all("TestPostgresACLStore", "TestPostgresTenantMembership", "TestPostgresAuthorization";
+                . as $name | any($tests[]; .Action == "pass" and .Test == $name))
+            ' "${out}/prerequisites.jsonl"
+            ;;
+          authz) go test -count=1 ./internal/authz | tee "${out}/prerequisites.txt" ;;
+          *) exit 1 ;;
+        esac
+
+    - name: Run mutation analysis
+      id: mutation
+      if: steps.prerequisite.outcome == 'success'
+      continue-on-error: true
+      shell: bash
+      working-directory: file-engine
+      env:
+        PACKAGE: ${{ inputs.package }}
+      run: |
+        set -euo pipefail
+        out="${RUNNER_TEMP}/mutation-artifacts"
+        case "${PACKAGE}" in
+          auth) limit=--timeout-min=15s ;;
+          authz) limit=--timeout-coefficient=5 ;;
+          *) exit 1 ;;
+        esac
+        timeout 10m gremlins unleash "./internal/${PACKAGE}" "${limit}" --workers=2 \
+          --output="${out}/mutation-report.json" 2>&1 | tee "${out}/mutation-run.log"
+
+    - name: Record advisory outcomes
+      if: always()
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        ATTEMPT: ${{ inputs.attempt }}
+        INSTALL: ${{ steps.install.outcome }}
+        PREREQUISITE: ${{ steps.prerequisite.outcome }}
+        MUTATION: ${{ steps.mutation.outcome }}
+      run: |
+        set -euo pipefail
+        out="${RUNNER_TEMP}/mutation-artifacts"
+        mkdir -p "${out}"
+        echo "${INSTALL}" > "${out}/install-outcome.txt"
+        echo "${PREREQUISITE}" > "${out}/prerequisite-outcome.txt"
+        echo "${MUTATION}" > "${out}/mutation-outcome.txt"
+        printf 'Package %s, attempt %s, Go %s, Gremlins %s, SHA %s\n' \
+          "${PACKAGE}" "${ATTEMPT}" "${GOLANG_VERSION}" "${GREMLINS_VERSION}" "${GITHUB_SHA}" > "${out}/environment.txt"
+        {
+          echo "### Advisory mutation pilot for ${PACKAGE} (attempt ${ATTEMPT} of 3)"
+          echo "Go ${GOLANG_VERSION} · Gremlins ${GREMLINS_VERSION} · No merge threshold"
+          echo
+          echo "Install ${INSTALL} · Prerequisites ${PREREQUISITE} · Mutation ${MUTATION}"
+          echo
+          if [[ "${INSTALL}/${PREREQUISITE}/${MUTATION}" != success/success/success ]] ||
+             ! jq -er -f "${GITHUB_ACTION_PATH}/summary.jq" "${out}/mutation-report.json"; then
+            echo "**Inconclusive.** Inspect the outcome files and available logs."
+          fi
+        } >> "${GITHUB_STEP_SUMMARY}"
+
+    - name: Upload mutation evidence
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.package }}-mutation-pilot-${{ github.run_id }}-run-${{ github.run_attempt }}-attempt-${{ inputs.attempt }}
+        path: ${{ runner.temp }}/mutation-artifacts/
+        if-no-files-found: warn
+        retention-days: 30
