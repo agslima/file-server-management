@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	jwtgo "github.com/golang-jwt/jwt/v5"
@@ -37,6 +38,7 @@ type Claims struct {
 type jwksResolver struct {
 	url    string
 	client *http.Client
+	mu     sync.RWMutex
 	keys   map[string]*rsa.PublicKey
 }
 
@@ -208,14 +210,21 @@ type jsonWebKey struct {
 	E   string `json:"e"`
 }
 
+func (r *jwksResolver) cachedKey(kid string) (*rsa.PublicKey, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	key, ok := r.keys[kid]
+	return key, ok
+}
+
 func (r *jwksResolver) keyForKID(kid string) (*rsa.PublicKey, error) {
-	if key, ok := r.keys[kid]; ok {
+	if key, ok := r.cachedKey(kid); ok {
 		return key, nil
 	}
 	if err := r.refresh(); err != nil {
 		return nil, err
 	}
-	if key, ok := r.keys[kid]; ok {
+	if key, ok := r.cachedKey(kid); ok {
 		return key, nil
 	}
 	return nil, fmt.Errorf("kid %q not found in jwks", kid)
@@ -254,7 +263,10 @@ func (r *jwksResolver) refresh() error {
 	if len(keys) == 0 {
 		return errors.New("jwks did not contain RSA keys")
 	}
+	// Publish the complete set without holding the lock during the HTTP request.
+	r.mu.Lock()
 	r.keys = keys
+	r.mu.Unlock()
 	return nil
 }
 

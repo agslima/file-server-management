@@ -211,8 +211,8 @@ func TestJWTVerifierConfiguration(t *testing.T) {
 				t.Errorf("JWKS timeout = %v, want 2s", got)
 			}
 			if tc.wantRequests == 1 {
-				cached := v.jwks.keys["test-key"]
-				if cached == nil || !key.PublicKey.Equal(cached) {
+				cached, ok := v.jwks.cachedKey("test-key")
+				if !ok || !key.PublicKey.Equal(cached) {
 					t.Fatal("startup did not cache the expected RSA public key")
 				}
 			}
