@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	jwtgo "github.com/golang-jwt/jwt/v5"
@@ -35,9 +36,11 @@ type Claims struct {
 }
 
 type jwksResolver struct {
-	url    string
-	client *http.Client
-	keys   map[string]*rsa.PublicKey
+	url       string
+	client    *http.Client
+	mu        sync.RWMutex
+	refreshMu sync.Mutex
+	keys      map[string]*rsa.PublicKey
 }
 
 type JWTVerifier struct {
@@ -100,26 +103,7 @@ func (v *JWTVerifier) ParseAuthContext(authHeader string) (AuthContext, error) {
 	}
 
 	claims := &Claims{}
-	parsed, err := jwtgo.ParseWithClaims(token, claims, func(t *jwtgo.Token) (any, error) {
-		switch t.Method.(type) {
-		case *jwtgo.SigningMethodHMAC:
-			if len(v.secret) == 0 {
-				return nil, errors.New("hmac not configured")
-			}
-			return v.secret, nil
-		case *jwtgo.SigningMethodRSA:
-			if v.pubKey != nil {
-				return v.pubKey, nil
-			}
-			if v.jwks != nil {
-				kid, _ := t.Header["kid"].(string)
-				return v.jwks.keyForKID(kid)
-			}
-			return nil, errors.New("rsa public key not configured")
-		default:
-			return nil, fmt.Errorf("unsupported signing method: %s", t.Method.Alg())
-		}
-	})
+	parsed, err := jwtgo.ParseWithClaims(token, claims, v.verificationKey)
 	if err != nil {
 		return AuthContext{}, err
 	}
@@ -156,6 +140,27 @@ func (v *JWTVerifier) ParseAuthContext(authHeader string) (AuthContext, error) {
 	}
 	roles := normalizedRoles(claims)
 	return AuthContext{UserID: userID, ActorID: actorID, Email: claims.Email, Groups: claims.Groups, Roles: roles}, nil
+}
+
+func (v *JWTVerifier) verificationKey(t *jwtgo.Token) (any, error) {
+	switch t.Method.(type) {
+	case *jwtgo.SigningMethodHMAC:
+		if len(v.secret) == 0 {
+			return nil, errors.New("hmac not configured")
+		}
+		return v.secret, nil
+	case *jwtgo.SigningMethodRSA:
+		if v.pubKey != nil {
+			return v.pubKey, nil
+		}
+		if v.jwks != nil {
+			kid, _ := t.Header["kid"].(string)
+			return v.jwks.keyForKID(kid)
+		}
+		return nil, errors.New("rsa public key not configured")
+	default:
+		return nil, fmt.Errorf("unsupported signing method: %s", t.Method.Alg())
+	}
 }
 
 func resolveActorID(actorIDClaim string, claims *Claims) string {
@@ -208,14 +213,27 @@ type jsonWebKey struct {
 	E   string `json:"e"`
 }
 
+func (r *jwksResolver) cachedKey(kid string) (*rsa.PublicKey, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	key, ok := r.keys[kid]
+	return key, ok
+}
+
 func (r *jwksResolver) keyForKID(kid string) (*rsa.PublicKey, error) {
-	if key, ok := r.keys[kid]; ok {
+	if key, ok := r.cachedKey(kid); ok {
+		return key, nil
+	}
+	// Another miss may have populated the cache while we waited.
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
+	if key, ok := r.cachedKey(kid); ok {
 		return key, nil
 	}
 	if err := r.refresh(); err != nil {
 		return nil, err
 	}
-	if key, ok := r.keys[kid]; ok {
+	if key, ok := r.cachedKey(kid); ok {
 		return key, nil
 	}
 	return nil, fmt.Errorf("kid %q not found in jwks", kid)
@@ -254,7 +272,10 @@ func (r *jwksResolver) refresh() error {
 	if len(keys) == 0 {
 		return errors.New("jwks did not contain RSA keys")
 	}
+	// Publish the complete set without holding the lock during the HTTP request.
+	r.mu.Lock()
 	r.keys = keys
+	r.mu.Unlock()
 	return nil
 }
 

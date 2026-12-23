@@ -2,7 +2,7 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,15 +16,16 @@ func NewPostgresACLStore(pool *pgxpool.Pool) *PostgresACLStore {
 	return &PostgresACLStore{pool: pool}
 }
 
-func (s *PostgresACLStore) SetACL(acl ACL) error {
-	ctx := context.Background()
-	b, err := json.Marshal(acl.Permissions)
-	if err != nil {
-		return fmt.Errorf("marshal permissions: %w", err)
+func (s *PostgresACLStore) SetACL(ctx context.Context, acl ACL) error {
+	if s.pool == nil {
+		return errors.New("postgres ACL store not configured")
 	}
-	_, err = s.pool.Exec(ctx,
+	if acl.Permissions == nil {
+		return errors.New("ACL permissions must be an object")
+	}
+	_, err := s.pool.Exec(ctx,
 		`INSERT INTO acl_entries (path, principal_id, permissions) VALUES ($1,$2,$3::jsonb)`,
-		acl.Path, acl.PrincipalID, string(b),
+		acl.Path, acl.PrincipalID, acl.Permissions,
 	)
 	if err != nil {
 		return fmt.Errorf("insert acl: %w", err)
@@ -32,41 +33,17 @@ func (s *PostgresACLStore) SetACL(acl ACL) error {
 	return nil
 }
 
-func (s *PostgresACLStore) GetACLs(path string) []ACL {
-	ctx := context.Background()
-	rows, err := s.pool.Query(ctx,
-		`SELECT path, principal_id, permissions FROM acl_entries WHERE path = $1`,
-		path,
-	)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-
-	var out []ACL
-	for rows.Next() {
-		var p, principal string
-		var permJSON []byte
-		if err := rows.Scan(&p, &principal, &permJSON); err != nil {
-			continue
-		}
-		perms := map[Permission]bool{}
-		tmp := map[string]bool{}
-		if err := json.Unmarshal(permJSON, &tmp); err == nil {
-			for k, v := range tmp {
-				perms[Permission(k)] = v
-			}
-		}
-		out = append(out, ACL{Path: p, PrincipalID: principal, Permissions: perms})
-	}
-	return out
+func (s *PostgresACLStore) GetACLs(ctx context.Context, path string) ([]ACL, error) {
+	return s.GetACLsForPaths(ctx, []string{path})
 }
 
-func (s *PostgresACLStore) GetACLsForPaths(paths []string) ([]ACL, error) {
+func (s *PostgresACLStore) GetACLsForPaths(ctx context.Context, paths []string) ([]ACL, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	ctx := context.Background()
+	if s.pool == nil {
+		return nil, errors.New("postgres ACL store not configured")
+	}
 	rows, err := s.pool.Query(ctx,
 		`SELECT path, principal_id, permissions FROM acl_entries WHERE path = ANY($1)`,
 		paths,
@@ -78,19 +55,26 @@ func (s *PostgresACLStore) GetACLsForPaths(paths []string) ([]ACL, error) {
 
 	var out []ACL
 	for rows.Next() {
-		var p, principal string
-		var permJSON []byte
-		if err := rows.Scan(&p, &principal, &permJSON); err != nil {
-			continue
+		var acl ACL
+		// Scan JSONB through pointers to distinguish null from an explicit deny.
+		var permissions map[Permission]*bool
+		if err := rows.Scan(&acl.Path, &acl.PrincipalID, &permissions); err != nil {
+			return nil, fmt.Errorf("scan ACL: %w", err)
 		}
-		perms := map[Permission]bool{}
-		tmp := map[string]bool{}
-		if err := json.Unmarshal(permJSON, &tmp); err == nil {
-			for k, v := range tmp {
-				perms[Permission(k)] = v
+		if permissions == nil {
+			return nil, errors.New("ACL permissions must be an object")
+		}
+		acl.Permissions = make(map[Permission]bool, len(permissions))
+		for perm, allowed := range permissions {
+			if allowed == nil {
+				return nil, errors.New("ACL permission must be boolean")
 			}
+			acl.Permissions[perm] = *allowed
 		}
-		out = append(out, ACL{Path: p, PrincipalID: principal, Permissions: perms})
+		out = append(out, acl)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate ACLs: %w", err)
 	}
 	return out, nil
 }

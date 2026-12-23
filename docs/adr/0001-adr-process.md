@@ -19,6 +19,7 @@ Early ambiguity in protocols, trust boundaries, and operational choices increase
 ## Decision
 
 Document significant architectural decisions as ADRs in `docs/adr/`. Any change that affects the context below requires an ADR:
+
 - trust boundaries,
 - data flow contracts,
 - security posture,
@@ -26,7 +27,7 @@ Document significant architectural decisions as ADRs in `docs/adr/`. Any change 
 
 ## Consequences
 
-- Clariry and onboarding
+- Clarity and onboarding
 - Creates an auditable record of design rationale
 - Adds lightweight process overhead
 

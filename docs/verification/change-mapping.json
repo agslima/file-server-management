@@ -119,9 +119,9 @@
       "source": ".github/workflows/go-fuzz.yml — Go Fuzz Campaign; periodic/manual, not a required PR gate"
     },
     "authz-mutation-pilot": {
-      "label": "AuthZ mutation analysis",
+      "label": "Auth and AuthZ mutation analysis",
       "availability": "automated_advisory",
-      "source": ".github/workflows/go-mutation-authz.yml — AuthZ mutation pilot; scoped and non-blocking"
+      "source": ".github/workflows/go-mutation-test.yml — separate advisory campaigns for internal/auth with PostgreSQL and internal/authz"
     },
     "task-idempotency-regression": {
       "label": "In-process duplicate task delivery regression",
@@ -244,6 +244,9 @@
       "patterns": [
         "file-engine/internal/auth/**",
         "file-engine/internal/authz/**",
+        "file-engine/db/migrations/0001_create_acl_entries.sql",
+        "file-engine/db/migrations/0002_create_tenant_identity_tables.sql",
+        "file-engine/tests/integration/postgres_auth_test.go",
         "file-engine/internal/server/*auth*",
         "file-engine/internal/handlers/*auth*",
         "backend/app/Http/Middleware/**",

@@ -231,7 +231,7 @@ The closest matching ACL wins.
 ### 8.5 Authorization Resolver
 
 ```Go
-func CanAccess(ctx AuthContext, path string, perm Permission, store ACLStore) bool
+func CanAccess(ctx context.Context, authCtx AuthContext, targetPath string, perm Permission, store ACLStore) bool
 ```
 
 Resolution order:

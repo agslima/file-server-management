@@ -1,0 +1,83 @@
+name: Go Mutation Testing (Auth & AuthZ)
+
+on:
+  pull_request:
+    paths:
+      - 'file-engine/internal/auth/**'
+      - 'file-engine/internal/authz/**'
+      - 'file-engine/tests/integration/postgres_auth_test.go'
+      - 'file-engine/tests/integration/postgres_test_helpers.go'
+      - 'file-engine/db/migrations/0001_create_acl_entries.sql'
+      - 'file-engine/db/migrations/0002_create_tenant_identity_tables.sql'
+      - '.github/actions/go-mutation/**'
+      - 'docs/evidence/mutation_pilot_report_internal_auth.md'
+      - 'file-engine/go.mod'
+      - 'file-engine/go.sum'
+      - '.github/workflows/go-mutation-test.yml'
+      - 'docs/evidence/mutation_pilot_report_internal_authz.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-mutation-authz-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+
+env:
+  GOLANG_VERSION: '1.27.5'
+  GREMLINS_VERSION: 'v0.8.0'
+
+jobs:
+  mutation-auth:
+    # Fork and Dependabot PRs cannot use the repository's database secret.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    name: Auth mutation pilot (advisory, attempt ${{ matrix.attempt }})
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        env:
+          POSTGRES_DB: fileengine
+          POSTGRES_USER: fileengine
+          POSTGRES_PASSWORD: ${{ secrets.MUTATION_POSTGRES_PASSWORD }}
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U fileengine -d fileengine"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-mutation
+        with:
+          package: auth
+          attempt: ${{ matrix.attempt }}
+        env:
+          PGPASSWORD: ${{ secrets.MUTATION_POSTGRES_PASSWORD }}
+          FILEENGINE_TEST_POSTGRES_DSN: postgres://fileengine@127.0.0.1:5432/fileengine?sslmode=disable
+
+  mutation-authz:
+    name: AuthZ mutation pilot (advisory, attempt ${{ matrix.attempt }})
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-mutation
+        with:
+          package: authz
+          attempt: ${{ matrix.attempt }}

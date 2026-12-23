@@ -40,6 +40,15 @@ func TestGRPCAuthZInterceptorListObjectsAllowsAuthorized(t *testing.T) {
 	}
 }
 
+func TestGRPCAuthZInterceptorListObjectsCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(auth.WithAuthContext(t.Context(), auth.AuthContext{Roles: []string{"viewer"}}))
+	cancel()
+	req := &pb.ListObjectsRequest{Prefix: "/tenants/acme/projects"}
+	if err := runListObjectsAuthz(ctx, req, auth.NewInMemoryACLStore()); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("canceled lookup should deny access, got %v", err)
+	}
+}
+
 func TestGRPCAuthZInterceptorListObjectsRejectsUnauthorized(t *testing.T) {
 	store := auth.NewInMemoryACLStore()
 	ctx := auth.WithAuthContext(context.Background(), auth.AuthContext{
@@ -155,6 +164,15 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 		if err != nil || !called {
 			t.Fatalf("expected allow for unmapped method, err=%v called=%v", err, called)
 		}
+	})
+
+	t.Run("denies access after stream cancellation", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(aliceCtx)
+		cancel()
+		ss := &mockServerStream{ctx: ctx, recvMsgs: []any{&pb.ListObjectsRequest{Prefix: "/tenants/acme/projects"}}}
+		expectStreamCode(t, interceptor, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
+			return stream.RecvMsg(&pb.ListObjectsRequest{})
+		}, codes.PermissionDenied)
 	})
 
 	t.Run("propagates RecvMsg stream error", func(t *testing.T) {

@@ -1,6 +1,8 @@
 package auth
 
+import "context"
+
 type ACLStore interface {
-	GetACLs(path string) []ACL
-	SetACL(acl ACL) error
+	GetACLs(ctx context.Context, path string) ([]ACL, error)
+	SetACL(ctx context.Context, acl ACL) error
 }

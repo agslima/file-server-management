@@ -242,7 +242,7 @@ func (h *HTTPServer) authorizeUploadPath(ctx context.Context, a auth.AuthContext
 	if err != nil {
 		return uploadAuthContext{}, errors.New("invalid path")
 	}
-	if !auth.CanAccess(a, normalizedPath, auth.PermWrite, h.ACLStore) {
+	if !auth.CanAccess(ctx, a, normalizedPath, auth.PermWrite, h.ACLStore) {
 		return uploadAuthContext{}, errors.New("forbidden")
 	}
 	tenantID, err := authz.TenantFromPath(normalizedPath)

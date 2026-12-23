@@ -348,7 +348,7 @@ func (h *GRPCHandler) ensureTenantAccess(ctx context.Context, authCtx auth.AuthC
 		observability.DefaultMetrics.ObserveAuthzDecision(false, "tenant_membership")
 		return tenantMappingDeniedStatus(correlationIDFromContext(ctx), tenantID).Err()
 	}
-	if !auth.CanAccess(authCtx, p, perm, h.acl) {
+	if !auth.CanAccess(ctx, authCtx, p, perm, h.acl) {
 		h.auditor.EmitTaskEvent(ctx, "auth.decision.denied", "", correlationIDFromContext(ctx), "access denied")
 		observability.DefaultMetrics.ObserveAuthzDecision(false, "acl")
 		return status.Error(codes.PermissionDenied, "access denied")
