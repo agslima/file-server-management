@@ -44,9 +44,11 @@ jobs:
         with:
           pr-number: ${{ env.PR_NUMBER }}
           base-sha: ${{ env.BASE_SHA }}
+          skip-stale: true
           expected-head-sha: ${{ env.EXPECTED_HEAD_SHA }}
-          
+
       - name: Generate deterministic advisory label plan
+        if: steps.plan.outputs.stale != 'true'
         shell: bash
         env:
           PR_ADDITIONS: ${{ steps.plan.outputs.additions }}
@@ -59,8 +61,9 @@ jobs:
             --plan "$PLAN_PATH" \
             --additions "$PR_ADDITIONS" \
             --deletions "$PR_DELETIONS" > "$LABEL_PLAN_PATH"
-      
+
       - name: Publish label plan summary
+        if: steps.plan.outputs.stale != 'true'
         shell: bash
         env:
           LABEL_PLAN_PATH: ${{ runner.temp }}/pr-label-plan.json
@@ -77,6 +80,7 @@ jobs:
           print("- Changed paths came from the GitHub PR files API; no PR-head Git objects were fetched.")
           print("- Advisory only; not execution evidence or a merge gate.")
           print("- Potentially affected invariants are not emitted as confirmed invariant labels.")
+          print("- Manual edits to these prefixes may be reversed: " + ", ".join(plan["managed_prefixes"]))
           print()
           print("### Desired bot-managed labels")
           print()
@@ -87,7 +91,7 @@ jobs:
           PY
 
       - name: Preview reconciliation (read-only)
-        if: vars.PR_LABEL_WRITES_ENABLED != 'true'
+        if: steps.plan.outputs.stale != 'true' && vars.PR_LABEL_WRITES_ENABLED != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           EXPECTED_HEAD_SHA: ${{ env.EXPECTED_HEAD_SHA }}
@@ -103,14 +107,15 @@ jobs:
             const issue_number = Number(process.env.PR_NUMBER);
             const expectedHead = process.env.EXPECTED_HEAD_SHA;
             const expectedBase = process.env.EXPECTED_BASE_SHA;
-            const pr = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
-            if (pr.data.head.sha !== expectedHead || pr.data.base.sha !== expectedBase) {
-              throw new Error('Stale dry-run plan; current PR head/base no longer match the classified revisions.');
-            }
             const [currentLabels, repositoryLabels] = await Promise.all([
               github.paginate(github.rest.issues.listLabelsOnIssue, { owner, repo, issue_number, per_page: 100 }),
               github.paginate(github.rest.issues.listLabelsForRepo, { owner, repo, per_page: 100 }),
             ]);
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+            if (pr.state !== 'open' || pr.head.sha !== expectedHead || pr.base.sha !== expectedBase) {
+              core.info('Skipping label preview because the PR closed or its refs changed.');
+              return;
+            }
             const labelPlan = JSON.parse(fs.readFileSync(process.env.LABEL_PLAN_PATH, 'utf8'));
             const currentPath = process.env.RUNNER_TEMP + '/current-pr-labels.json';
             fs.writeFileSync(currentPath, JSON.stringify(currentLabels.map(label => label.name)), { mode: 0o600 });
@@ -119,7 +124,7 @@ jobs:
               '--plan', process.env.LABEL_PLAN_PATH,
               '--current-labels', currentPath,
               '--expected-head-sha', expectedHead,
-              '--observed-head-sha', pr.data.head.sha,
+              '--observed-head-sha', pr.head.sha,
             ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
             const operations = JSON.parse(output);
             const available = new Set(repositoryLabels.map(label => label.name.toLowerCase()));
@@ -128,7 +133,7 @@ jobs:
             core.summary.addList([
               'Proposed additions: ' + (operations.add.join(', ') || 'none'),
               'Proposed removals: ' + (operations.remove.join(', ') || 'none'),
-              'Preserved human labels: ' + (operations.preserved_human_labels.join(', ') || 'none'),
+              'Preserved labels outside reserved prefixes: ' + (operations.preserved_human_labels.join(', ') || 'none'),
               'Missing catalog labels: ' + (missing.join(', ') || 'none'),
               'No GitHub label writes were performed.',
             ]);
@@ -136,7 +141,7 @@ jobs:
             if (missing.length) core.warning('Catalog incomplete: ' + missing.join(', '));
 
       - name: Create narrowly scoped GitHub App token
-        if: vars.PR_LABEL_WRITES_ENABLED == 'true'
+        if: steps.plan.outputs.stale != 'true' && vars.PR_LABEL_WRITES_ENABLED == 'true'
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -148,7 +153,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Reconcile bot-owned labels
-        if: vars.PR_LABEL_WRITES_ENABLED == 'true'
+        if: steps.plan.outputs.stale != 'true' && vars.PR_LABEL_WRITES_ENABLED == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           READ_TOKEN: ${{ github.token }}
@@ -186,9 +191,6 @@ jobs:
                 if (batch.length < 100) return items;
               }
             }
-            async function readPullRequest() {
-              return readJson('/repos/' + owner + '/' + repo + '/pulls/' + issue_number);
-            }
             async function readIssueLabels() {
               return readAllPages('/repos/' + owner + '/' + repo + '/issues/' + issue_number + '/labels');
             }
@@ -204,10 +206,11 @@ jobs:
               ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
               return JSON.parse(output);
             }
-            async function assertCurrentHead() {
-              const pr = await readPullRequest();
-              if (pr.head.sha !== expectedHead || pr.base.sha !== expectedBase) {
-                throw new Error('Stale label plan; current PR head/base no longer match the classified revisions.');
+            async function readCurrentPR() {
+              const pr = await readJson('/repos/' + owner + '/' + repo + '/pulls/' + issue_number);
+              if (pr.state !== 'open' || pr.head.sha !== expectedHead || pr.base.sha !== expectedBase) {
+                core.info('Stopping label reconciliation because the PR closed or its refs changed.');
+                return null;
               }
               return pr;
             }
@@ -219,11 +222,12 @@ jobs:
             const missing = desired.filter(label => !availableNames.has(label.toLowerCase()));
             if (missing.length) throw new Error('Catalog incomplete; no labels changed: ' + missing.join(', '));
 
-            let pr = await assertCurrentHead();
+            let pr = await readCurrentPR();
+            if (!pr) return;
             let currentLabels = await readIssueLabels();
             let operations = reconcile(currentLabels.map(label => label.name), pr.head.sha);
             if (operations.add.length) {
-              await assertCurrentHead();
+              if (!(await readCurrentPR())) return;
               try {
                 await github.rest.issues.addLabels({ owner, repo, issue_number, labels: operations.add });
                 core.info('Added labels: ' + operations.add.join(', '));
@@ -239,11 +243,13 @@ jobs:
               }
             }
             for (const label of operations.remove) {
-              pr = await assertCurrentHead();
               currentLabels = await readIssueLabels();
+              pr = await readCurrentPR();
+              if (!pr) return;
               operations = reconcile(currentLabels.map(item => item.name), pr.head.sha);
               if (!operations.remove.includes(label)) continue;
+              if (!(await readCurrentPR())) return;
               await github.rest.issues.removeLabel({ owner, repo, issue_number, name: label });
               core.info('Removed stale label: ' + label);
             }
-            core.notice('Reconciliation complete. Human labels preserved; labels remain advisory.');
+            core.notice('Reconciliation complete. Labels outside reserved prefixes were preserved. Labels remain advisory.');

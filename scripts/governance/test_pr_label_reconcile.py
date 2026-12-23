@@ -51,6 +51,18 @@ class PRLabelReconciliationTests(unittest.TestCase):
         assert result["preserved_human_labels"] == ["backend", "bug"]
         assert result["operation_order"] == ["add", "remove"]
 
+    def test_unmapped_plan_restores_triage_and_preserves_reviewer_note(self) -> None:
+        triage = "triage: unmapped-paths"
+        manual = "invariant: INV-LIFECYCLE"
+        note = "review: lifecycle"
+        plan = {**PLAN, "labels": ["profile: R3 / L4", "size: M", triage]}
+        current = ["profile: R3 / L4", "size: M", manual, note]
+        result = build_reconciliation(plan, current, HEAD, HEAD)
+        assert result["add"] == [triage]
+        assert result["remove"] == [manual]
+        assert result["preserved_human_labels"] == [note]
+        assert not build_reconciliation(plan, [*plan["labels"], note], HEAD, HEAD)["changed"]
+
     def test_reconciliation_is_idempotent(self) -> None:
         current = ["bug", *PLAN["labels"]]
         result = build_reconciliation(PLAN, current, HEAD, HEAD)
