@@ -164,9 +164,6 @@
 │   │   └── proto
 │   │       ├── annotations.proto
 │   │       ├── doc.go
-│   │       ├── file_engine.pb.go
-│   │       ├── file_engine_grpc.pb.go
-│   │       ├── file_engine_grpc_gateway.pb.go
 │   │       ├── fileengine.proto
 │   │       ├── google
 │   │       │   └── api
@@ -495,4 +492,4 @@
 └── tests
     └── test_ci_pr_security_scan_change_detection.py
 
-109 directories, 387 files
+109 directories, 384 files

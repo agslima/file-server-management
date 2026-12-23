@@ -1,20 +1,15 @@
 FROM golang:1.27-alpine
 
-RUN apk add --no-cache bash curl unzip git protoc \
-    && addgroup -S coder \
-    && adduser -S -G coder coder
+RUN apk add --no-cache protobuf protobuf-dev git
 
-ENV GOBIN=/usr/local/libexec/protoc-plugins
-ENV PATH=${PATH}:${GOBIN}
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.33.0 && \
+    go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.3.0 && \
+    go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@v2.16.0 && \
+    go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2@v2.16.0
 
-RUN mkdir -p "${GOBIN}" && chmod 755 "${GOBIN}"
-
-RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.29.0
-RUN go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.3.0
-RUN go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@v2.16.0
+RUN addgroup -S coder && adduser -S -G coder coder
 
 WORKDIR /work
 COPY --chown=coder:coder . /work
-RUN chown -R coder:coder "${GOBIN}"
 USER coder
-CMD ["make", "proto"]
+CMD ["sh", "scripts/generate_grpc.sh"]
