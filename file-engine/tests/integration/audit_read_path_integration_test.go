@@ -66,7 +66,7 @@ func TestAuditEventsEmittedForReadListDownload(t *testing.T) {
 	objectService := services.NewObjectService(storage)
 
 	acl := auth.NewInMemoryACLStore()
-	if err := acl.SetACL(auth.ACL{
+	if err := acl.SetACL(t.Context(), auth.ACL{
 		Path:        "/tenants/acme/projects",
 		PrincipalID: "user:alice",
 		Permissions: map[auth.Permission]bool{auth.PermList: true, auth.PermRead: true},

@@ -28,7 +28,7 @@ func (h *HTTPServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !auth.CanAccess(a, normalizedPath, auth.PermRead, h.ACLStore) {
+	if !auth.CanAccess(r.Context(), a, normalizedPath, auth.PermRead, h.ACLStore) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

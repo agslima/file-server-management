@@ -16,14 +16,14 @@ func NewPostgresACLStore(pool *pgxpool.Pool) *PostgresACLStore {
 	return &PostgresACLStore{pool: pool}
 }
 
-func (s *PostgresACLStore) SetACL(acl ACL) error {
+func (s *PostgresACLStore) SetACL(ctx context.Context, acl ACL) error {
 	if s.pool == nil {
 		return errors.New("postgres ACL store not configured")
 	}
 	if acl.Permissions == nil {
 		return errors.New("ACL permissions must be an object")
 	}
-	_, err := s.pool.Exec(context.Background(),
+	_, err := s.pool.Exec(ctx,
 		`INSERT INTO acl_entries (path, principal_id, permissions) VALUES ($1,$2,$3::jsonb)`,
 		acl.Path, acl.PrincipalID, acl.Permissions,
 	)
@@ -33,24 +33,17 @@ func (s *PostgresACLStore) SetACL(acl ACL) error {
 	return nil
 }
 
-// GetACLs preserves the single-path interface. Authorization uses
-// GetACLsForPaths so a lookup failure cannot be mistaken for an empty policy.
-func (s *PostgresACLStore) GetACLs(path string) []ACL {
-	acls, err := s.GetACLsForPaths([]string{path})
-	if err != nil {
-		return nil
-	}
-	return acls
+func (s *PostgresACLStore) GetACLs(ctx context.Context, path string) ([]ACL, error) {
+	return s.GetACLsForPaths(ctx, []string{path})
 }
 
-func (s *PostgresACLStore) GetACLsForPaths(paths []string) ([]ACL, error) {
+func (s *PostgresACLStore) GetACLsForPaths(ctx context.Context, paths []string) ([]ACL, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
 	if s.pool == nil {
 		return nil, errors.New("postgres ACL store not configured")
 	}
-	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
 		`SELECT path, principal_id, permissions FROM acl_entries WHERE path = ANY($1)`,
 		paths,

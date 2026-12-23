@@ -27,7 +27,7 @@ func TestUploadLifecycleEndpointsCleanAndDirty(t *testing.T) {
 	secret := "test-secret"
 	verifier, _ := auth.NewJWTVerifier(secret, "", "", "")
 	acl := auth.NewInMemoryACLStore()
-	_ = acl.SetACL(auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}})
+	_ = acl.SetACL(t.Context(), auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}})
 
 	st := localstorage.New(t.TempDir())
 	uploads := services.NewUploadService(st, adaptersecurity.NewMalwareScannerStub(), services.UploadPolicy{MaxObjectSizeBytes: 4096, TenantQuotaBytes: 10 * 1024, RequestTimeout: time.Second, RequireCleanScan: true})
@@ -150,7 +150,7 @@ func TestUploadRateLimitedReturnsThrottledEnvelopeAndAudit(t *testing.T) {
 	secret := "test-secret"
 	verifier, _ := auth.NewJWTVerifier(secret, "", "", "")
 	acl := auth.NewInMemoryACLStore()
-	_ = acl.SetACL(auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}})
+	_ = acl.SetACL(t.Context(), auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}})
 	st := localstorage.New(t.TempDir())
 	uploads := services.NewUploadService(st, adaptersecurity.NewMalwareScannerStub(), services.UploadPolicy{MaxObjectSizeBytes: 4096, TenantQuotaBytes: 10 * 1024, RequestTimeout: time.Second, RequireCleanScan: true})
 	audit := &uploadAuditSpy{}
@@ -186,7 +186,7 @@ func TestUploadChunkAndCompleteRequireAuthorization(t *testing.T) {
 	secret := "test-secret"
 	verifier, _ := auth.NewJWTVerifier(secret, "", "", "")
 	acl := auth.NewInMemoryACLStore()
-	_ = acl.SetACL(auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}})
+	_ = acl.SetACL(t.Context(), auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}})
 
 	st := localstorage.New(t.TempDir())
 	uploads := services.NewUploadService(st, adaptersecurity.NewMalwareScannerStub(), services.UploadPolicy{MaxObjectSizeBytes: 4096, TenantQuotaBytes: 10 * 1024, RequestTimeout: time.Second, RequireCleanScan: true})

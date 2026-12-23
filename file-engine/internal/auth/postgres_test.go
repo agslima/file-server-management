@@ -55,27 +55,31 @@ func TestPostgresACLStore(t *testing.T) {
 	pool := authTestPool(t)
 	store := NewPostgresACLStore(pool)
 	execAuthSQL(t, pool, "CREATE TEMP TABLE acl_entries(path text, principal_id text, permissions jsonb)")
-	if err := store.SetACL(ACL{Path: "/docs", PrincipalID: "user:alice"}); err == nil {
+	if err := store.SetACL(t.Context(), ACL{Path: "/docs", PrincipalID: "user:alice"}); err == nil {
 		t.Fatal("nil permissions must not be persisted as JSON null")
 	}
 	acl := ACL{Path: "/docs", PrincipalID: "user:alice", Permissions: map[Permission]bool{PermRead: true, PermWrite: false}}
-	if err := store.SetACL(acl); err != nil {
+	if err := store.SetACL(t.Context(), acl); err != nil {
 		t.Fatal(err)
 	}
-	if got := store.GetACLs(acl.Path); len(got) != 1 || got[0].Path != acl.Path || got[0].PrincipalID != acl.PrincipalID || !maps.Equal(got[0].Permissions, acl.Permissions) {
+	got, err := store.GetACLs(t.Context(), acl.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != acl.Path || got[0].PrincipalID != acl.PrincipalID || !maps.Equal(got[0].Permissions, acl.Permissions) {
 		t.Fatalf("unexpected ACL round trip: %v", got)
 	}
-	if got := store.GetACLs("/other"); len(got) != 0 {
-		t.Fatalf("unrelated ACL returned: %v", got)
+	if got, err := store.GetACLs(t.Context(), "/other"); err != nil || len(got) != 0 {
+		t.Fatalf("unrelated ACL lookup: %v, %v", got, err)
 	}
-	if got, err := store.GetACLsForPaths(nil); err != nil || got != nil {
+	if got, err := store.GetACLsForPaths(t.Context(), nil); err != nil || got != nil {
 		t.Fatalf("empty lookup returned %v, %v", got, err)
 	}
 }
 
 func TestPostgresACLNilPool(t *testing.T) {
 	store := NewPostgresACLStore(nil)
-	if err := store.SetACL(ACL{Permissions: map[Permission]bool{}}); err == nil {
+	if err := store.SetACL(t.Context(), ACL{Permissions: map[Permission]bool{}}); err == nil {
 		t.Fatal("missing pool must reject writes")
 	}
 	checkACLFailure(t, store)
@@ -110,13 +114,13 @@ func TestPostgresACLRejectsIncompleteResults(t *testing.T) {
 
 func checkACLFailure(t *testing.T, store *PostgresACLStore) {
 	t.Helper()
-	if rows, err := store.GetACLsForPaths([]string{"/docs"}); err == nil || rows != nil {
+	if rows, err := store.GetACLsForPaths(t.Context(), []string{"/docs"}); err == nil || rows != nil {
 		t.Errorf("expected an error without partial ACLs, got %v, %v", rows, err)
 	}
-	if rows := store.GetACLs("/docs"); rows != nil {
-		t.Errorf("single-path lookup returned partial ACLs: %v", rows)
+	if rows, err := store.GetACLs(t.Context(), "/docs"); err == nil || rows != nil {
+		t.Errorf("expected single-path lookup failure without ACLs, got %v, %v", rows, err)
 	}
-	if CanAccess(AuthContext{UserID: "alice", Roles: []string{"admin"}}, "/docs", PermWrite, store) {
+	if CanAccess(t.Context(), AuthContext{UserID: "alice", Roles: []string{"admin"}}, "/docs", PermWrite, store) {
 		t.Error("incomplete ACL lookup allowed write via ACL or RBAC")
 	}
 }
@@ -161,7 +165,7 @@ func TestPostgresClosedPool(t *testing.T) {
 	}
 	pool.Close()
 	store := NewPostgresACLStore(pool)
-	if err := store.SetACL(ACL{Permissions: map[Permission]bool{PermRead: true}}); err == nil {
+	if err := store.SetACL(t.Context(), ACL{Permissions: map[Permission]bool{PermRead: true}}); err == nil {
 		t.Fatal("insert on closed pool must fail")
 	}
 	checkACLFailure(t, store)

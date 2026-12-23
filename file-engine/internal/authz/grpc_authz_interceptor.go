@@ -36,7 +36,7 @@ func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 			return nil, status.Error(codes.InvalidArgument, "cannot extract path")
 		}
 
-		if !auth.CanAccess(a, path, perm, store) {
+		if !auth.CanAccess(ctx, a, path, perm, store) {
 			return nil, status.Error(codes.PermissionDenied, "access denied")
 		}
 
@@ -67,7 +67,7 @@ func (s *authzServerStream) RecvMsg(m any) error {
 		if err != nil {
 			return status.Error(codes.InvalidArgument, "cannot extract path")
 		}
-		if !auth.CanAccess(s.authCtx, path, s.perm, s.store) {
+		if !auth.CanAccess(s.Context(), s.authCtx, path, s.perm, s.store) {
 			return status.Error(codes.PermissionDenied, "access denied")
 		}
 	}

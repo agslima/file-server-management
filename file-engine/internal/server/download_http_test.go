@@ -53,7 +53,7 @@ func TestHandleDownloadNormalizesPath(t *testing.T) {
 		t.Fatalf("new verifier: %v", err)
 	}
 	acl := auth.NewInMemoryACLStore()
-	_ = acl.SetACL(auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermRead: true}})
+	_ = acl.SetACL(t.Context(), auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermRead: true}})
 	st := &fakeStorage{}
 	h := &HTTPServer{Verifier: verifier, ACLStore: acl, Storage: st}
 

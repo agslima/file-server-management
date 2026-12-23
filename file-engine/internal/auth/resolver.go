@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"strings"
@@ -48,7 +49,7 @@ func parentPaths(rawPath string) []string {
 
 type ACLBatchStore interface {
 	ACLStore
-	GetACLsForPaths(paths []string) ([]ACL, error)
+	GetACLsForPaths(ctx context.Context, paths []string) ([]ACL, error)
 }
 
 type aclDecision uint8
@@ -61,34 +62,38 @@ const (
 
 // CanAccess checks paths from closest to root, preferring user ACLs over
 // role ACLs at each path. Only an absence of decisions permits RBAC fallback.
-func CanAccess(ctx AuthContext, targetPath string, perm Permission, store ACLStore) bool {
+func CanAccess(ctx context.Context, authCtx AuthContext, targetPath string, perm Permission, store ACLStore) bool {
 	if store == nil {
 		return false
 	}
 
 	paths := parentPaths(targetPath)
-	byPath, err := loadACLs(store, paths)
+	byPath, err := loadACLs(ctx, store, paths)
 	if err != nil {
 		// A failed lookup could hide an explicit deny.
 		return false
 	}
-	if decision := decideByACL(ctx, paths, perm, byPath); decision != aclAbstain {
+	if decision := decideByACL(authCtx, paths, perm, byPath); decision != aclAbstain {
 		return decision == aclAllow
 	}
-	return decideByRBAC(ctx, perm)
+	return decideByRBAC(authCtx, perm)
 }
 
-func loadACLs(store ACLStore, paths []string) (map[string][]ACL, error) {
+func loadACLs(ctx context.Context, store ACLStore, paths []string) (map[string][]ACL, error) {
 	byPath := make(map[string][]ACL, len(paths))
 	batch, ok := store.(ACLBatchStore)
 	if !ok {
 		for _, p := range paths {
-			byPath[p] = store.GetACLs(p)
+			acls, err := store.GetACLs(ctx, p)
+			if err != nil {
+				return nil, fmt.Errorf("load path ACLs: %w", err)
+			}
+			byPath[p] = acls
 		}
 		return byPath, nil
 	}
 
-	acls, err := batch.GetACLsForPaths(paths)
+	acls, err := batch.GetACLsForPaths(ctx, paths)
 	if err != nil {
 		return nil, fmt.Errorf("load path ACLs: %w", err)
 	}
@@ -98,13 +103,13 @@ func loadACLs(store ACLStore, paths []string) (map[string][]ACL, error) {
 	return byPath, nil
 }
 
-func decideByACL(ctx AuthContext, orderedPaths []string, perm Permission, byPath map[string][]ACL) aclDecision {
+func decideByACL(authCtx AuthContext, orderedPaths []string, perm Permission, byPath map[string][]ACL) aclDecision {
 	user := make(map[string]struct{}, 1)
-	if ctx.UserID != "" {
-		user["user:"+ctx.UserID] = struct{}{}
+	if authCtx.UserID != "" {
+		user["user:"+authCtx.UserID] = struct{}{}
 	}
-	roles := make(map[string]struct{}, len(ctx.Roles))
-	for _, role := range ctx.Roles {
+	roles := make(map[string]struct{}, len(authCtx.Roles))
+	for _, role := range authCtx.Roles {
 		if role != "" {
 			roles["role:"+role] = struct{}{}
 		}
@@ -142,8 +147,8 @@ func evaluateACLs(acls []ACL, perm Permission, principals map[string]struct{}) a
 	return decision
 }
 
-func decideByRBAC(ctx AuthContext, perm Permission) bool {
-	for _, r := range ctx.Roles {
+func decideByRBAC(authCtx AuthContext, perm Permission) bool {
+	for _, r := range authCtx.Roles {
 		if Roles[r][perm] {
 			return true
 		}

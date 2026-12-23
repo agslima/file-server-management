@@ -224,6 +224,12 @@ func (r *jwksResolver) keyForKID(kid string) (*rsa.PublicKey, error) {
 	if key, ok := r.cachedKey(kid); ok {
 		return key, nil
 	}
+	// Another miss may have populated the cache while we waited.
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
+	if key, ok := r.cachedKey(kid); ok {
+		return key, nil
+	}
 	if err := r.refresh(); err != nil {
 		return nil, err
 	}

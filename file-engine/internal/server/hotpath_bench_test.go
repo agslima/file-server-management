@@ -24,7 +24,7 @@ func BenchmarkHandleDownload(b *testing.B) {
 		b.Fatalf("create jwt verifier: %v", err)
 	}
 	acl := auth.NewInMemoryACLStore()
-	if err := acl.SetACL(auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermRead: true}}); err != nil {
+	if err := acl.SetACL(b.Context(), auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermRead: true}}); err != nil {
 		b.Fatalf("set read acl: %v", err)
 	}
 	st := localstorage.New(b.TempDir())
@@ -57,7 +57,7 @@ func BenchmarkHandleUploadComplete(b *testing.B) {
 		b.Fatalf("create jwt verifier: %v", err)
 	}
 	acl := auth.NewInMemoryACLStore()
-	if err := acl.SetACL(auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}}); err != nil {
+	if err := acl.SetACL(b.Context(), auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}}); err != nil {
 		b.Fatalf("set write acl: %v", err)
 	}
 	st := localstorage.New(b.TempDir())

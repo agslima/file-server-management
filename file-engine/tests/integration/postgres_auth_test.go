@@ -1,6 +1,8 @@
 package integration
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,6 +47,23 @@ func newAuthorizationTestPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+func TestPostgresAuthorizationCanceled(t *testing.T) {
+	store := auth.NewPostgresACLStore(newAuthorizationTestPool(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	acl := auth.ACL{Path: "/tenants/acme", PrincipalID: "user:alice", Permissions: map[auth.Permission]bool{auth.PermWrite: true}}
+	if err := store.SetACL(ctx, acl); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled insert returned %v", err)
+	}
+	if _, err := store.GetACLs(ctx, acl.Path); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled lookup returned %v", err)
+	}
+	caller := auth.AuthContext{UserID: "alice", Roles: []string{"admin"}}
+	if auth.CanAccess(ctx, caller, acl.Path, auth.PermWrite, store) {
+		t.Fatal("canceled batch lookup must deny admin access")
+	}
+}
+
 func TestPostgresAuthorization(t *testing.T) {
 	pool := newAuthorizationTestPool(t)
 	ctx := t.Context()
@@ -59,19 +78,19 @@ func TestPostgresAuthorization(t *testing.T) {
 	caller := auth.AuthContext{UserID: "alice", Roles: []string{"admin"}}
 	const parent = "/tenants/acme"
 	const target = parent + "/docs"
-	if !auth.CanAccess(caller, target, auth.PermWrite, store) {
+	if !auth.CanAccess(ctx, caller, target, auth.PermWrite, store) {
 		t.Fatal("empty ACLs should permit admin fallback")
 	}
-	if err := store.SetACL(auth.ACL{Path: parent, PrincipalID: "user:alice", Permissions: map[auth.Permission]bool{auth.PermWrite: false}}); err != nil {
+	if err := store.SetACL(ctx, auth.ACL{Path: parent, PrincipalID: "user:alice", Permissions: map[auth.Permission]bool{auth.PermWrite: false}}); err != nil {
 		t.Fatal(err)
 	}
-	if auth.CanAccess(caller, target, auth.PermWrite, store) {
+	if auth.CanAccess(ctx, caller, target, auth.PermWrite, store) {
 		t.Fatal("inherited deny must override admin fallback")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE pg_temp.acl_entries SET permissions='{"write":false,"read":"invalid"}'`); err != nil {
 		t.Fatal(err)
 	}
-	if auth.CanAccess(caller, target, auth.PermWrite, store) {
+	if auth.CanAccess(ctx, caller, target, auth.PermWrite, store) {
 		t.Fatal("malformed parent permissions must not erase a deny and allow admin fallback")
 	}
 }

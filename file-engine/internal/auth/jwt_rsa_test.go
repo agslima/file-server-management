@@ -148,7 +148,9 @@ func TestJWTConcurrentJWKSVerification(t *testing.T) {
 	key := newRSAKey(t)
 	header := rsaAuthorization(t, key, "current")
 	doc := jwksResponse(t, key, "current")
+	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
 		_, _ = w.Write([]byte(doc))
 	}))
 	defer server.Close()
@@ -167,4 +169,7 @@ func TestJWTConcurrentJWKSVerification(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("concurrent JWKS requests = %d, want 1", got)
+	}
 }
