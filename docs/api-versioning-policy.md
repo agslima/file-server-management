@@ -28,19 +28,33 @@ This policy defines compatibility guarantees for external consumers of File Engi
 ## Compatibility gate
 
 Compatibility is enforced via frozen golden fixtures for key endpoints:
+
 - upload lifecycle (`initiate` and `complete` response contracts),
 - readiness endpoint (`/readyz`),
 - authz deny envelope shape (`AUTHZ_DENY`).
 
-Run locally:
+Run the golden tests locally with `GITHUB_BASE_REF` unset.
 
 ```bash
 ./scripts/check-api-compatibility.sh
 ```
 
-CI enforcement adds a policy guard for pull requests: when `/v1` surface files change (`server.go`, `upload_http.go`, `admin_http.go`, or proto mirrors), the PR must also update:
+On pull requests, the script also checks the committed diff from the merge base
+of `origin/$GITHUB_BASE_REF` and `HEAD`.
+CI enforcement adds a policy guard for pull requests: when `/v1` surface files change (`server.go`, `upload_http.go`, `admin_http.go`, or proto mirrors), the PR requires updates to both of the following.
+
 - `docs/api-versioning-policy.md`
-- and at least one consumer-facing compatibility doc (`README.md`, `docs/client-sdks.md`, `docs/route-maturity-matrix.md`, or `docs/generated/endpoint-inventory.md`).
+- At least one consumer-facing compatibility doc (`README.md`, `docs/client-sdks.md`, `docs/route-maturity-matrix.md`, or `docs/generated/endpoint-inventory.md`).
+
+For example, passing the request context to upload ACL lookups preserves the
+`/v1` routes, payloads and error envelopes. No client migration is required.
+
+To reproduce the PR check for a branch targeting `main`, use a checkout that
+includes the current base branch in its history. Uncommitted edits are excluded.
+
+```bash
+GITHUB_BASE_REF=main ./scripts/check-api-compatibility.sh
+```
 
 ## Deprecation process
 
