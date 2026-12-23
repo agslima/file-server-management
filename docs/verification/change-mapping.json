@@ -247,6 +247,7 @@
         "file-engine/db/migrations/0001_create_acl_entries.sql",
         "file-engine/db/migrations/0002_create_tenant_identity_tables.sql",
         "file-engine/tests/integration/postgres_auth_test.go",
+        "file-engine/tests/integration/postgres_test_helpers.go",
         "file-engine/internal/server/*auth*",
         "file-engine/internal/handlers/*auth*",
         "backend/app/Http/Middleware/**",

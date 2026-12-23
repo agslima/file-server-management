@@ -153,6 +153,7 @@ class VerificationPlanTests(unittest.TestCase):
         for path in (
             "file-engine/internal/auth/jwt.go",
             "file-engine/tests/integration/postgres_auth_test.go",
+            "file-engine/tests/integration/postgres_test_helpers.go",
             "file-engine/db/migrations/0001_create_acl_entries.sql",
             "file-engine/db/migrations/0002_create_tenant_identity_tables.sql",
         ):
@@ -161,6 +162,8 @@ class VerificationPlanTests(unittest.TestCase):
                     assert path in paths
                 plan = build_plan([{"status": "M", "path": path}], self.policy)
                 assert plan["risk_profile"] == "R3"
+                assert plan["minimum_gauntlet_level"] == "L4"
+                assert plan["affected_invariants"] == ["INV-AUTHZ", "INV-TENANT"]
                 assert "authz-mutation-pilot" in {
                     item["id"] for item in plan["planned_verification"]
                 }
