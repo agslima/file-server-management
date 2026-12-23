@@ -31,13 +31,23 @@ Example:
 
 ## Generate code
 
-This repo expects protobuf code generation:
+Edit `file-engine/api/proto/fileengine.proto` and synchronize its mirror in
+`file-engine/proto/`. From the repository root, run the same Docker generator
+used by CI and verify the schema and wire contracts.
 
 ```bash
-./scripts/generate_grpc.sh
-# or with Docker
-./scripts/generate_grpc_docker.sh
+cd file-engine
+make proto
+go test ./api/proto
 ```
+
+`make proto` calls `scripts/generate_grpc_docker.sh`. The shared command in
+`scripts/generate_grpc.sh` compiles only `fileengine.proto`. Annotation files
+are imports. Go messages, gRPC stubs and gateway bindings go to `pkg/generated/`.
+The OpenAPI description goes to `api/openapi/fileengine.swagger.json`.
+Review and commit regenerated outputs with the schema. For a native run,
+use `./scripts/generate_grpc.sh` with protoc 31.1, the standard protobuf
+includes and the four plugin versions in `build/docker/protoc-gen.Dockerfile`.
 
 ## Example curl
 

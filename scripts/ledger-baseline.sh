@@ -18,6 +18,12 @@ LEDGER_MODE="${LEDGER_MODE:-fast}"
 LEDGER_TIMEOUT_SECONDS="${LEDGER_TIMEOUT_SECONDS:-900}"
 RUN_CL020="${RUN_CL020:-1}"
 
+readonly TIMESTAMP_FORMAT="%Y-%m-%dT%H:%M:%S%z"
+
+ts() { date +"$TIMESTAMP_FORMAT"; }
+
+log() { echo "[$(ts)] $*"; }
+
 # Compose isolation: avoid cross-job collisions.
 if [[ -n "${GITHUB_RUN_ID:-}" ]]; then
   default_project_name="ledger-baseline-${GITHUB_RUN_ID}"
@@ -63,7 +69,7 @@ if [[ -z "${POSTGRES_HOST_PORT:-}" ]]; then
       echo "[fatal] failed to find an available fallback host port for postgres" >&2
       exit 1
     }
-    echo "[$(date +"%Y-%m-%dT%H:%M:%S%z")] [info] host port 5432 is in use; using POSTGRES_HOST_PORT=${POSTGRES_HOST_PORT}"
+    log "[info] host port 5432 is in use; using POSTGRES_HOST_PORT=${POSTGRES_HOST_PORT}"
   else
     POSTGRES_HOST_PORT="5432"
   fi
@@ -77,7 +83,7 @@ if [[ -z "${REDIS_HOST_PORT:-}" ]]; then
       echo "[fatal] failed to find an available fallback host port for redis" >&2
       exit 1
     }
-    echo "[$(date +"%Y-%m-%dT%H:%M:%S%z")] [info] host port 6379 is in use; using REDIS_HOST_PORT=${REDIS_HOST_PORT}"
+    log "[info] host port 6379 is in use; using REDIS_HOST_PORT=${REDIS_HOST_PORT}"
   else
     REDIS_HOST_PORT="6379"
   fi
@@ -91,7 +97,7 @@ if [[ -z "${FILE_ENGINE_HTTP_HOST_PORT:-}" ]]; then
       echo "[fatal] failed to find an available fallback host port for file-engine http" >&2
       exit 1
     }
-    echo "[$(date +"%Y-%m-%dT%H:%M:%S%z")] [info] host port 8080 is in use; using FILE_ENGINE_HTTP_HOST_PORT=${FILE_ENGINE_HTTP_HOST_PORT}"
+    log "[info] host port 8080 is in use; using FILE_ENGINE_HTTP_HOST_PORT=${FILE_ENGINE_HTTP_HOST_PORT}"
   else
     FILE_ENGINE_HTTP_HOST_PORT="8080"
   fi
@@ -105,7 +111,7 @@ if [[ -z "${BACKEND_HOST_PORT:-}" ]]; then
       echo "[fatal] failed to find an available fallback host port for backend http" >&2
       exit 1
     }
-    echo "[$(date +"%Y-%m-%dT%H:%M:%S%z")] [info] host port 8081 is in use; using BACKEND_HOST_PORT=${BACKEND_HOST_PORT}"
+    log "[info] host port 8081 is in use; using BACKEND_HOST_PORT=${BACKEND_HOST_PORT}"
   else
     BACKEND_HOST_PORT="8081"
   fi
@@ -119,7 +125,7 @@ if [[ -z "${FILE_ENGINE_GRPC_HOST_PORT:-}" ]]; then
       echo "[fatal] failed to find an available fallback host port for file-engine grpc" >&2
       exit 1
     }
-    echo "[$(date +"%Y-%m-%dT%H:%M:%S%z")] [info] host port 50051 is in use; using FILE_ENGINE_GRPC_HOST_PORT=${FILE_ENGINE_GRPC_HOST_PORT}"
+    log "[info] host port 50051 is in use; using FILE_ENGINE_GRPC_HOST_PORT=${FILE_ENGINE_GRPC_HOST_PORT}"
   else
     FILE_ENGINE_GRPC_HOST_PORT="50051"
   fi
@@ -139,14 +145,11 @@ compose() {
   fi
 }
 
-ts() { date +"%Y-%m-%dT%H:%M:%S%z"; }
-
-log() { echo "[$(ts)] $*"; }
-
 die() { echo "[fatal] $*" >&2; exit 1; }
 
 require_cmd() {
-  command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
+  local command_name="$1"
+  command -v "$command_name" >/dev/null 2>&1 || die "missing required command: $command_name"
 }
 
 assert_no_skip_markers() {
@@ -271,11 +274,24 @@ wait_for_http_service() {
 
 log "[start] ledger baseline (mode=${LEDGER_MODE})"
 
-log "=== CL-001: Proto + gateway generation is in sync ==="
-run_claim "CL-001" bash -lc 'cd file-engine && make proto && git diff --exit-code -- api/proto proto pkg/generated'
+log "=== CL-001: Proto mirror ==="
+run_claim "CL-001" cmp file-engine/api/proto/fileengine.proto file-engine/proto/fileengine.proto
 
-log "=== CL-002: Go modules baseline ==="
+log "=== CL-016: Generated Go bindings and OpenAPI ==="
+run_claim "CL-016" bash -ec '
+  cd file-engine
+  make proto
+  git diff --exit-code -- api/proto proto pkg/generated api/openapi
+  changes=$(git status --porcelain --untracked-files=all -- api/proto proto pkg/generated api/openapi)
+  if [[ -n "$changes" ]]; then
+    echo "$changes" >&2
+    exit 1
+  fi
+'
+
+log "=== CL-002: Go modules and runtime worker tests ==="
 run_claim "CL-002" bash -lc '
+  set -e
   cd file-engine
   tmpmod="$(mktemp)"
   tmpsum="$(mktemp)"
@@ -285,6 +301,7 @@ run_claim "CL-002" bash -lc '
   diff -u "$tmpmod" go.mod
   diff -u "$tmpsum" go.sum
   rm -f "$tmpmod" "$tmpsum"
+  go test ./internal/config ./internal/logger ./internal/app/tasks -v
 '
 
 log "=== Backend baseline: CL-008 + CL-018 + CL-031 ==="

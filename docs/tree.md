@@ -4,8 +4,6 @@
 ├── LICENSE
 ├── Makefile
 ├── README.md
-├── artifacts
-│   └── sbom
 ├── backend
 │   ├── AGENTS.md
 │   ├── Dockerfile
@@ -27,8 +25,6 @@
 │   │   │   └── FileEngineService.php
 │   │   └── Support
 │   │       └── TraceHeaders.php
-│   ├── bootstrap
-│   │   └── cache
 │   ├── composer.json
 │   ├── composer.lock
 │   ├── config
@@ -40,7 +36,6 @@
 │   ├── scripts
 │   │   ├── smoke.sh
 │   │   └── wait-for-http.sh
-│   ├── storage
 │   └── tests
 │       ├── Integration
 │       │   └── VS001CreateFolderE2ETest.php
@@ -79,7 +74,30 @@
 │   ├── deployment-profiles.md
 │   ├── errors.md
 │   ├── evidence
+│   │   ├── mutation-internal-auth
+│   │   │   ├── attempt-1
+│   │   │   │   ├── mutation-report-internal-auth.json
+│   │   │   │   ├── outcome.txt
+│   │   │   │   ├── run.txt
+│   │   │   │   ├── source.sha256
+│   │   │   │   └── tool.txt
+│   │   │   ├── attempt-2
+│   │   │   │   ├── mutation-report-internal-auth.json
+│   │   │   │   ├── outcome.txt
+│   │   │   │   ├── run.txt
+│   │   │   │   ├── source.sha256
+│   │   │   │   └── tool.txt
+│   │   │   ├── attempt-3
+│   │   │   │   ├── mutation-report-internal-auth.json
+│   │   │   │   ├── outcome.txt
+│   │   │   │   ├── run.txt
+│   │   │   │   ├── source.sha256
+│   │   │   │   └── tool.txt
+│   │   │   ├── phase4-auth.json
+│   │   │   ├── phase4-retry-timeouts.json
+│   │   │   └── phase4-timeouts.json
 │   │   ├── mutation-report-internal-authz.json
+│   │   ├── mutation_pilot_report_internal_auth.md
 │   │   └── mutation_pilot_report_internal_authz.md
 │   ├── generated
 │   │   ├── dashboard-references.md
@@ -146,9 +164,6 @@
 │   │   └── proto
 │   │       ├── annotations.proto
 │   │       ├── doc.go
-│   │       ├── file_engine.pb.go
-│   │       ├── file_engine_grpc.pb.go
-│   │       ├── file_engine_grpc_gateway.pb.go
 │   │       ├── fileengine.proto
 │   │       ├── google
 │   │       │   └── api
@@ -191,9 +206,6 @@
 │   ├── go.sum
 │   ├── internal
 │   │   ├── adapters
-│   │   │   ├── config
-│   │   │   │   ├── config.go
-│   │   │   │   └── doc.go
 │   │   │   ├── fs
 │   │   │   │   ├── atomic.go
 │   │   │   │   ├── doc.go
@@ -255,13 +267,16 @@
 │   │   │   ├── context.go
 │   │   │   ├── doc.go
 │   │   │   ├── grpc_interceptor.go
+│   │   │   ├── grpc_interceptor_test.go
 │   │   │   ├── http_middleware.go
 │   │   │   ├── http_middleware_test.go
 │   │   │   ├── inmemory_store.go
 │   │   │   ├── jwt.go
+│   │   │   ├── jwt_rsa_test.go
 │   │   │   ├── jwt_test.go
 │   │   │   ├── permissions.go
 │   │   │   ├── postgres_store.go
+│   │   │   ├── postgres_test.go
 │   │   │   ├── resolver.go
 │   │   │   ├── resolver_test.go
 │   │   │   ├── roles.go
@@ -279,10 +294,6 @@
 │   │   │   ├── config.go
 │   │   │   ├── config.yaml
 │   │   │   └── doc.go
-│   │   ├── delivery
-│   │   │   └── grpc
-│   │   │       ├── doc.go
-│   │   │       └── fileengine_server.go
 │   │   ├── di
 │   │   │   ├── container.go
 │   │   │   ├── container_test.go
@@ -290,8 +301,7 @@
 │   │   ├── handlers
 │   │   │   ├── doc.go
 │   │   │   ├── grpc_handler.go
-│   │   │   ├── grpc_handler_test.go
-│   │   │   └── http_handler.go
+│   │   │   └── grpc_handler_test.go
 │   │   ├── identity
 │   │   │   └── store.go
 │   │   ├── infra
@@ -340,19 +350,12 @@
 │   │   │   ├── object_service.go
 │   │   │   ├── upload_service.go
 │   │   │   └── upload_service_test.go
-│   │   ├── storage
-│   │   │   ├── doc.go
-│   │   │   ├── factory
-│   │   │   │   ├── doc.go
-│   │   │   │   └── factory.go
-│   │   │   ├── factory.go
-│   │   │   └── storage.go
-│   │   └── worker
-│   │       ├── README.md
+│   │   └── storage
 │   │       ├── doc.go
-│   │       ├── worker.go
-│   │       ├── worker_impl.go
-│   │       └── worker_test.go
+│   │       ├── factory
+│   │       │   ├── doc.go
+│   │       │   └── factory.go
+│   │       └── storage.go
 │   ├── proto
 │   │   ├── annotations.proto
 │   │   ├── fileengine.proto
@@ -374,6 +377,7 @@
 │   │   │   ├── audit_append_only_integration_test.go
 │   │   │   ├── audit_external_sink_integration_test.go
 │   │   │   ├── audit_read_path_integration_test.go
+│   │   │   ├── postgres_auth_test.go
 │   │   │   ├── postgres_test_helpers.go
 │   │   │   ├── read_list_authz_integration_test.go
 │   │   │   ├── upload_real_scanner_integration_test.go
@@ -409,7 +413,6 @@
 │   └── nginx.conf
 ├── observability
 │   └── otel-collector-config.yaml
-├── pyproject.toml
 ├── scripts
 │   ├── backup_restore_simulation.sh
 │   ├── check-api-compatibility.sh
@@ -445,7 +448,6 @@
 │   ├── generate_tenant_compliance_packet.sh
 │   ├── go-metrics.sh
 │   ├── governance
-│   │   ├── __pycache__
 │   │   ├── architecture-conformance-check.sh
 │   │   ├── check-owners-governance.sh
 │   │   ├── check-reviewer-continuity.sh
@@ -459,6 +461,7 @@
 │   │   ├── pr_label_reconcile.py
 │   │   ├── test-doc-drift-check.sh
 │   │   ├── test-pr-merge-gate.sh
+│   │   ├── test_branch_rules_policy.py
 │   │   ├── test_pr_label_catalog.py
 │   │   ├── test_pr_label_plan.py
 │   │   ├── test_pr_label_reconcile.py
@@ -472,13 +475,13 @@
 │   ├── ledger-baseline.sh
 │   ├── lib
 │   │   └── utils.sh
+│   ├── pyproject.toml
 │   ├── security
-│   │   ├── artifacts
-│   │   │   └── sbom
 │   │   └── supply-chain
 │   │       └── supply-chain-checks.sh
 │   ├── security-regression-suite.sh
 │   ├── sustainability-metrics.sh
+│   ├── uv.lock
 │   ├── validate-alert-rules.sh
 │   ├── validate-observability-assets.sh
 │   ├── verification
@@ -489,4 +492,4 @@
 └── tests
     └── test_ci_pr_security_scan_change_detection.py
 
-117 directories, 373 files
+109 directories, 384 files
