@@ -28,7 +28,7 @@ Before making changes, treat these as source-of-truth checks:
    - `api/proto/fileengine.proto`
    - `proto/fileengine.proto`
 2. Baseline checks must pass:
-   - `go test ./internal/config ./internal/logger ./internal/worker -v`
+   - `go test ./internal/config ./internal/logger ./internal/app/tasks -v`
 3. Integration baseline must pass:
    - `go test ./tests/integration -run TestAsyncCreateFolderFlow -v`
 4. Preferred local guardrail script:
@@ -49,7 +49,7 @@ cd file-engine
 After edits, always run:
 
 ```bash
-go test ./internal/config ./internal/logger ./internal/worker -v
+go test ./internal/config ./internal/logger ./internal/app/tasks -v
 go test ./tests/integration -run TestAsyncCreateFolderFlow -v
 ```
 
@@ -83,7 +83,7 @@ If storage/auth/authz behavior changes, add/adjust tests in:
 - Keep domain logic in `internal/app` and `internal/services` areas.
 - Keep adapter details in `internal/adapters/*`.
 - Keep transport concerns in `internal/delivery/*` and server wrappers.
-- Worker-specific behavior belongs under `internal/worker` or app task modules.
+- Worker execution belongs in `internal/app/tasks`. Keep Redis queue details in `internal/adapters/queue/redisq`.
 
 ### API contract discipline
 
@@ -194,7 +194,7 @@ From repository root:
 
 ```bash
 cmp file-engine/api/proto/fileengine.proto file-engine/proto/fileengine.proto
-cd file-engine && go test ./internal/config ./internal/logger ./internal/worker -v
+cd file-engine && go test ./internal/config ./internal/logger ./internal/app/tasks -v
 cd file-engine && go test ./tests/integration -run TestAsyncCreateFolderFlow -v
 ./file-engine/scripts/dev.sh
 ```

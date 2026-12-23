@@ -206,7 +206,7 @@ test -z "$(git status --porcelain)"
 Baseline packages:
 ```bash
 cd file-engine
-go test ./internal/config ./internal/logger ./internal/worker -v
+go test ./internal/config ./internal/logger ./internal/app/tasks -v
 ```
 (CL-002)
 

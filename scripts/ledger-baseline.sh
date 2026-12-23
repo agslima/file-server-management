@@ -274,8 +274,9 @@ log "[start] ledger baseline (mode=${LEDGER_MODE})"
 log "=== CL-001: Proto + gateway generation is in sync ==="
 run_claim "CL-001" bash -lc 'cd file-engine && make proto && git diff --exit-code -- api/proto proto pkg/generated'
 
-log "=== CL-002: Go modules baseline ==="
+log "=== CL-002: Go modules and runtime worker tests ==="
 run_claim "CL-002" bash -lc '
+  set -e
   cd file-engine
   tmpmod="$(mktemp)"
   tmpsum="$(mktemp)"
@@ -285,6 +286,7 @@ run_claim "CL-002" bash -lc '
   diff -u "$tmpmod" go.mod
   diff -u "$tmpsum" go.sum
   rm -f "$tmpmod" "$tmpsum"
+  go test ./internal/config ./internal/logger ./internal/app/tasks -v
 '
 
 log "=== Backend baseline: CL-008 + CL-018 + CL-031 ==="

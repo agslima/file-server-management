@@ -10,7 +10,7 @@ echo "[dev] validating canonical proto mirror"
 cmp api/proto/fileengine.proto proto/fileengine.proto
 
 echo "[dev] running baseline module tests"
-go test ./internal/config ./internal/logger ./internal/worker -v
+go test ./internal/config ./internal/logger ./internal/app/tasks -v
 
 echo "[dev] running CreateFolder auth + task status handler tests"
 go test ./internal/handlers -run "TestCreateFolderRequiresAuthContext|TestCreateFolderRejectsNonTenantPath|TestCreateFolderRejectsUnauthorizedTenant|TestCreateFolderEnqueuesWithCorrelationAndActorFallback|TestGetTaskStatusRequiresAuthAndReturnsPersistedStatus" -v

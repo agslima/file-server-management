@@ -353,18 +353,12 @@
 │   │   │   ├── object_service.go
 │   │   │   ├── upload_service.go
 │   │   │   └── upload_service_test.go
-│   │   ├── storage
-│   │   │   ├── doc.go
-│   │   │   ├── factory
-│   │   │   │   ├── doc.go
-│   │   │   │   └── factory.go
-│   │   │   └── storage.go
-│   │   └── worker
-│   │       ├── README.md
+│   │   └── storage
 │   │       ├── doc.go
-│   │       ├── worker.go
-│   │       ├── worker_impl.go
-│   │       └── worker_test.go
+│   │       ├── factory
+│   │       │   ├── doc.go
+│   │       │   └── factory.go
+│   │       └── storage.go
 │   ├── proto
 │   │   ├── annotations.proto
 │   │   ├── fileengine.proto
@@ -501,4 +495,4 @@
 └── tests
     └── test_ci_pr_security_scan_change_detection.py
 
-110 directories, 392 files
+109 directories, 387 files

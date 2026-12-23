@@ -332,7 +332,6 @@
       "id": "asynchronous-tasks-and-workers",
       "patterns": [
         "file-engine/internal/app/tasks/**",
-        "file-engine/internal/worker/**",
         "file-engine/internal/app/worker/**",
         "backend/app/Jobs/**",
         "backend/app/Services/*Task*"
