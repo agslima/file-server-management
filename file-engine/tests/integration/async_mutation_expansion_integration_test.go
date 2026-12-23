@@ -11,6 +11,7 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
 	securityadp "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
 	localstorage "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
+	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 	"github.com/agslima/file-server-management/file-engine/internal/app/tasks"
 	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
@@ -105,37 +106,84 @@ func TestAsyncMutationGovernedDeleteFinalGateDenies(t *testing.T) {
 	assertAuditContains(t, auditor.Snapshot(), "object.mutation.failed", taskID, "req-delete-1")
 }
 
+type restoreIntegrationScanner struct {
+	calls int
+	clean bool
+}
+
+func (s *restoreIntegrationScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+	s.calls++
+	if s.calls > 1 && s.clean {
+		return ports.MalwareScanResult{Status: ports.MalwareStatusClean, Engine: "rescan"}, nil
+	}
+	return ports.MalwareScanResult{Status: ports.MalwareStatusInfected, Engine: "initial"}, nil
+}
+
 func TestAsyncMutationQuarantineRestoreFlow(t *testing.T) {
 	t.Parallel()
-	rootDir := t.TempDir()
-	st := localstorage.New(rootDir)
-	svc := services.NewUploadService(st, securityadp.NewMalwareScannerStub(), services.UploadPolicy{RequireCleanScan: true})
-	q := newInMemoryQueue()
-	auditor := &inMemoryAuditor{}
-	processor := tasks.NewProcessorWithMutationExecutor(st, &uploadMutationExecutor{svc: svc})
-	worker := tasks.NewWorkerWithAudit(q, processor, logger.New("debug"), auditor)
-	go worker.Start(t.Context())
+	for _, tc := range []struct {
+		name  string
+		clean bool
+	}{
+		{name: "clean_after_rescan", clean: true},
+		{name: "infected_denied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := localstorage.New(t.TempDir())
+			svc := services.NewUploadService(st, &restoreIntegrationScanner{clean: tc.clean}, services.UploadPolicy{RequireCleanScan: true})
+			q := newInMemoryQueue()
+			auditor := &inMemoryAuditor{}
+			processor := tasks.NewProcessorWithMutationExecutor(st, &uploadMutationExecutor{svc: svc})
+			worker := tasks.NewWorkerWithAudit(q, processor, logger.New("debug"), auditor)
 
-	path := "/tenants/acme/docs/eicar.txt"
-	if _, err := svc.UploadStream(context.Background(), path, bytes.NewReader([]byte("payload")), ""); err == nil || !strings.Contains(err.Error(), "malware scan gate blocked commit") {
-		t.Fatalf("expected quarantine seed upload to be blocked by scan gate, got err=%v", err)
-	}
-	taskID := q.enqueueTask("quarantine_restore", map[string]string{"path": path, "force_reprocess": "false", "tenant_id": "acme", "actor_id": "admin-user", "idempotency_key": "idem-restore-1"}, "req-restore-1")
-
-	waitForTaskSuccess(t, q, taskID)
-	if _, err := st.Open(context.Background(), path); err != nil {
-		t.Fatalf("expected restored path to exist: %v", err)
-	}
-	if objs, err := st.List(context.Background(), "/quarantine"); err != nil {
-		t.Fatalf("list quarantine: %v", err)
-	} else {
-		for _, obj := range objs {
-			if !obj.IsDir {
-				t.Fatalf("expected quarantine to have no file objects after restore, got %+v", objs)
+			path := "/tenants/acme/docs/restore.txt"
+			seed, err := svc.UploadStream(ctx, path, bytes.NewReader([]byte("payload")), "")
+			if err == nil || seed.ScanStatus != ports.MalwareStatusQuarantined {
+				t.Fatalf("expected quarantined seed, got %+v, err=%v", seed, err)
 			}
-		}
+			go worker.Start(t.Context())
+			taskID := q.enqueueTask("quarantine_restore", map[string]string{"path": path, "force_reprocess": "false", "tenant_id": "acme", "actor_id": "admin-user", "idempotency_key": "idem-restore-1"}, "req-restore-1")
+
+			status := waitForTaskTerminal(t, q, taskID)
+			wantStatus, wantEvent := "failed", "object.mutation.failed"
+			if tc.clean {
+				wantStatus, wantEvent = "success", "object.mutation.succeeded"
+			}
+			if status.Status != wantStatus {
+				t.Fatalf("expected %s status, got %+v", wantStatus, status)
+			}
+			if !tc.clean && !strings.Contains(status.Message, "TASK_EXECUTION_FAILED") {
+				t.Fatalf("expected stable error envelope, got %q", status.Message)
+			}
+			published, err := st.Exists(ctx, path)
+			if err != nil || published != tc.clean {
+				t.Fatalf("published=%v, err=%v; want %v", published, err, tc.clean)
+			}
+			staged, err := st.Exists(ctx, seed.StagePath)
+			if err != nil || staged == tc.clean {
+				t.Fatalf("staged=%v, err=%v; want %v", staged, err, !tc.clean)
+			}
+			// The worker persists terminal status before emitting its audit event.
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				found := false
+				for _, ev := range auditor.Snapshot() {
+					if ev.event == wantEvent && ev.taskID == taskID && ev.correlationID == "req-restore-1" {
+						found = true
+						break
+					}
+				}
+				if found {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("timed out waiting for %s audit event", wantEvent)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
 	}
-	assertAuditContains(t, auditor.Snapshot(), "object.mutation.succeeded", taskID, "req-restore-1")
 }
 
 func waitForTaskSuccess(t *testing.T, q *inMemoryQueue, taskID string) {

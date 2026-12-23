@@ -743,45 +743,61 @@ func (s *UploadService) MoveObject(ctx context.Context, actorID, sourcePath, des
 	return meta, nil
 }
 
-func (s *UploadService) RestoreQuarantinedObject(ctx context.Context, actorID, objectPath string, forceReprocess bool) (UploadMetadata, error) {
+// RestoreQuarantinedObject always requires a fresh clean verdict. The legacy
+// forceReprocess argument is retained for callers but cannot bypass scanning.
+func (s *UploadService) RestoreQuarantinedObject(ctx context.Context, actorID, objectPath string, _ bool) (UploadMetadata, error) {
 	normalized, err := security.NormalizeTenantPath(objectPath)
 	if err != nil {
 		return UploadMetadata{}, fmt.Errorf("normalize tenant path %q: %w", objectPath, err)
 	}
 	tenantID := tenantFromPath(normalized)
 
+	deny := func(reason string, err error) (UploadMetadata, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.appendGovernanceEventLocked(actorID, tenantID, "restore_quarantine", normalized, "deny", reason)
+		return UploadMetadata{}, err
+	}
+
 	s.mu.RLock()
 	meta, ok := s.metadata[normalized]
 	s.mu.RUnlock()
 	if !ok {
-		return UploadMetadata{}, errors.New("object metadata not found")
+		return deny("metadata_missing", errors.New("object metadata not found"))
 	}
-	if strings.TrimSpace(meta.StagePath) == "" {
-		return UploadMetadata{}, errors.New("object has no quarantine stage path")
+	if meta.ScanStatus != ports.MalwareStatusQuarantined || strings.TrimSpace(meta.StagePath) == "" {
+		return deny("not_quarantined", errors.New("object is not quarantined"))
 	}
-
-	if forceReprocess {
-		result, _, err := s.scanWithRetry(ctx, meta.StagePath)
-		if err != nil {
-			return UploadMetadata{}, fmt.Errorf("scan %q: %w", meta.StagePath, err)
-		}
-		if result.Status != ports.MalwareStatusClean {
-			return UploadMetadata{}, errors.New("scan verdict not clean")
-		}
-		meta.ScanStatus = result.Status
-		meta.ScannedBy = result.Engine
-	} else {
-		meta.ScanStatus = ports.MalwareStatusClean
+	if s.scanner == nil {
+		return deny("scanner_unavailable", errors.New("malware scanner unavailable"))
 	}
 
-	if err := s.st.Move(ctx, meta.StagePath, normalized); err != nil {
-		return UploadMetadata{}, fmt.Errorf("storage move %q -> %q: %w", meta.StagePath, normalized, err)
+	tctx, cancel := context.WithTimeout(ctx, s.policy.RequestTimeout)
+	defer cancel()
+	if err := tctx.Err(); err != nil {
+		return deny("scan_error", fmt.Errorf("restore scan: %w", err))
 	}
+	result, _, err := s.scanWithRetry(tctx, meta.StagePath)
+	if err != nil {
+		return deny("scan_error", fmt.Errorf("scan %q: %w", meta.StagePath, err))
+	}
+	if err := tctx.Err(); err != nil {
+		return deny("scan_error", fmt.Errorf("restore scan: %w", err))
+	}
+	if result.Status != ports.MalwareStatusClean {
+		return deny("scan_not_clean", errors.New("scan verdict not clean"))
+	}
+
+	if err := s.st.Move(tctx, meta.StagePath, normalized); err != nil {
+		return deny("promotion_failed", fmt.Errorf("storage move %q -> %q: %w", meta.StagePath, normalized, err))
+	}
+	meta.ScanStatus = result.Status
+	meta.ScannedBy = result.Engine
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.metadata[normalized] = meta
-	s.appendGovernanceEventLocked(actorID, tenantID, "restore_quarantine", normalized, "allow", map[bool]string{true: "force_reprocess", false: "operator_restore"}[forceReprocess])
+	s.appendGovernanceEventLocked(actorID, tenantID, "restore_quarantine", normalized, "allow", "clean_rescan")
 	s.updateOperationalMetricsLocked()
 	return meta, nil
 }

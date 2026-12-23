@@ -222,41 +222,87 @@ func TestObjectMoveEndpoint(t *testing.T) {
 	}
 }
 
+type quarantineRestoreScanner struct {
+	calls int
+	clean bool
+}
+
+func (s *quarantineRestoreScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+	s.calls++
+	if s.calls > 1 && s.clean {
+		return ports.MalwareScanResult{Status: ports.MalwareStatusClean, Engine: "rescan"}, nil
+	}
+	return ports.MalwareScanResult{Status: ports.MalwareStatusInfected, Engine: "initial"}, nil
+}
+
 func TestQuarantineRestoreEndpoint(t *testing.T) {
-	verifier, _ := auth.NewJWTVerifier("secret", "", "", "")
-	st := localstorage.New(t.TempDir())
-	uploads := services.NewUploadService(st, adaptersecurity.NewMalwareScannerStub(), services.UploadPolicy{RequestTimeout: time.Second, RequireCleanScan: true})
-	if _, err := uploads.Upload(context.Background(), "/tenants/acme/docs/eicar.txt", []byte("clean")); err == nil {
-		t.Fatal("expected upload to quarantine")
-	}
-	h := &HTTPServer{Verifier: verifier, Uploads: uploads}
+	for _, tc := range []struct {
+		name    string
+		payload string
+		clean   bool
+	}{
+		{name: "false_denied", payload: `{"path":"/tenants/acme/docs/restore.txt","force_reprocess":false}`},
+		{name: "true_denied", payload: `{"path":"/tenants/acme/docs/restore.txt","force_reprocess":true}`},
+		{name: "omitted_denied", payload: `{"path":"/tenants/acme/docs/restore.txt"}`},
+		{name: "false_clean", payload: `{"path":"/tenants/acme/docs/restore.txt","force_reprocess":false}`, clean: true},
+		{name: "true_clean", payload: `{"path":"/tenants/acme/docs/restore.txt","force_reprocess":true}`, clean: true},
+		{name: "omitted_clean", payload: `{"path":"/tenants/acme/docs/restore.txt"}`, clean: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			const path = "/tenants/acme/docs/restore.txt"
+			verifier, _ := auth.NewJWTVerifier("secret", "", "", "")
+			st := localstorage.New(t.TempDir())
+			scanner := &quarantineRestoreScanner{clean: tc.clean}
+			uploads := services.NewUploadService(st, scanner, services.UploadPolicy{RequestTimeout: time.Second, RequireCleanScan: true})
+			meta, err := uploads.Upload(ctx, path, []byte("payload"))
+			if err == nil || meta.ScanStatus != ports.MalwareStatusQuarantined {
+				t.Fatalf("expected upload to quarantine, got %+v, err=%v", meta, err)
+			}
+			h := &HTTPServer{Verifier: verifier, Uploads: uploads}
 
-	req := httptest.NewRequest(http.MethodPost, "/admin/v1/quarantine:restore", strings.NewReader(`{"path":"/tenants/acme/docs/eicar.txt","force_reprocess":false}`))
-	req.Header.Set("Authorization", signAdminToken(t, "secret"))
-	rr := httptest.NewRecorder()
-	h.handleQuarantineRestore(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200 got %d body=%s", rr.Code, rr.Body.String())
-	}
-
-	restoredReader, err := st.Open(context.Background(), "/tenants/acme/docs/eicar.txt")
-	if err != nil {
-		t.Fatalf("expected restored object to exist at original path: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := restoredReader.Close(); closeErr != nil {
-			t.Errorf("close restored object: %v", closeErr)
-		}
-	})
-	buf := new(bytes.Buffer)
-	if _, err := buf.ReadFrom(restoredReader); err != nil {
-		t.Fatalf("read restored object: %v", err)
-	}
-	if buf.String() != "clean" {
-		t.Fatalf("expected restored content clean, got %q", buf.String())
-	}
-	if _, err := st.Open(context.Background(), "/quarantine/acme/docs/eicar.txt"); err == nil {
-		t.Fatalf("expected quarantine object to be removed after restore")
+			req := httptest.NewRequest(http.MethodPost, "/admin/v1/quarantine:restore", strings.NewReader(tc.payload))
+			req.Header.Set("Authorization", signAdminToken(t, "secret"))
+			rr := httptest.NewRecorder()
+			h.handleQuarantineRestore(rr, req)
+			wantStatus := http.StatusConflict
+			if tc.clean {
+				wantStatus = http.StatusOK
+			}
+			if rr.Code != wantStatus {
+				t.Fatalf("expected %d got %d body=%s", wantStatus, rr.Code, rr.Body.String())
+			}
+			if scanner.calls != 2 {
+				t.Fatalf("expected a fresh restoration scan, got %d total scans", scanner.calls)
+			}
+			published, err := st.Exists(ctx, path)
+			if err != nil || published != tc.clean {
+				t.Fatalf("published=%v, err=%v; want %v", published, err, tc.clean)
+			}
+			staged, err := st.Exists(ctx, meta.StagePath)
+			if err != nil || staged == tc.clean {
+				t.Fatalf("staged=%v, err=%v; want %v", staged, err, !tc.clean)
+			}
+			if tc.clean {
+				if !strings.Contains(rr.Body.String(), `"scan_status":"clean"`) {
+					t.Fatalf("expected clean status, got %s", rr.Body.String())
+				}
+				restoredReader, err := st.Open(ctx, path)
+				if err != nil {
+					t.Fatalf("open restored object: %v", err)
+				}
+				defer func() { _ = restoredReader.Close() }()
+				buf := new(bytes.Buffer)
+				if _, err := buf.ReadFrom(restoredReader); err != nil {
+					t.Fatalf("read restored object: %v", err)
+				}
+				if buf.String() != "payload" {
+					t.Fatalf("unexpected restored content %q", buf.String())
+				}
+			} else if !strings.Contains(rr.Body.String(), "scan verdict not clean") {
+				t.Fatalf("expected scan denial, got %s", rr.Body.String())
+			}
+		})
 	}
 }
 

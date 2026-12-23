@@ -159,7 +159,7 @@ class FileEngineService
      * Restores a quarantined object identified by its storage path.
      *
      * @param string $path The storage path of the quarantined object to restore.
-     * @param bool $forceReprocess If true, force the object to be reprocessed after restoration.
+     * @param bool $forceReprocess Legacy request field; either value requires a clean rescan before restoration.
      * @param array $traceHeaders Optional trace-related headers to include with the request.
      * @return array The response payload as an associative array, augmented with `_engine_http_status`.
      */

@@ -75,6 +75,119 @@ func TestUploadServiceBlocksWhenScanGateFails(t *testing.T) {
 	}
 }
 
+type restoreVerdictScanner struct {
+	result ports.MalwareScanResult
+	err    error
+	calls  int
+	path   string
+}
+
+func (s *restoreVerdictScanner) Scan(_ context.Context, path string) (ports.MalwareScanResult, error) {
+	s.calls++
+	s.path = path
+	return s.result, s.err
+}
+
+func TestRestoreQuarantinedObjectRequiresFreshCleanScan(t *testing.T) {
+	for _, flag := range []struct {
+		name         string
+		value        bool
+		requireClean bool
+	}{
+		{name: "legacy_false", requireClean: true},
+		{name: "legacy_true", value: true, requireClean: true},
+		{name: "legacy_false_scan_policy_disabled"},
+		{name: "legacy_true_scan_policy_disabled", value: true},
+	} {
+		t.Run(flag.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name        string
+				status      ports.MalwareScanStatus
+				scanErr     error
+				unavailable bool
+				wantSuccess bool
+				reason      string
+			}{
+				{name: "clean", status: ports.MalwareStatusClean, wantSuccess: true, reason: "clean_rescan"},
+				{name: "infected", status: ports.MalwareStatusInfected, reason: "scan_not_clean"},
+				{name: "unknown", status: ports.MalwareStatusUnknown, reason: "scan_not_clean"},
+				{name: "malformed", status: ports.MalwareScanStatus("invalid"), reason: "scan_not_clean"},
+				{name: "error_even_with_clean", status: ports.MalwareStatusClean, scanErr: errors.New("scanner down"), reason: "scan_error"},
+				{name: "timeout", scanErr: context.DeadlineExceeded, reason: "scan_error"},
+				{name: "unavailable", unavailable: true, reason: "scanner_unavailable"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					ctx := context.Background()
+					st := localstorage.New(t.TempDir())
+					svc := NewUploadService(st, scannerStub{result: ports.MalwareScanResult{Status: ports.MalwareStatusInfected, Engine: "initial"}}, UploadPolicy{
+						RequireCleanScan: true, RequestTimeout: time.Second, ScanRetryAttempts: 1,
+					})
+					const path = "/tenants/acme/docs/restore.txt"
+					seed, err := svc.Upload(ctx, path, []byte("payload"))
+					if err == nil || seed.ScanStatus != ports.MalwareStatusQuarantined {
+						t.Fatalf("expected quarantined seed, got %+v, err=%v", seed, err)
+					}
+					svc.policy.RequireCleanScan = flag.requireClean
+					scanner := &restoreVerdictScanner{result: ports.MalwareScanResult{Status: tc.status, Engine: "rescan"}, err: tc.scanErr}
+					if tc.unavailable {
+						svc.scanner = nil
+					} else {
+						svc.scanner = scanner
+					}
+
+					attempts := 2
+					if tc.wantSuccess {
+						attempts = 1
+					}
+					for i := 0; i < attempts; i++ {
+						meta, err := svc.RestoreQuarantinedObject(ctx, "operator", path, flag.value)
+						if tc.wantSuccess {
+							if err != nil || meta.ScanStatus != ports.MalwareStatusClean || meta.ScannedBy != "rescan" {
+								t.Fatalf("expected clean restoration, got %+v, err=%v", meta, err)
+							}
+						} else {
+							if err == nil {
+								t.Fatal("expected restoration denial")
+							}
+							if got := svc.metadata[path]; got.ScanStatus != ports.MalwareStatusQuarantined || got.ScannedBy != "initial" {
+								t.Fatalf("denial changed quarantine metadata: %+v", got)
+							}
+						}
+						published, err := st.Exists(ctx, path)
+						if err != nil || published != tc.wantSuccess {
+							t.Fatalf("published=%v, err=%v; want %v", published, err, tc.wantSuccess)
+						}
+						staged, err := st.Exists(ctx, seed.StagePath)
+						if err != nil || staged == tc.wantSuccess {
+							t.Fatalf("staged=%v, err=%v; want %v", staged, err, !tc.wantSuccess)
+						}
+						events := svc.GovernanceEvents()
+						if len(events) == 0 {
+							t.Fatal("expected restore governance event")
+						}
+						event := events[len(events)-1]
+						decision := "deny"
+						if tc.wantSuccess {
+							decision = "allow"
+						}
+						if event.Action != "restore_quarantine" || event.Decision != decision || event.Reason != tc.reason || event.ActorID != "operator" || event.TenantID != "acme" || event.Path != path {
+							t.Fatalf("unexpected governance event: %+v", event)
+						}
+					}
+					if tc.wantSuccess {
+						if _, err := svc.RestoreQuarantinedObject(ctx, "operator", path, flag.value); err == nil {
+							t.Fatal("expected already-published object to be rejected")
+						}
+					}
+					if !tc.unavailable && (scanner.calls != attempts || scanner.path != seed.StagePath) {
+						t.Fatalf("expected %d fresh scans of %q, got %d of %q", attempts, seed.StagePath, scanner.calls, scanner.path)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestUploadServiceQuotaLimit(t *testing.T) {
 	st := localstorage.New(t.TempDir())
 	svc := NewUploadService(st, scannerStub{result: ports.MalwareScanResult{Status: ports.MalwareStatusClean}}, UploadPolicy{MaxObjectSizeBytes: 20, TenantQuotaBytes: 3, TenantObjectLimit: 10, RequestTimeout: time.Second})
