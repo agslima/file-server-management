@@ -125,7 +125,7 @@ class VerificationPlanTests(unittest.TestCase):
         assert "invariant-assurance-argument" in planned_ids
 
     def test_auth_mutation_pilot_workflow_alignment(self) -> None:
-        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-authz.yml")
+        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
         triggers = _workflow_triggers(workflow)
         assert set(triggers) == {"pull_request", "workflow_dispatch"}
         paths = set(triggers["pull_request"]["paths"])
@@ -166,7 +166,7 @@ class VerificationPlanTests(unittest.TestCase):
                 }
 
     def test_mutation_postgres_password_is_scoped_to_auth(self) -> None:
-        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-authz.yml")
+        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
         auth = workflow["jobs"]["mutation-auth"]
         expected_expression = "${{ secrets.MUTATION_POSTGRES_PASSWORD }}"
         assert auth["services"]["postgres"]["env"]["POSTGRES_PASSWORD"] == expected_expression
