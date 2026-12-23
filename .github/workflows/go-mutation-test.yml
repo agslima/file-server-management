@@ -13,7 +13,7 @@ on:
       - 'docs/evidence/mutation_pilot_report_internal_auth.md'
       - 'file-engine/go.mod'
       - 'file-engine/go.sum'
-      - '.github/workflows/go-mutation-authz.yml'
+      - '.github/workflows/go-mutation-test.yml'
       - 'docs/evidence/mutation_pilot_report_internal_authz.md'
   workflow_dispatch:
 
