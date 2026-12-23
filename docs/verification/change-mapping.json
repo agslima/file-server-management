@@ -121,7 +121,7 @@
     "authz-mutation-pilot": {
       "label": "Auth and AuthZ mutation analysis",
       "availability": "automated_advisory",
-      "source": ".github/workflows/go-mutation-authz.yml — separate advisory campaigns for internal/auth with PostgreSQL and internal/authz"
+      "source": ".github/workflows/go-mutation-test.yml — separate advisory campaigns for internal/auth with PostgreSQL and internal/authz"
     },
     "task-idempotency-regression": {
       "label": "In-process duplicate task delivery regression",
