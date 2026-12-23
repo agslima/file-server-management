@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
@@ -16,6 +17,9 @@ import (
 
 type workerTestQueue struct {
 	task             *redisq.TaskPayload
+	popErr           error
+	popCalls         int
+	cancelOnTerminal context.CancelFunc
 	completeCalls    map[string]int
 	failuresByStatus map[string]int
 	statuses         []redisq.TaskStatus
@@ -33,6 +37,10 @@ func newWorkerTestQueue(task *redisq.TaskPayload) *workerTestQueue {
 }
 
 func (q *workerTestQueue) Pop(ctx context.Context) (*redisq.TaskPayload, error) {
+	q.popCalls++
+	if q.popCalls == 1 && q.popErr != nil {
+		return nil, q.popErr
+	}
 	if q.task != nil {
 		t := q.task
 		q.task = nil
@@ -53,6 +61,9 @@ func (q *workerTestQueue) Complete(_ context.Context, id, status, correlationID,
 	current := redisq.TaskStatus{TaskID: id, Status: status, CorrelationID: correlationID, Message: message}
 	q.statuses = append(q.statuses, current)
 	if status == "success" || status == "failed" {
+		if q.cancelOnTerminal != nil {
+			q.cancelOnTerminal()
+		}
 		select {
 		case q.terminalStatusCh <- current:
 		default:
@@ -74,12 +85,15 @@ func (q *workerTestQueue) completeCallsFor(status string) int {
 }
 
 type workerTestStorage struct {
-	processDelay time.Duration
+	processDelay   time.Duration
+	createAttempts []string
+	createErr      error
 }
 
-func (s *workerTestStorage) CreateFolder(ctx context.Context, _ string) error {
+func (s *workerTestStorage) CreateFolder(ctx context.Context, path string) error {
+	s.createAttempts = append(s.createAttempts, path)
 	if s.processDelay <= 0 {
-		return nil
+		return s.createErr
 	}
 	timer := time.NewTimer(s.processDelay)
 	defer timer.Stop()
@@ -164,5 +178,84 @@ func TestWorkerMarksTaskFailedOnProcessingTimeout(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for worker terminal status")
+	}
+}
+
+func TestWorkerStartStopsOnContextCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		q := newWorkerTestQueue(nil)
+		q.popErr = errors.New("temporary pop error")
+		w := NewWorker(q, NewProcessorWithStorage(&workerTestStorage{}), logger.New("debug"))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			w.Start(ctx)
+		}()
+
+		// Pause during the retry delay without advancing the virtual clock.
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("worker exited on a transient queue error before cancellation")
+		default:
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("cancellation did not interrupt the retry delay")
+		}
+		if q.popCalls != 1 || len(q.statuses) != 0 {
+			t.Fatalf("expected one failed pop and no status writes, got %d pops and %+v", q.popCalls, q.statuses)
+		}
+	})
+}
+
+func TestWorkerStartProcessesTaskAndStops(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		err    error
+	}{
+		{"success", nil},
+		{"failed", errors.New("storage unavailable")},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			task := &redisq.TaskPayload{
+				ID:     "task-stop",
+				Type:   "create_folder",
+				Params: map[string]string{"parent": "tenants/acme/projects", "name": "reports", "correlation_id": "req-stop"},
+			}
+			q := newWorkerTestQueue(task)
+			q.cancelOnTerminal = cancel
+			st := &workerTestStorage{createErr: tc.err}
+			w := NewWorker(q, NewProcessorWithStorage(st), logger.New("debug"))
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				w.Start(ctx)
+			}()
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("worker did not complete the task and stop")
+			}
+			if q.popCalls != 1 || len(st.createAttempts) != 1 || st.createAttempts[0] != "tenants/acme/projects/reports" {
+				t.Fatalf("expected one pop and one folder creation attempt, got %d pops and paths %v", q.popCalls, st.createAttempts)
+			}
+			if len(q.statuses) != 2 {
+				t.Fatalf("expected running and %s, got %+v", tc.status, q.statuses)
+			}
+			for i, want := range []string{"running", tc.status} {
+				got := q.statuses[i]
+				if got.Status != want || got.TaskID != task.ID || got.CorrelationID != "req-stop" {
+					t.Fatalf("status %d: expected %s for task-stop with req-stop, got %+v", i, want, got)
+				}
+			}
+		})
 	}
 }
