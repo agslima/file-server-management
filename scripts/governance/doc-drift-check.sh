@@ -51,18 +51,18 @@ check_link() {
   [[ "$link" == \#* ]] && return 0
   [[ "$link" == //* ]] && return 0
 
+  local target
   case "$link" in
     http://*|https://*|mailto:|mailto:*|tel:*)
       return 0
       ;;
+    /*)
+      target="$ROOT_DIR/${link#/}"
+      ;;
+    *)
+      target="$doc_dir/$link"
+      ;;
   esac
-
-  local target
-  if [[ "$link" == /* ]]; then
-    target="$ROOT_DIR/${link#/}"
-  else
-    target="$doc_dir/$link"
-  fi
 
   if [[ ! -e "$target" ]]; then
     report_failure "$doc_file: broken local link -> $link"
@@ -89,9 +89,11 @@ check_script_references() {
   local current_dir=""
   local line ref target ref_dir prefix next_dir
   local in_fence=0
+  local -r backend_dir="backend"
+  local -r file_engine_dir="file-engine"
 
   if [[ "$doc" == file-engine/* ]]; then
-    current_dir="file-engine"
+    current_dir="$file_engine_dir"
   fi
 
   while IFS= read -r line; do
@@ -107,22 +109,22 @@ check_script_references() {
       prefix="${line%%"$ref"*}"
       ref_dir="$current_dir"
       if [[ "$prefix" =~ cd[[:space:]]+file-engine ]]; then
-        ref_dir="file-engine"
+        ref_dir="$file_engine_dir"
       fi
       if [[ "$prefix" =~ cd[[:space:]]+backend ]]; then
-        ref_dir="backend"
+        ref_dir="$backend_dir"
       fi
       if [[ "$prefix" =~ cd[[:space:]]+\.\./backend ]]; then
-        ref_dir="backend"
+        ref_dir="$backend_dir"
       fi
       if [[ "$prefix" =~ cd[[:space:]]+\.\./file-engine ]]; then
-        ref_dir="file-engine"
+        ref_dir="$file_engine_dir"
       fi
       if [[ "$prefix" =~ cd[[:space:]]+\.\.([[:space:]]|$) ]]; then
         ref_dir=""
       fi
       if [[ "$prefix" == *"docker compose run"* && "$prefix" == *" backend"* ]]; then
-        ref_dir="backend"
+        ref_dir="$backend_dir"
       fi
 
       case "$ref" in
@@ -156,10 +158,10 @@ check_script_references() {
     # tables and prose are independent commands and do not change this state.
     if [[ "$in_fence" -eq 1 ]]; then
       next_dir="$current_dir"
-      if [[ "$line" =~ cd[[:space:]]+file-engine ]]; then next_dir="file-engine"; fi
-      if [[ "$line" =~ cd[[:space:]]+backend ]]; then next_dir="backend"; fi
-      if [[ "$line" =~ cd[[:space:]]+\.\./backend ]]; then next_dir="backend"; fi
-      if [[ "$line" =~ cd[[:space:]]+\.\./file-engine ]]; then next_dir="file-engine"; fi
+      if [[ "$line" =~ cd[[:space:]]+file-engine ]]; then next_dir="$file_engine_dir"; fi
+      if [[ "$line" =~ cd[[:space:]]+backend ]]; then next_dir="$backend_dir"; fi
+      if [[ "$line" =~ cd[[:space:]]+\.\./backend ]]; then next_dir="$backend_dir"; fi
+      if [[ "$line" =~ cd[[:space:]]+\.\./file-engine ]]; then next_dir="$file_engine_dir"; fi
       if [[ "$line" =~ cd[[:space:]]+\.\.([[:space:]]|$) ]]; then next_dir=""; fi
       current_dir="$next_dir"
     fi

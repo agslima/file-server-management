@@ -249,60 +249,69 @@ func TestQuarantineRestoreEndpoint(t *testing.T) {
 		{name: "omitted_clean", payload: `{"path":"/tenants/acme/docs/restore.txt"}`, clean: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			const path = "/tenants/acme/docs/restore.txt"
-			verifier, _ := auth.NewJWTVerifier("secret", "", "", "")
-			st := localstorage.New(t.TempDir())
-			scanner := &quarantineRestoreScanner{clean: tc.clean}
-			uploads := services.NewUploadService(st, scanner, services.UploadPolicy{RequestTimeout: time.Second, RequireCleanScan: true})
-			meta, err := uploads.Upload(ctx, path, []byte("payload"))
-			if err == nil || meta.ScanStatus != ports.MalwareStatusQuarantined {
-				t.Fatalf("expected upload to quarantine, got %+v, err=%v", meta, err)
-			}
-			h := &HTTPServer{Verifier: verifier, Uploads: uploads}
-
-			req := httptest.NewRequest(http.MethodPost, "/admin/v1/quarantine:restore", strings.NewReader(tc.payload))
-			req.Header.Set("Authorization", signAdminToken(t, "secret"))
-			rr := httptest.NewRecorder()
-			h.handleQuarantineRestore(rr, req)
-			wantStatus := http.StatusConflict
-			if tc.clean {
-				wantStatus = http.StatusOK
-			}
-			if rr.Code != wantStatus {
-				t.Fatalf("expected %d got %d body=%s", wantStatus, rr.Code, rr.Body.String())
-			}
-			if scanner.calls != 2 {
-				t.Fatalf("expected a fresh restoration scan, got %d total scans", scanner.calls)
-			}
-			published, err := st.Exists(ctx, path)
-			if err != nil || published != tc.clean {
-				t.Fatalf("published=%v, err=%v; want %v", published, err, tc.clean)
-			}
-			staged, err := st.Exists(ctx, meta.StagePath)
-			if err != nil || staged == tc.clean {
-				t.Fatalf("staged=%v, err=%v; want %v", staged, err, !tc.clean)
-			}
-			if tc.clean {
-				if !strings.Contains(rr.Body.String(), `"scan_status":"clean"`) {
-					t.Fatalf("expected clean status, got %s", rr.Body.String())
-				}
-				restoredReader, err := st.Open(ctx, path)
-				if err != nil {
-					t.Fatalf("open restored object: %v", err)
-				}
-				defer func() { _ = restoredReader.Close() }()
-				buf := new(bytes.Buffer)
-				if _, err := buf.ReadFrom(restoredReader); err != nil {
-					t.Fatalf("read restored object: %v", err)
-				}
-				if buf.String() != "payload" {
-					t.Fatalf("unexpected restored content %q", buf.String())
-				}
-			} else if !strings.Contains(rr.Body.String(), "scan verdict not clean") {
-				t.Fatalf("expected scan denial, got %s", rr.Body.String())
-			}
+			runQuarantineRestoreEndpoint(t, tc.payload, tc.clean)
 		})
+	}
+}
+
+func runQuarantineRestoreEndpoint(t *testing.T, payload string, clean bool) {
+	t.Helper()
+	ctx := context.Background()
+	const path = "/tenants/acme/docs/restore.txt"
+	verifier, _ := auth.NewJWTVerifier("secret", "", "", "")
+	st := localstorage.New(t.TempDir())
+	scanner := &quarantineRestoreScanner{clean: clean}
+	uploads := services.NewUploadService(st, scanner, services.UploadPolicy{RequestTimeout: time.Second, RequireCleanScan: true})
+	meta, err := uploads.Upload(ctx, path, []byte("payload"))
+	if err == nil || meta.ScanStatus != ports.MalwareStatusQuarantined {
+		t.Fatalf("expected upload to quarantine, got %+v, err=%v", meta, err)
+	}
+	h := &HTTPServer{Verifier: verifier, Uploads: uploads}
+
+	req := httptest.NewRequest(http.MethodPost, "/admin/v1/quarantine:restore", strings.NewReader(payload))
+	req.Header.Set("Authorization", signAdminToken(t, "secret"))
+	rr := httptest.NewRecorder()
+	h.handleQuarantineRestore(rr, req)
+	assertQuarantineRestoreResponse(t, rr, clean)
+	if scanner.calls != 2 {
+		t.Fatalf("expected a fresh restoration scan, got %d total scans", scanner.calls)
+	}
+	published, err := st.Exists(ctx, path)
+	if err != nil || published != clean {
+		t.Fatalf("published=%v, err=%v; want %v", published, err, clean)
+	}
+	staged, err := st.Exists(ctx, meta.StagePath)
+	if err != nil || staged == clean {
+		t.Fatalf("staged=%v, err=%v; want %v", staged, err, !clean)
+	}
+	if !clean {
+		return
+	}
+	restoredReader, err := st.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("open restored object: %v", err)
+	}
+	defer func() { _ = restoredReader.Close() }()
+	buf := new(bytes.Buffer)
+	if _, err := buf.ReadFrom(restoredReader); err != nil {
+		t.Fatalf("read restored object: %v", err)
+	}
+	if buf.String() != "payload" {
+		t.Fatalf("unexpected restored content %q", buf.String())
+	}
+}
+
+func assertQuarantineRestoreResponse(t *testing.T, rr *httptest.ResponseRecorder, clean bool) {
+	t.Helper()
+	wantStatus, wantBody := http.StatusConflict, "scan verdict not clean"
+	if clean {
+		wantStatus, wantBody = http.StatusOK, `"scan_status":"clean"`
+	}
+	if rr.Code != wantStatus {
+		t.Fatalf("expected %d got %d body=%s", wantStatus, rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), wantBody) {
+		t.Fatalf("expected response containing %q, got %s", wantBody, rr.Body.String())
 	}
 }
 

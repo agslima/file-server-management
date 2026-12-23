@@ -1,12 +1,31 @@
 # Backend (Laravel API scaffold)
 
-This backend now includes a minimal runnable API surface that proxies to File Engine:
+The Docker development server runs `api.php`, which boots Laravel through
+`bootstrap/app.php`. Register HTTP endpoints in [routes/api.php](routes/api.php).
+The API has no `/api` prefix. Check readiness with `GET /healthz`.
 
-- `POST /login`
-- `POST /folders`
-- `POST /uploads/initiate`
-- `POST /uploads/{id}/complete`
-- `GET /tasks/{id}`
+Folder, upload and task requests keep the existing demo service credential
+when configured. Move, delete and quarantine restore forward the caller's
+Authorization header to the File Engine for admin authorization. The demo
+`/login` response does not grant File Engine access.
+
+## Local mutation drill
+
+From the repository root, use the Compose development token only against the
+local stack. The drill uploads test data, moves and deletes the clean file,
+and expects the infected file to remain quarantined.
+
+```bash
+docker compose up -d --build backend
+./scripts/wait-for-http.sh http://localhost:8080/readyz 120
+./scripts/wait-for-http.sh http://localhost:8081/healthz 120
+./scripts/e2e/mutation_surface.sh
+```
+
+With the default URL (`http://localhost:8081`), the script runs authenticated
+mutation requests inside the Compose backend using its development credential.
+An explicit `MUTATION_BEARER_TOKEN` takes precedence and is required for any
+other `BACKEND_URL`. Supply it through your environment.
 
 ## Local checks
 

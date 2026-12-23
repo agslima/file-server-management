@@ -7,6 +7,7 @@ use App\Http\Controllers\ObjectMutationController;
 use App\Http\Controllers\UploadController;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/healthz', static fn () => response()->json(['status' => 'ok']));
 Route::post('/login', [AuthController::class, 'login']);
 
 Route::post('/folders', [FolderController::class, 'create']);

@@ -129,60 +129,67 @@ func TestAsyncMutationQuarantineRestoreFlow(t *testing.T) {
 		{name: "infected_denied"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			st := localstorage.New(t.TempDir())
-			svc := services.NewUploadService(st, &restoreIntegrationScanner{clean: tc.clean}, services.UploadPolicy{RequireCleanScan: true})
-			q := newInMemoryQueue()
-			auditor := &inMemoryAuditor{}
-			processor := tasks.NewProcessorWithMutationExecutor(st, &uploadMutationExecutor{svc: svc})
-			worker := tasks.NewWorkerWithAudit(q, processor, logger.New("debug"), auditor)
-
-			path := "/tenants/acme/docs/restore.txt"
-			seed, err := svc.UploadStream(ctx, path, bytes.NewReader([]byte("payload")), "")
-			if err == nil || seed.ScanStatus != ports.MalwareStatusQuarantined {
-				t.Fatalf("expected quarantined seed, got %+v, err=%v", seed, err)
-			}
-			go worker.Start(t.Context())
-			taskID := q.enqueueTask("quarantine_restore", map[string]string{"path": path, "force_reprocess": "false", "tenant_id": "acme", "actor_id": "admin-user", "idempotency_key": "idem-restore-1"}, "req-restore-1")
-
-			status := waitForTaskTerminal(t, q, taskID)
-			wantStatus, wantEvent := "failed", "object.mutation.failed"
-			if tc.clean {
-				wantStatus, wantEvent = "success", "object.mutation.succeeded"
-			}
-			if status.Status != wantStatus {
-				t.Fatalf("expected %s status, got %+v", wantStatus, status)
-			}
-			if !tc.clean && !strings.Contains(status.Message, "TASK_EXECUTION_FAILED") {
-				t.Fatalf("expected stable error envelope, got %q", status.Message)
-			}
-			published, err := st.Exists(ctx, path)
-			if err != nil || published != tc.clean {
-				t.Fatalf("published=%v, err=%v; want %v", published, err, tc.clean)
-			}
-			staged, err := st.Exists(ctx, seed.StagePath)
-			if err != nil || staged == tc.clean {
-				t.Fatalf("staged=%v, err=%v; want %v", staged, err, !tc.clean)
-			}
-			// The worker persists terminal status before emitting its audit event.
-			deadline := time.Now().Add(3 * time.Second)
-			for {
-				found := false
-				for _, ev := range auditor.Snapshot() {
-					if ev.event == wantEvent && ev.taskID == taskID && ev.correlationID == "req-restore-1" {
-						found = true
-						break
-					}
-				}
-				if found {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("timed out waiting for %s audit event", wantEvent)
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
+			t.Parallel()
+			runQuarantineRestoreFlow(t, tc.clean)
 		})
+	}
+}
+
+func runQuarantineRestoreFlow(t *testing.T, clean bool) {
+	t.Helper()
+	const correlationID = "req-restore-1"
+	ctx := context.Background()
+	st := localstorage.New(t.TempDir())
+	svc := services.NewUploadService(st, &restoreIntegrationScanner{clean: clean}, services.UploadPolicy{RequireCleanScan: true})
+	q := newInMemoryQueue()
+	auditor := &inMemoryAuditor{}
+	processor := tasks.NewProcessorWithMutationExecutor(st, &uploadMutationExecutor{svc: svc})
+	worker := tasks.NewWorkerWithAudit(q, processor, logger.New("debug"), auditor)
+
+	path := "/tenants/acme/docs/restore.txt"
+	seed, err := svc.UploadStream(ctx, path, bytes.NewReader([]byte("payload")), "")
+	if err == nil || seed.ScanStatus != ports.MalwareStatusQuarantined {
+		t.Fatalf("expected quarantined seed, got %+v, err=%v", seed, err)
+	}
+	go worker.Start(t.Context())
+	taskID := q.enqueueTask("quarantine_restore", map[string]string{"path": path, "force_reprocess": "false", "tenant_id": "acme", "actor_id": "admin-user", "idempotency_key": "idem-restore-1"}, correlationID)
+
+	status := waitForTaskTerminal(t, q, taskID)
+	wantStatus, wantEvent := "failed", "object.mutation.failed"
+	if clean {
+		wantStatus, wantEvent = "success", "object.mutation.succeeded"
+	}
+	if status.Status != wantStatus {
+		t.Fatalf("expected %s status, got %+v", wantStatus, status)
+	}
+	if !clean && !strings.Contains(status.Message, "TASK_EXECUTION_FAILED") {
+		t.Fatalf("expected stable error envelope, got %q", status.Message)
+	}
+	published, err := st.Exists(ctx, path)
+	if err != nil || published != clean {
+		t.Fatalf("published=%v, err=%v; want %v", published, err, clean)
+	}
+	staged, err := st.Exists(ctx, seed.StagePath)
+	if err != nil || staged == clean {
+		t.Fatalf("staged=%v, err=%v; want %v", staged, err, !clean)
+	}
+	waitForAuditEvent(t, auditor, wantEvent, taskID, correlationID)
+}
+
+// The worker persists terminal status before emitting its audit event.
+func waitForAuditEvent(t *testing.T, auditor *inMemoryAuditor, wantEvent, taskID, correlationID string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		for _, ev := range auditor.Snapshot() {
+			if ev.event == wantEvent && ev.taskID == taskID && ev.correlationID == correlationID {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s audit event for task=%s correlation=%s", wantEvent, taskID, correlationID)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

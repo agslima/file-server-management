@@ -78,15 +78,18 @@ func (q *RedisQueue) Complete(ctx context.Context, id, status, correlationID, me
 	return q.SetStatus(ctx, id, status, correlationID, message)
 }
 
-func (q *RedisQueue) SetStatus(ctx context.Context, id, status, correlationID, message string) error {
-	payload := TaskStatus{
+func marshalStatus(id, status, correlationID, message string) ([]byte, error) {
+	return json.Marshal(TaskStatus{
 		TaskID:         id,
 		Status:         status,
 		Message:        message,
 		CorrelationID:  correlationID,
 		LastTransition: time.Now().UTC().Format(time.RFC3339Nano),
-	}
-	b, err := json.Marshal(payload)
+	})
+}
+
+func (q *RedisQueue) SetStatus(ctx context.Context, id, status, correlationID, message string) error {
+	b, err := marshalStatus(id, status, correlationID, message)
 	if err != nil {
 		return err
 	}
@@ -120,7 +123,12 @@ func (q *RedisQueue) Enqueue(ctx context.Context, payload *TaskPayload) error {
 	if err != nil {
 		return err
 	}
-	if err := q.client.RPush(ctx, "tasks", string(b)).Err(); err != nil {
+	err = q.client.RPush(ctx, "tasks", string(b)).Err()
+	return q.observeEnqueue(ctx, payload, err)
+}
+
+func (q *RedisQueue) observeEnqueue(ctx context.Context, payload *TaskPayload, err error) error {
+	if err != nil {
 		observability.DefaultMetrics.IncQueueBackpressureReject()
 		q.log.Event("error", "queue.enqueue.rejected", map[string]any{"event": "queue.backpressure.reject", "reason": err.Error(), "task_id": payload.ID, "correlation_id": payload.Params["correlation_id"]})
 		return fmt.Errorf("%w: %w", ErrQueueUnavailable, err)
@@ -195,33 +203,52 @@ func (q *RedisQueue) enqueueMutation(ctx context.Context, taskType string, param
 	params["request_id"] = correlationID
 	params["enqueued_at_unix_nano"] = strconv.FormatInt(time.Now().UTC().UnixNano(), 10)
 
-	if key := strings.TrimSpace(params["idempotency_key"]); key != "" {
-		claimKey := "task:idempotency:" + key
-		result, err := q.client.SetArgs(ctx, claimKey, id, redis.SetArgs{
-			TTL:  24 * time.Hour,
-			Mode: "NX",
-		}).Result()
-		if err != nil && !errors.Is(err, redis.Nil) {
-			return "", err
-		}
-		if result != "OK" {
-			existingID, err := q.client.Get(ctx, claimKey).Result()
-			if err != nil {
-				return "", err
-			}
-			return existingID, nil
-		}
+	task := &TaskPayload{ID: id, Type: taskType, Params: params}
+	payload, err := json.Marshal(task)
+	if err != nil {
+		return "", fmt.Errorf("marshal task: %w", err)
+	}
+	initial, err := marshalStatus(id, "queued", correlationID, "task accepted")
+	if err != nil {
+		return "", fmt.Errorf("marshal initial status: %w", err)
 	}
 
-	p := &TaskPayload{ID: id, Type: taskType, Params: params}
-	if err := q.Enqueue(ctx, p); err != nil {
+	keys := []string{"tasks", "task:" + id}
+	if key := params["idempotency_key"]; key != "" {
+		keys = append(keys, "task:idempotency:"+key)
+	}
+	result, err := publishMutation.Run(ctx, q.client, keys, id, payload, initial).Text()
+	if err == nil && result != id {
+		return result, nil
+	}
+	if err := q.observeEnqueue(ctx, task, err); err != nil {
 		return "", err
 	}
-	if err := q.SetStatus(ctx, id, "queued", correlationID, "task accepted"); err != nil {
-		return "", err
-	}
+	observability.DefaultMetrics.ObserveStatus("queued")
 	return id, nil
 }
+
+// Redis executes the script without interleaving worker commands. A duplicate
+// returns its original ID without changing status. Redis does not roll back
+// script errors, so remove the initial status if the queue rejects the push.
+var publishMutation = redis.NewScript(`
+if KEYS[3] then
+    local existing = redis.call("GET", KEYS[3])
+    if existing then return existing end
+end
+if not redis.call("SET", KEYS[2], ARGV[3], "NX") then
+    return redis.error_reply("task status already exists")
+end
+local pushed = redis.pcall("RPUSH", KEYS[1], ARGV[2])
+if type(pushed) == "table" and pushed.err then
+    redis.call("DEL", KEYS[2])
+    return pushed
+end
+if KEYS[3] then
+    redis.call("SET", KEYS[3], ARGV[1], "EX", 86400)
+end
+return ARGV[1]
+`)
 
 func newID() string {
 	buf := make([]byte, 8)
