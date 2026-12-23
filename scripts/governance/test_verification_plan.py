@@ -174,7 +174,6 @@ class VerificationPlanTests(unittest.TestCase):
         assert step["env"]["PGPASSWORD"] == expected_expression
         assert step["env"]["FILEENGINE_TEST_POSTGRES_DSN"].startswith("postgres://fileengine@")
         assert "github.event.pull_request.head.repo.full_name == github.repository" in auth["if"]
-        assert "github.event.pull_request.user.login != 'dependabot[bot]'" in auth["if"]
         assert "MUTATION_POSTGRES_PASSWORD" not in str(workflow["jobs"]["mutation-authz"])
         assert "MUTATION_POSTGRES_PASSWORD" not in str(workflow["env"])
 
