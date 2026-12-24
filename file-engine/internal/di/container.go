@@ -13,6 +13,7 @@ import (
 
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
 	adaptersecurity "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
+	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 	"github.com/agslima/file-server-management/file-engine/internal/app/tasks"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	"github.com/agslima/file-server-management/file-engine/internal/config"
@@ -39,6 +40,11 @@ func BuildContainer(cfg *config.Config, logg *logger.Logger) *Container {
 }
 
 func (c *Container) Servers() *Servers {
+	scanner, err := buildRequiredUploadScanner()
+	if err != nil {
+		c.Logger.Fatalf("upload scanner configuration: %v", err)
+	}
+
 	rdb := redis.NewClient(&redis.Options{Addr: c.Config.RedisAddr})
 	q := redisq.NewRedisQueue(rdb)
 	var pgPool *pgxpool.Pool
@@ -82,12 +88,12 @@ func (c *Container) Servers() *Servers {
 	auditor := tasks.NewDualLayerAuditEmitter(c.Logger, pgPool, getenv("AUDIT_IMMUTABLE_SINK_PATH"))
 
 	objSvc := services.NewObjectService(st)
-	uploadSvc := services.NewUploadServiceWithLogger(st, adaptersecurity.BuildMalwareScannerFromEnv(), services.UploadPolicy{
+	uploadSvc := services.NewUploadServiceWithLogger(st, scanner, services.UploadPolicy{
 		MaxObjectSizeBytes: envInt64("UPLOAD_MAX_OBJECT_SIZE_BYTES", 10*1024*1024),
 		TenantQuotaBytes:   envInt64("UPLOAD_TENANT_QUOTA_BYTES", 100*1024*1024),
 		TenantObjectLimit:  envInt64("UPLOAD_TENANT_OBJECT_LIMIT", 0),
 		RequestTimeout:     time.Duration(envInt64("UPLOAD_REQUEST_TIMEOUT_MS", 30000)) * time.Millisecond,
-		RequireCleanScan:   strings.EqualFold(getenv("UPLOAD_REQUIRE_CLEAN_SCAN"), "true"),
+		RequireCleanScan:   true,
 	}, c.Logger)
 	if policyPath := strings.TrimSpace(getenv("GOVERNANCE_POLICY_FILE")); policyPath != "" {
 		govPolicy, err := services.LoadGovernancePolicyFromFile(policyPath)
@@ -148,6 +154,16 @@ func (c *Container) Servers() *Servers {
 	}
 
 	return &Servers{GRPC: grpcSrv, HTTP: httpSrv}
+}
+
+// buildRequiredUploadScanner rejects attempts to disable scanning before the
+// API initializes its storage or starts accepting requests.
+func buildRequiredUploadScanner() (ports.MalwareScanner, error) {
+	value := strings.TrimSpace(getenv("UPLOAD_REQUIRE_CLEAN_SCAN"))
+	if value != "" && !strings.EqualFold(value, "true") {
+		return nil, errors.New("UPLOAD_REQUIRE_CLEAN_SCAN must be true; scan enforcement cannot be disabled")
+	}
+	return adaptersecurity.BuildMalwareScannerFromEnv()
 }
 
 func buildTenantResolver(pool *pgxpool.Pool) auth.TenantResolver {

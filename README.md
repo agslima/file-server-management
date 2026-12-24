@@ -442,6 +442,10 @@ export STORAGE_BACKEND="local"
 export FILE_BASE_ROOT="$PWD/data"
 export JWT_SECRET="dev-secret"
 export TENANT_MEMBERSHIPS="dev-admin=dev-tenant"
+# Local simulation only (not malware detection).
+export ENV_PROFILE="dev"
+export MALWARE_SCANNER_TYPE="stub"
+export UPLOAD_REQUIRE_CLEAN_SCAN="true"
 
 # Optional worker guardrails (defaults shown in parentheses):
 # export WORKER_STATUS_RETRY_ATTEMPTS="3"

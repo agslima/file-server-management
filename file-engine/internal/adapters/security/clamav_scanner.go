@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	defaultScannerType   = "stub"
+	defaultScannerType   = "clamav"
 	defaultClamAVAddress = "127.0.0.1:3310"
 	defaultClamAVTimeout = 3 * time.Second
 	envScannerType       = "MALWARE_SCANNER_TYPE"
+	envProfile           = "ENV_PROFILE"
 	envScannerAddress    = "MALWARE_SCANNER_ADDR"
 	envScannerTimeoutMs  = "MALWARE_SCANNER_TIMEOUT_MS"
 )
@@ -38,21 +39,43 @@ func NewClamAVScanner(address string, timeout time.Duration) *ClamAVScanner {
 	return &ClamAVScanner{address: addr, timeout: timeout}
 }
 
-func BuildMalwareScannerFromEnv() ports.MalwareScanner {
+// BuildMalwareScannerFromEnv validates the deployment configuration. A missing
+// scanner type selects ClamAV; no invalid setting can fall back to the stub.
+func BuildMalwareScannerFromEnv() (ports.MalwareScanner, error) {
 	scannerType := strings.ToLower(strings.TrimSpace(os.Getenv(envScannerType)))
 	if scannerType == "" {
 		scannerType = defaultScannerType
 	}
-	if scannerType == "clamav" {
+	switch scannerType {
+	case "stub":
+		profile := strings.ToLower(strings.TrimSpace(os.Getenv(envProfile)))
+		if profile != "dev" && profile != "test" {
+			return nil, fmt.Errorf("%s=stub requires %s=dev or test", envScannerType, envProfile)
+		}
+		return NewMalwareScannerStub(), nil
+	case "clamav":
+		addr := strings.TrimSpace(os.Getenv(envScannerAddress))
+		if addr == "" {
+			addr = defaultClamAVAddress
+		}
+		host, port, err := net.SplitHostPort(addr)
+		portNumber, portErr := strconv.ParseUint(port, 10, 16)
+		if err != nil || host == "" || strings.ContainsAny(host, " \t\r\n/\\@?#") || portErr != nil || portNumber == 0 {
+			return nil, fmt.Errorf("%s must be a host:port with a port in 1..65535", envScannerAddress)
+		}
+
 		timeout := defaultClamAVTimeout
 		if raw := strings.TrimSpace(os.Getenv(envScannerTimeoutMs)); raw != "" {
-			if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
-				timeout = time.Duration(parsed) * time.Millisecond
+			parsed, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || parsed <= 0 || parsed > int64((1<<63-1)/time.Millisecond) {
+				return nil, fmt.Errorf("%s must be a positive integer number of milliseconds within time.Duration range", envScannerTimeoutMs)
 			}
+			timeout = time.Duration(parsed) * time.Millisecond
 		}
-		return NewClamAVScanner(os.Getenv(envScannerAddress), timeout)
+		return NewClamAVScanner(addr, timeout), nil
+	default:
+		return nil, fmt.Errorf("%s must be clamav or stub", envScannerType)
 	}
-	return NewMalwareScannerStub()
 }
 
 func (s *ClamAVScanner) Scan(ctx context.Context, stagedPath string) (ports.MalwareScanResult, error) {
