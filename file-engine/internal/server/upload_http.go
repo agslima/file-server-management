@@ -16,6 +16,15 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/security"
 )
 
+const (
+	uploadUnavailableMessage = "upload pipeline unavailable"
+	methodNotAllowedMessage  = "method not allowed"
+	headerIdempotencyKey     = "X-Idempotency-Key"
+	headerContentType        = "Content-Type"
+	mediaTypeJSON            = "application/json"
+	uploadPathPrefix         = "/v1/uploads/"
+)
+
 type UploadAuditEmitter interface {
 	EmitTaskEvent(ctx context.Context, event, taskID, correlationID, message string, metadata ...map[string]string)
 }
@@ -29,7 +38,7 @@ type uploadAuthContext struct {
 
 func (h *HTTPServer) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if h.Uploads == nil {
-		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", "upload pipeline unavailable", "")
+		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", uploadUnavailableMessage, "")
 		return
 	}
 	start := time.Now()
@@ -62,7 +71,7 @@ func (h *HTTPServer) handleUpload(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel = context.WithTimeout(ctx, h.UploadTimeout)
 		defer cancel()
 	}
-	idk := strings.TrimSpace(r.Header.Get("X-Idempotency-Key"))
+	idk := strings.TrimSpace(r.Header.Get(headerIdempotencyKey))
 	meta, err := h.Uploads.UploadStream(ctx, authn.normalized, r.Body, idk)
 	if err != nil {
 		h.writeUploadError(w, r, mapUploadServiceErrorToStatus(err), "upload_failed", err.Error(), authn.tenantID)
@@ -76,11 +85,11 @@ func (h *HTTPServer) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPServer) handleUploadInitiate(w http.ResponseWriter, r *http.Request) {
 	if h.Uploads == nil {
-		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", "upload pipeline unavailable", "")
+		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", uploadUnavailableMessage, "")
 		return
 	}
 	if r.Method != http.MethodPost {
-		h.writeUploadError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", "")
+		h.writeUploadError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", methodNotAllowedMessage, "")
 		return
 	}
 	var req struct {
@@ -95,17 +104,17 @@ func (h *HTTPServer) handleUploadInitiate(w http.ResponseWriter, r *http.Request
 		h.mapUploadAuthError(w, r, err)
 		return
 	}
-	idk := strings.TrimSpace(r.Header.Get("X-Idempotency-Key"))
+	idk := strings.TrimSpace(r.Header.Get(headerIdempotencyKey))
 	uploadID, err := h.Uploads.StartResumableUpload(authn.normalized, idk)
 	if err != nil {
 		h.writeUploadError(w, r, mapUploadServiceErrorToStatus(err), "initiate_failed", err.Error(), authn.tenantID)
 		return
 	}
 	h.emitUploadAudit(r.Context(), "upload.initiated", authn.correlationID, authn.normalized, authn.tenantID)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(headerContentType, mediaTypeJSON)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"upload_id":      uploadID,
-		"upload_url":     "/v1/uploads/" + uploadID + ":chunk",
+		"upload_url":     uploadPathPrefix + uploadID + ":chunk",
 		"staging_token":  uploadID,
 		"target_path":    authn.normalized,
 		"correlation_id": authn.correlationID,
@@ -114,14 +123,14 @@ func (h *HTTPServer) handleUploadInitiate(w http.ResponseWriter, r *http.Request
 
 func (h *HTTPServer) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	if h.Uploads == nil {
-		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", "upload pipeline unavailable", "")
+		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", uploadUnavailableMessage, "")
 		return
 	}
 	if r.Method != http.MethodPut {
-		h.writeUploadError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", "")
+		h.writeUploadError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", methodNotAllowedMessage, "")
 		return
 	}
-	uploadID := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/uploads/"), ":chunk"))
+	uploadID := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, uploadPathPrefix), ":chunk"))
 	if uploadID == "" {
 		h.writeUploadError(w, r, http.StatusBadRequest, "invalid_request", "upload id is required", "")
 		return
@@ -154,14 +163,14 @@ func (h *HTTPServer) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPServer) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 	if h.Uploads == nil {
-		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", "upload pipeline unavailable", "")
+		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", uploadUnavailableMessage, "")
 		return
 	}
 	if r.Method != http.MethodPost {
-		h.writeUploadError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", "")
+		h.writeUploadError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", methodNotAllowedMessage, "")
 		return
 	}
-	uploadID := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/uploads/"), ":complete"))
+	uploadID := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, uploadPathPrefix), ":complete"))
 	if uploadID == "" {
 		var req struct {
 			UploadID string `json:"uploadId"`
@@ -172,7 +181,7 @@ func (h *HTTPServer) handleUploadComplete(w http.ResponseWriter, r *http.Request
 		}
 		uploadID = strings.TrimSpace(req.UploadID)
 	}
-	idk := strings.TrimSpace(r.Header.Get("X-Idempotency-Key"))
+	idk := strings.TrimSpace(r.Header.Get(headerIdempotencyKey))
 	authn, err := h.authorizeUploadSessionRequest(r, uploadID, idk)
 	if err != nil {
 		h.mapUploadAuthError(w, r, err)
@@ -189,7 +198,7 @@ func (h *HTTPServer) handleUploadComplete(w http.ResponseWriter, r *http.Request
 	}
 	correlationID := requestCorrelationID(r)
 	h.emitUploadAudit(r.Context(), "upload.completed", correlationID, meta.Path, authn.tenantID)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(headerContentType, mediaTypeJSON)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"upload_id":      uploadID,
 		"path":           meta.Path,
@@ -217,7 +226,7 @@ func (h *HTTPServer) authorizeUploadSessionRequest(r *http.Request, sessionID, i
 		return uploadAuthContext{}, errors.New("unauthorized")
 	}
 	if h.Uploads == nil {
-		return uploadAuthContext{}, errors.New("upload pipeline unavailable")
+		return uploadAuthContext{}, errors.New(uploadUnavailableMessage)
 	}
 	targetPath, err := h.Uploads.ResolveResumablePath(sessionID, idempotencyKey)
 	if err != nil {
@@ -268,7 +277,7 @@ func (h *HTTPServer) mapUploadAuthError(w http.ResponseWriter, r *http.Request, 
 	switch msg {
 	case "unauthorized":
 		h.writeUploadError(w, r, http.StatusUnauthorized, "unauthorized", "unauthorized", "")
-	case "upload pipeline unavailable":
+	case uploadUnavailableMessage:
 		h.writeUploadError(w, r, http.StatusServiceUnavailable, "upload_unavailable", msg, "")
 	case "upload session not found":
 		h.writeUploadError(w, r, http.StatusNotFound, "not_found", msg, "")
@@ -282,7 +291,7 @@ func (h *HTTPServer) mapUploadAuthError(w http.ResponseWriter, r *http.Request, 
 }
 
 func (h *HTTPServer) writeUploadError(w http.ResponseWriter, r *http.Request, statusCode int, reason, message, tenantID string) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(headerContentType, mediaTypeJSON)
 	w.WriteHeader(statusCode)
 	requestID := requestCorrelationID(r)
 	errorCode := "UPLOAD_ERROR"

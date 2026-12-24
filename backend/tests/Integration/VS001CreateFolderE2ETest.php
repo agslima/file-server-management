@@ -8,20 +8,20 @@ use PHPUnit\Framework\TestCase;
 
 final class VS001CreateFolderE2ETest extends TestCase
 {
-    public function testBackendForwardsCreateFolderAndPollsUntilSuccess(): void
+    public function test_backend_forwards_create_folder_and_polls_until_success(): void
     {
         $backendUrl = (string) (getenv('BACKEND_URL') ?: 'http://localhost:8081');
-        if (!$this->isHealthy($backendUrl . '/healthz')) {
+        if (! $this->isHealthy($backendUrl.'/healthz')) {
             self::markTestSkipped('backend is not reachable; start docker compose stack for VS-001 E2E validation');
         }
-        if (!$this->isFileEngineServiceRunning()) {
+        if (! $this->isFileEngineServiceRunning()) {
             self::markTestSkipped('file-engine service is not running in docker compose; start full stack for VS-001 E2E validation');
         }
 
         $parentPath = 'tenants/acme';
-        $folderName = 'phpunit-vs001-' . time();
+        $folderName = 'phpunit-vs001-'.time();
 
-        $create = $this->requestJson('POST', $backendUrl . '/folders', [
+        $create = $this->requestJson('POST', $backendUrl.'/folders', [
             'path' => $parentPath,
             'folderName' => $folderName,
             'requestedBy' => 'phpunit-vs001@example.com',
@@ -35,7 +35,7 @@ final class VS001CreateFolderE2ETest extends TestCase
         $taskStatus = 'queued';
 
         while (time() < $deadline) {
-            $task = $this->requestJson('GET', $backendUrl . '/tasks/' . rawurlencode($taskId));
+            $task = $this->requestJson('GET', $backendUrl.'/tasks/'.rawurlencode($taskId));
             self::assertSame(200, $task['status']);
             $taskStatus = (string) ($task['json']['status'] ?? '');
             if ($taskStatus === 'success') {
@@ -47,7 +47,7 @@ final class VS001CreateFolderE2ETest extends TestCase
 
         self::assertSame('success', $taskStatus);
 
-        $targetPath = escapeshellarg('/mnt/files/' . $parentPath . '/' . $folderName);
+        $targetPath = escapeshellarg('/mnt/files/'.$parentPath.'/'.$folderName);
         $folderCheck = trim((string) shell_exec(sprintf(
             '(docker compose exec -T file-engine test -d %1$s || docker-compose exec -T file-engine test -d %1$s) >/dev/null 2>&1 && echo true || echo false',
             $targetPath
@@ -68,13 +68,14 @@ final class VS001CreateFolderE2ETest extends TestCase
         $output = shell_exec(
             'docker compose ps --services --status running 2>/dev/null || docker-compose ps --services --filter "status=running" 2>/dev/null'
         );
-        if (!is_string($output) || trim($output) === '') {
+        if (! is_string($output) || trim($output) === '') {
             return false;
         }
         $services = preg_split('/\R+/', trim($output));
-        if (!is_array($services)) {
+        if (! is_array($services)) {
             return false;
         }
+
         return in_array('file-engine', $services, true);
     }
 

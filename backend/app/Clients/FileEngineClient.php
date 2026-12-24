@@ -2,8 +2,8 @@
 
 namespace App\Clients;
 
-use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Arr;
@@ -29,10 +29,9 @@ class FileEngineClient
         return $this->http->withHeaders([]);
     }
 
-
     private function buildUrl(string $path): string
     {
-        return rtrim($this->baseUrl, '/') . '/' . ltrim($path, '/');
+        return rtrim($this->baseUrl, '/').'/'.ltrim($path, '/');
     }
 
     public function post(string $path, array $payload = [], array $headers = []): Response
@@ -66,7 +65,7 @@ class FileEngineClient
     }
 
     /**
-     * @param callable(): Response $call
+     * @param  callable(): Response  $call
      */
     private function invokeOrThrow(string $method, callable $call): Response
     {

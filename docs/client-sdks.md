@@ -49,6 +49,19 @@ Recommended consumer retry policy:
 - retry only when `$e->isRetryable()` is true
 - use bounded retries (3 attempts) with exponential backoff (e.g., 200ms, 400ms, 800ms)
 
+## Upload and quarantine restore compatibility
+
+Existing upload clients can keep using the same initiate, chunk and complete
+requests. Continue using the same `X-Idempotency-Key` when retrying a request
+that supplied one.
+
+For `POST /objects/restore` through the backend, supply a File Engine admin
+bearer token and the object's `path`. You can omit the legacy `forceReprocess`
+field (`force_reprocess` on the File Engine admin endpoint). If a fresh scan
+does not return a clean verdict, the object stays quarantined and the endpoint
+returns HTTP 409. Investigate the scan result before retrying. Changing the
+flag cannot override the verdict.
+
 ## Compatibility tests
 
 Golden compatibility fixtures for stable public response contracts live in:

@@ -11,12 +11,11 @@ Baseline onboarding is `./file-engine/scripts/dev.sh`; root `docker-compose.yml`
 The system is built in Go and is **gRPC-first**. HTTP/JSON via gRPC-Gateway is **baseline** for `CreateFolder` and `GetTaskStatus`; upload and expanded read/write routes remain target-state.
 Filesystem mutations run **asynchronously** through a worker model.
 
-
 ---
 
 ## 2. Key Features
 
-**Baseline (validated)**
+**Baseline (validated):**
 
 - gRPC-first API boundary with async task execution
 - HTTP/JSON via gRPC-Gateway for `CreateFolder` + `GetTaskStatus`
@@ -25,7 +24,7 @@ Filesystem mutations run **asynchronously** through a worker model.
 - Tenant membership enforcement at File Engine boundary
 - Structured logs and correlation IDs in async flow
 
-**Target-state (planned)**
+**Target-state (planned):**
 
 - HTTP/JSON via gRPC-Gateway for upload and extended read/write APIs
 - Upload quarantine → scan → promote pipeline
@@ -154,10 +153,10 @@ Filesystem operations are executed asynchronously to avoid blocking API calls.
 **Flow:**
 
 - 1. API validates JWT and enforces **tenant membership + RBAC/ACL**
-- 2. Task is enqueued in Redis
-- 3. Worker consumes the task
-- 4. Filesystem operation is executed
-- 5. Task status is updated
+- 1. Task is enqueued in Redis
+- 1. Worker consumes the task
+- 1. Filesystem operation is executed
+- 1. Task status is updated
 
 This model allows:
 
@@ -186,12 +185,11 @@ read | write | delete | list
 
 Roles define default permissions:
 
-| Role   |	Permissions |
-| ---    | ---          |
-| admin  |	read, write, delete, list |
-| editor |	read, write, list |
-| viewer | read, list |
-
+| Role   |      Permissions          |
+| ---    |        ---                |
+| admin  | read, write, delete, list |
+| editor |    read, write, list      |
+| viewer |       read, list          |
 
 RBAC acts as a fallback when no ACL is defined.
 
@@ -199,7 +197,7 @@ RBAC acts as a fallback when no ACL is defined.
 
 ACLs are defined per filesystem path:
 
-```
+```Go
 type ACL struct {
     Path        string
     PrincipalID string // user:123 or role:admin
@@ -208,6 +206,7 @@ type ACL struct {
 ```
 
 ACLs support:
+
 - User-based rules
 - Role-based rules
 - Explicit permission overrides
@@ -237,9 +236,9 @@ func CanAccess(ctx context.Context, authCtx AuthContext, targetPath string, perm
 Resolution order:
 
 - 1. Explicit ACL (user)
-- 2. Explicit ACL (role)
-- 3. RBAC fallback
-- 4. Deny by default
+- 1. Explicit ACL (role)
+- 1. RBAC fallback
+- 1. Deny by default
 
 ---
 
@@ -256,7 +255,7 @@ Resolution order:
 
 ## 10. Deployment & Runtime
 
-**Docker Compose (file-engine scope)**
+**Docker Compose (file-engine scope):**
 
 ```Yaml
 services:
@@ -276,9 +275,9 @@ services:
 
 ## 11. Code Generation & Tooling
 
-**gRPC Code Generation (Docker-based)**
+**gRPC Code Generation (Docker-based):**
 
-```
+```bash
 scripts/generate_grpc_docker.sh
 ```
 
@@ -287,7 +286,6 @@ Generates (when run):
 - gRPC server/client stubs
 - HTTP gateway (baseline for `CreateFolder` + `GetTaskStatus`; other routes target-state)
 - OpenAPI spec (baseline for `CreateFolder` + `GetTaskStatus`; other routes target-state)
-
 
 This avoids local dependency issues and ensures CI reproducibility.
 
@@ -303,17 +301,19 @@ This avoids local dependency issues and ensures CI reproducibility.
 
 ## 13. Design Decisions & Trade-offs
 
-| Decision |	Rationale |
+| Decision | Rationale |
 | --- | --- |
-| gRPC-first |	Strong contracts, performance, tooling |
-| Async FS	| Prevent blocking API |
-| ACL by path	| Fine-grained security |
-| Redis queue |	Simple, reliable, fast |
-| Clean Architecture |	Long-term maintainability |
+| gRPC-first | Strong contracts, performance, tooling |
+| Async FS | Prevent blocking API |
+| ACL by path | Fine-grained security |
+| Redis queue | Simple, reliable, fast |
+| Clean Architecture | Long-term maintainability |
 
 ---
 
 ## 14. Future Enhancements
+
+The next proposed architectural milestone is [durable mutation coordination across File Engine processes](roadmap.md#milestone-15--durable-mutation-coordination). It covers shared object versions, protection against stale writes and recovery after interrupted storage operations.
 
 - Promote additional gRPC-Gateway routes (uploads + expanded read/write) to baseline once validated
 - Upload quarantine → scan → promote pipeline

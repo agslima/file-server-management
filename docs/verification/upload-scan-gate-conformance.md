@@ -22,6 +22,7 @@ TLA+/TLC is selected over Lean because this is a small transition-system questio
 | Policy mutability | Policy is fixed for the lifetime of one upload. | Runtime policy changes during an upload are outside this model. |
 | Scanner identity | Configured scanner is trusted and its response is authentic. | Scanner identity/authenticity and transport integrity are assumed, not proved. |
 | Verdict semantics | Only explicit `clean` permits promotion. `infected`, `unknown`, and `error` do not. | The Go service blocks every non-clean status when `RequireCleanScan` is true; scanner errors are mapped to `unknown`. |
+| Quarantine restoration | Not represented as a separate transition in this pilot. | Stage 7A.1 requires a fresh explicit clean verdict for every restore, independent of the legacy reprocess flag. Service, admin HTTP and in-process worker regression tests are added; execution evidence is pending. |
 | Content identity | A verdict is associated with the exact staged content version; content replacement invalidates the verdict. | This is the central conformance gap: the current scanner port receives only a staged path and returns status/engine/detail, not a digest or immutable version token. The service computes a SHA-256 checksum while staging, but does not pass it to the scanner or revalidate it between scan and move. |
 | Staging isolation | Only the upload service and trusted scanner/storage components can access the staged object. | External write isolation and storage immutability are not established by this model. A private quarantine namespace is not, by itself, proof of immutability. |
 | Promotion | `Storage.Move` is abstracted as a single publication transition. | Adapter-specific atomicity, copy/delete semantics, crash recovery, and post-move visibility are outside this pilot. |
@@ -78,7 +79,7 @@ No liveness claim is made. A clean scan can be delayed forever, and storage can 
 - Primary invariant: `INV-LIFECYCLE`.
 - Related invariant: `INV-MUTATION` (truthful publication/commit boundary).
 - Primary claim: `CL-047` (public upload lifecycle contract and idempotent completion).
-- Supporting claims: `CL-025` (staged write and promote), `CL-033` (malware gate), `CL-040` (real scanner integration), `CL-043` (scanner failure/retry/DLQ handling).
+- Supporting claims: `CL-025` (staged write and promote), `CL-033` (malware gate), `CL-040` (real scanner integration), `CL-043` (scanner failure/retry/DLQ handling), `CL-055` (admin restoration) and `CL-068` (executor-backed worker restoration).
 
 These mappings identify relevant evidence; they do not imply that each claim proves the whole invariant.
 
@@ -103,5 +104,6 @@ CI runs this script in a dedicated **advisory** job. It is not a dependency of `
 5. Scanner authenticity, policy-version binding, and policy changes during an upload remain outside scope.
 6. No property-based/differential test currently links concrete Go execution traces to TLA+ transitions. Existing tests provide example-based conformance evidence only; this is a remaining gap.
 7. No liveness, throughput, or availability property is claimed.
+8. Stage 7A.1 removes the restoration bypass but does not establish scanner configuration security, content-identity binding, deployed worker executor wiring, or durable governance-event persistence. The approved secure scanner configuration policy and explicit restoration model transitions are separate follow-up work.
 
 Model execution is advisory. Ownership belongs to Security Architecture with File Engine maintainers reviewing implementation mappings. The model must be re-reviewed when scanner contracts, upload policy, staging storage, or promotion semantics change.

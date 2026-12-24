@@ -16,9 +16,10 @@ COPY . .
 RUN composer install --no-interaction --prefer-dist --optimize-autoloader
 
 RUN mkdir -p storage bootstrap/cache \
-    && chown -R www-data:www-data storage bootstrap/cache
+    && chown -R www-data:www-data storage bootstrap/cache vendor/composer vendor/autoload.php
 
 USER www-data
 
 # Development-only entrypoint: php -S is for local/demo use and is not production-grade.
-CMD ["php", "-S", "0.0.0.0:8081", "api.php"]
+# The CLI server checks request size before Laravel can handle raw chunks.
+CMD ["php", "-d", "post_max_size=20M", "-S", "0.0.0.0:8081", "api.php"]

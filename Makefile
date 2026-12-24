@@ -51,7 +51,10 @@ PIP_AUDIT         ?= pip-audit
 
 # PHP tools
 COMPOSER          ?= composer
-PHP               ?= php
+PHP               ?= $(shell for bin in php php8.4 php8.5 php8.6; do \
+                         if $$bin -r 'exit(PHP_VERSION_ID < 80401 ? 1 : 0);' 2>/dev/null; then echo $$bin; exit; fi; \
+                     done; echo php)
+PHP_COMPOSER      = $(PHP) "$$(command -v $(COMPOSER))"
 PHPSTAN           ?= ./vendor/bin/phpstan
 PINT              ?= ./vendor/bin/pint
 
@@ -179,6 +182,8 @@ install-shfmt: dev-go ## Install pinned shfmt into $(GOBIN_DIR)
 install-shell-tools: install-shellcheck install-shfmt ## Install pinned ShellCheck and shfmt into $(GOBIN_DIR)
 	@echo "[tools] Shell toolset ready in $(GOBIN_DIR)"
 
+install-php-pint: php-deps ## Install Laravel Pint from the backend lockfile
+
 # Backward-compatible aliases from your original Makefile
 dev-tools-install: install-golangci-lint install-gremlins
 dev-tools: dev-tools-install
@@ -234,6 +239,8 @@ go-test: ## Run Go unit tests in $(GO_DIR)
 		$(GO) test ./...; \
 	fi
 
+# Limit peak compiler memory for go-redis on small development machines.
+go-test-race: export GOMEMLIMIT ?= 900MiB
 go-test-race: ## Run Go unit tests with race detector and coverage in $(GO_DIR)
 	@cd $(GO_DIR) && $(GO) test -race -coverprofile=coverage.out ./...
 
@@ -253,7 +260,7 @@ go-mod-tidy-check: go-mod-tidy ## Verify go.mod and go.sum are up to date
 	@git diff --exit-code $(GO_DIR)/go.mod $(GO_DIR)/go.sum
 
 go-build: ## Build Go binaries in $(GO_DIR)
-	@cd $(GO_DIR) && $(GO) build ./...
+	@cd $(GO_DIR) && $(GO) build -v ./...
 
 go-clean: ## Clean Go test caches and build artifacts
 	@cd $(GO_DIR) && $(GO) clean -testcache && rm -f coverage.out mutation-report.json
@@ -270,26 +277,25 @@ dev:
 # ------------------------------------------------------------------------------
 # PHP / Laravel Targets (backend/)
 # ------------------------------------------------------------------------------
-.PHONY: php-fmt php-fmt-check php-lint php-test php-audit php-lint-test
+.PHONY: php-deps install-php-pint php-fmt php-fmt-check php-lint php-test php-audit php-lint-test
 
-php-fmt: ## Format PHP files with Laravel Pint in $(PHP_DIR)
-	@cd $(PHP_DIR) && if [ -x "$(PINT)" ]; then $(PINT); else echo "[php-fmt] pint not installed, skipping"; fi
+php-deps: ## Install locked backend dependencies including development tools
+	@cd $(PHP_DIR) && $(PHP_COMPOSER) install --no-interaction --prefer-dist
 
-php-fmt-check: ## Check PHP formatting with Laravel Pint (read-only)
-	@cd $(PHP_DIR) && if [ -x "$(PINT)" ]; then $(PINT) --test; else echo "[php-fmt-check] pint not installed, skipping"; fi
+php-fmt: php-deps ## Format PHP files with Laravel Pint in $(PHP_DIR)
+	@cd $(PHP_DIR) && $(PHP) "$(PINT)"
 
-php-lint: ## Run PHPStan static analysis in $(PHP_DIR)
-	@cd $(PHP_DIR) && if [ -x "$(PHPSTAN)" ]; then \
-		$(PHPSTAN) analyse --memory-limit=512M; \
-	else \
-		$(COMPOSER) lint; \
-	fi
+php-fmt-check: php-deps ## Check PHP formatting with Laravel Pint (read-only)
+	@cd $(PHP_DIR) && $(PHP) "$(PINT)" --test
 
-php-test: ## Run Laravel test suite in $(PHP_DIR)
-	@cd $(PHP_DIR) && $(PHP) artisan test
+php-lint: php-deps ## Run PHPStan static analysis in $(PHP_DIR)
+	@cd $(PHP_DIR) && $(PHP) "$(PHPSTAN)" analyse --no-progress --memory-limit=512M
 
-php-audit: ## Check Composer dependencies for known security advisories
-	@cd $(PHP_DIR) && $(COMPOSER) audit
+php-test: php-deps ## Run the backend PHPUnit suite
+	@cd $(PHP_DIR) && $(PHP_COMPOSER) test
+
+php-audit: php-deps ## Check Composer dependencies for known security advisories
+	@cd $(PHP_DIR) && $(PHP_COMPOSER) audit
 
 php-lint-test: php-fmt-check php-lint php-test php-audit ## Run all PHP formatting, PHPStan, tests, and audit
 

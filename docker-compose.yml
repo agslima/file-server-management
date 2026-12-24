@@ -96,7 +96,7 @@ services:
     depends_on:
       - file-engine
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O- http://localhost:8081/healthz >/dev/null"]
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8081/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5

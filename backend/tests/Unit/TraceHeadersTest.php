@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 final class TraceHeadersTest extends TestCase
 {
-    public function testTraceHeadersFallbackToGeneratedRequestId(): void
+    public function test_trace_headers_fallback_to_generated_request_id(): void
     {
         $request = Request::create('/folders', 'POST');
 
@@ -22,8 +22,7 @@ final class TraceHeadersTest extends TestCase
         self::assertArrayNotHasKey('tracestate', $headers);
     }
 
-
-    public function testAuthorizationHeaderIsExcludedByDefault(): void
+    public function test_authorization_header_is_excluded_by_default(): void
     {
         $request = Request::create('/folders', 'POST', [], [], [], [
             'HTTP_AUTHORIZATION' => 'Bearer secret-token',
@@ -34,7 +33,7 @@ final class TraceHeadersTest extends TestCase
         self::assertArrayNotHasKey('Authorization', $headers);
     }
 
-    public function testAuthorizationHeaderCanBeIncludedWhenRequested(): void
+    public function test_authorization_header_can_be_included_when_requested(): void
     {
         $request = Request::create('/folders', 'POST', [], [], [], [
             'HTTP_AUTHORIZATION' => 'Bearer secret-token',
@@ -45,7 +44,7 @@ final class TraceHeadersTest extends TestCase
         self::assertSame('Bearer secret-token', $headers['Authorization']);
     }
 
-    public function testTraceHeadersPreserveInboundTracingHeaders(): void
+    public function test_trace_headers_preserve_inbound_tracing_headers(): void
     {
         $request = Request::create('/folders', 'POST', [], [], [], [
             'HTTP_X_REQUEST_ID' => 'req-1',
