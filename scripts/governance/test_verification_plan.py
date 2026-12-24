@@ -124,6 +124,25 @@ class VerificationPlanTests(unittest.TestCase):
         assert "adversarial-review" in planned_ids
         assert "invariant-assurance-argument" in planned_ids
 
+    def test_stale_label_plan_skips_all_consumers_and_app_token(self) -> None:
+        workflow = _load_yaml_mapping(WORKFLOWS / "pr-labels.yml")
+        events = _workflow_triggers(workflow)["pull_request_target"]["types"]
+        assert {"labeled", "unlabeled"}.isdisjoint(events)
+        steps = workflow["jobs"]["plan-and-reconcile"]["steps"]
+        plan = next(step for step in steps if step.get("id") == "plan")
+        assert plan["uses"] == "./.github/actions/fetch-pr-verification-plan"
+        assert plan["with"]["skip-stale"] is True
+        fresh = "steps.plan.outputs.stale != 'true'"
+        write = fresh + " && vars.PR_LABEL_WRITES_ENABLED == 'true'"
+        consumers = steps[steps.index(plan) + 1 :]
+        assert {step["name"]: step.get("if") for step in consumers} == {
+            "Generate deterministic advisory label plan": fresh,
+            "Publish label plan summary": fresh,
+            "Preview reconciliation (read-only)": fresh + " && vars.PR_LABEL_WRITES_ENABLED != 'true'",
+            "Create narrowly scoped GitHub App token": write,
+            "Reconcile bot-owned labels": write,
+        }
+
     def test_auth_mutation_pilot_workflow_alignment(self) -> None:
         workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
         triggers = _workflow_triggers(workflow)
