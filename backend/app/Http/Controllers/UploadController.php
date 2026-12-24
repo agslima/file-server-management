@@ -9,9 +9,7 @@ use Illuminate\Http\Request;
 
 class UploadController extends Controller
 {
-    public function __construct(private readonly FileEngineService $engine)
-    {
-    }
+    public function __construct(private readonly FileEngineService $engine) {}
 
     public function initiate(Request $request): JsonResponse
     {

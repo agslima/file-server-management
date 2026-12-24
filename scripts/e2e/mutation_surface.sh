@@ -2,7 +2,15 @@
 set -euo pipefail
 
 BACKEND_URL="${BACKEND_URL:-http://localhost:8081}"
-if [[ -z "${MUTATION_BEARER_TOKEN:-}" ]]; then
+mutation_transport=()
+if [[ -n "${MUTATION_BEARER_TOKEN:-}" ]]; then
+  if [[ "${BACKEND_URL,,}" =~ ^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$) ]]; then
+    mutation_transport=(--noproxy '*')
+  elif [[ "${BACKEND_URL,,}" != https://* ]]; then
+    echo "MUTATION_BEARER_TOKEN requires HTTPS unless BACKEND_URL uses loopback HTTP." >&2
+    exit 1
+  fi
+else
   if [[ "$BACKEND_URL" != http://localhost:8081 ]]; then
     echo "Set MUTATION_BEARER_TOKEN for a custom BACKEND_URL." >&2
     exit 1
@@ -42,7 +50,7 @@ mutation_request() {
   local action="$1" payload="$2" expected="$3" response code
   local args=(-sS -w '\n%{http_code}' -H 'Content-Type: application/json' -d "$payload")
   if [[ -n "${MUTATION_BEARER_TOKEN:-}" ]]; then
-    response="$(curl -q -H @- "${args[@]}" "${BACKEND_URL}/objects/$action" <<< "Authorization: Bearer ${MUTATION_BEARER_TOKEN}")"
+    response="$(curl -q "${mutation_transport[@]}" -H @- "${args[@]}" "${BACKEND_URL}/objects/$action" <<< "Authorization: Bearer ${MUTATION_BEARER_TOKEN}")"
   else
     # The Compose credential stays in the container and only goes to loopback.
     response="$(docker compose exec -T backend sh -eu -c '

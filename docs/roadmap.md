@@ -32,6 +32,7 @@ A product milestone is **complete** only when its stated evidence and documentat
 | Milestone 12 — Continuous Security Posture Hardening | ✅ complete | `CL-072` |
 | Milestone 13 — Product UX End-to-End Demo Flows | ✅ complete | `CL-009` |
 | Milestone 14 — Cognitive-Load Reduction (Boundaries + Generated Docs + Onboarding) | ✅ complete | `CL-073` |
+| [Milestone 15 — Durable mutation coordination across File Engine processes](#milestone-15--durable-mutation-coordination) | Proposed next architectural milestone | Related claims `CL-055`, `CL-068`, `CL-076`. Distributed guarantees remain unverified. |
 
 ---
 
@@ -528,6 +529,47 @@ Both controls map to capability-ledger `CL-072` with runnable validation command
 1. Architecture conformance boundary enforcement is expanded and validated in guardrail scripts (`CL-073`).
 2. Generated docs include endpoint inventory, SDK examples inventory, and governance policy schema docs (`CL-073`).
 3. One-command onboarding + demo (`make bootstrap && make demo`) produces deterministic output and evidence links (`CL-073`).
+
+---
+
+## Milestone 15 — Durable mutation coordination
+
+**Proposed for a separate branch and PR.** The goal is to prevent an API replica or worker from publishing an obsolete object version, even after a competing mutation, a process restart or a delayed retry.
+
+### What the local fix covers
+
+The original restore flow read quarantine metadata, scanned the staged file and wrote the old metadata back after promotion. A delete or replacement during scanning could make that clean verdict stale. Checking only the quarantine status would miss a replacement that was also quarantined.
+
+Within one [UploadService](../file-engine/internal/services/upload_service.go), uploads, restores, scan retries, moves and deletes now reserve affected paths during commit. Restore scans outside the reservation, then checks that the current entry still exists, is quarantined and matches the scanned staging path and checksum. A mismatch records a `metadata_changed` denial before publication. After a successful move, restore updates the latest metadata to preserve lifecycle changes. Scan retries also reject obsolete entries.
+
+The [regression tests](../file-engine/internal/services/upload_service_test.go) reproduce deletion and replacement during a scan, check that deletion waits during promotion, and verify that a scan timeout preserves quarantine and a retry entry. Run them from the repository root.
+
+```bash
+cd file-engine
+go test -race ./internal/services -run 'TestRestoreRejectsStaleScan|TestDeleteWaitsForRestoreCommit|TestUploadScannerTimeoutPreservesQuarantine' -count=30
+```
+
+### Remaining failure mode
+
+Each service instance owns its own metadata and reservations. If process A pauses after checking a clean verdict, process B can delete or replace the same object in shared storage. A can then resume with stale authority. Deleting the destination as compensation could destroy B's replacement. A restart also loses in-memory ownership information.
+
+The [Capability Ledger](capability-ledger.md) limits the evidence for restore and duplicate delivery to the scenarios in `CL-055`, `CL-068` and `CL-076`. In particular, the in-process worker test does not establish deployed mutation-executor wiring or cross-worker exclusion.
+
+### Proposed design for the next PR
+
+1. **Start with quarantine restore versus delete and replacement.** Introduce a File Engine metadata repository backed by PostgreSQL. Persist tenant, normalized path, immutable object version, staged content identity, scan verdict, operation ID and state. Define how to migrate existing objects and reject unverifiable versions.
+2. **Claim each mutation in a short transaction.** Check the expected version and state, persist the idempotency result or pending operation, and issue a monotonically increasing ownership token. Reserve both paths for a move in a consistent order. Keep scanning and storage I/O outside database transactions.
+3. **Enforce ownership at publication.** Bind the clean verdict to the exact staged version. Require storage preconditions that reject stale writers, or write immutable versions and publish through a conditional metadata pointer that all readers honor. Preserve deletion generations so a delayed restore cannot recreate a deleted path. Fail closed where an adapter cannot enforce the guarantee.
+4. **Recover interrupted operations.** A database transaction cannot atomically commit an external storage write. Reconcile pending operations against the recorded version and storage state after a crash. Report success only after verifying the commit. Never remove a newer version during recovery.
+
+Keep Redis for task delivery and local reservations for efficiency. A Redis lease alone cannot stop an expired owner from resuming a write. Laravel continues to orchestrate requests. The File Engine performs final authorization and all storage mutations.
+
+### Completion evidence
+
+- Run two independent File Engine processes against shared metadata and storage. Pause one before publication, commit a competing delete or replacement, then resume it. Verify the stale write fails, the winning bytes and metadata agree, and the audit trail identifies both outcomes.
+- Exercise concurrent restores, scan retries, moves, lifecycle cleanup, duplicate delivery, tenant isolation and restart recovery on both sides of the storage write. Verify unrelated paths can progress. Record evidence separately for each supported storage adapter.
+- Apply [R3 / L4 verification](verification/risk-profiles.md). Review [tenant, authorization, path, lifecycle, mutation and audit invariants](verification/invariants.md). Extend the [scan-gate model and conformance analysis](verification/upload-scan-gate-conformance.md) to cover stale ownership and recovery, including a negative control.
+- Add runnable multi-process validation and CI evidence to the ledger before promoting any distributed guarantee. Document migration, rollback and recovery procedures for operators.
 
 ---
 

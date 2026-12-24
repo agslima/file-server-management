@@ -15,7 +15,7 @@ final class TraceHeaders
      *
      * Authorization forwarding is opt-in and disabled by default.
      *
-     * @param Request $request The incoming HTTP request to read headers from.
+     * @param  Request  $request  The incoming HTTP request to read headers from.
      * @return array<string,string> Header names mapped to their string values.
      */
     public static function fromRequest(Request $request, bool $includeAuthorization = false): array
@@ -46,7 +46,7 @@ final class TraceHeaders
     }
 
     /**
-     * @param array<string,string> $headers
+     * @param  array<string,string>  $headers
      */
     private static function maybeAttach(array &$headers, string $headerName, Request $request): void
     {

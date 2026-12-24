@@ -15,9 +15,9 @@ use PHPUnit\Framework\TestCase;
 
 final class ControllersTest extends TestCase
 {
-    public function testCreateFolderReturnsTaskPayload(): void
+    public function test_create_folder_returns_task_payload(): void
     {
-        $controller = new FolderController(new FakeFileEngineService());
+        $controller = new FolderController(new FakeFileEngineService);
         $request = Request::create('/folders', 'POST', [
             'path' => 'tenants/acme',
             'folderName' => 'reports',
@@ -30,9 +30,9 @@ final class ControllersTest extends TestCase
         self::assertSame('queued', $response->getData(true)['status']);
     }
 
-    public function testCreateFolderValidationFailsWithoutRequiredFields(): void
+    public function test_create_folder_validation_fails_without_required_fields(): void
     {
-        $controller = new FolderController(new FakeFileEngineService());
+        $controller = new FolderController(new FakeFileEngineService);
         $request = Request::create('/folders', 'POST', []);
 
         $response = $controller->create($request);
@@ -40,9 +40,9 @@ final class ControllersTest extends TestCase
         self::assertSame(422, $response->getStatusCode());
     }
 
-    public function testCreateFolderPropagatesEnginePermissionDeniedAuthoritatively(): void
+    public function test_create_folder_propagates_engine_permission_denied_authoritatively(): void
     {
-        $controller = new FolderController(new DeniedFileEngineService());
+        $controller = new FolderController(new DeniedFileEngineService);
         $request = Request::create('/folders', 'POST', [
             'path' => 'tenants/beta',
             'folderName' => 'secret',
@@ -55,9 +55,9 @@ final class ControllersTest extends TestCase
         self::assertSame('tenant access denied', $response->getData(true)['message']);
     }
 
-    public function testInitiateAndCompleteUploadEndpoints(): void
+    public function test_initiate_and_complete_upload_endpoints(): void
     {
-        $engine = new FakeFileEngineService();
+        $engine = new FakeFileEngineService;
         $controller = new UploadController($engine);
 
         $initRequest = Request::create('/uploads/initiate', 'POST', [
@@ -84,9 +84,9 @@ final class ControllersTest extends TestCase
         self::assertSame('req-upload-test', $engine->lastRequestId);
     }
 
-    public function testGetTaskEndpointReturnsTaskStatus(): void
+    public function test_get_task_endpoint_returns_task_status(): void
     {
-        $controller = new TaskController(new FakeFileEngineService());
+        $controller = new TaskController(new FakeFileEngineService);
 
         $response = $controller->show(Request::create('/tasks/task-123', 'GET'), 'task-123');
 
@@ -94,9 +94,9 @@ final class ControllersTest extends TestCase
         self::assertSame('task-123', $response->getData(true)['taskId']);
     }
 
-    public function testAuthLoginReturnsToken(): void
+    public function test_auth_login_returns_token(): void
     {
-        $controller = new AuthController();
+        $controller = new AuthController;
         $response = $controller->login(Request::create('/login', 'POST', [
             'email' => 'owner@example.com',
             'password' => 'secret',
@@ -115,7 +115,7 @@ final class FakeFileEngineService extends FileEngineService
 
     public function __construct()
     {
-        parent::__construct(new HttpFactory(), 'http://example.test/v1');
+        parent::__construct(new HttpFactory, 'http://example.test/v1');
     }
 
     public function createFolder(string $path, string $folderName, string $requestedBy, array $traceHeaders = []): array
@@ -130,9 +130,10 @@ final class FakeFileEngineService extends FileEngineService
         ];
     }
 
-    public function initiateUpload(array $payload, array $traceHeaders = [], string $idempotencyKey = ""): array
+    public function initiateUpload(array $payload, array $traceHeaders = [], string $idempotencyKey = ''): array
     {
         $this->lastRequestId = (string) ($traceHeaders['X-Request-Id'] ?? '');
+
         return [
             '_engine_http_status' => 200,
             'upload_id' => 'upl-1',
@@ -142,10 +143,10 @@ final class FakeFileEngineService extends FileEngineService
         ];
     }
 
-
     public function uploadChunk(string $uploadId, int $offset, string $content, array $traceHeaders = []): array
     {
         $this->lastRequestId = (string) ($traceHeaders['X-Request-Id'] ?? '');
+
         return [
             '_engine_http_status' => 202,
             'upload_id' => $uploadId,
@@ -154,9 +155,10 @@ final class FakeFileEngineService extends FileEngineService
         ];
     }
 
-    public function completeUpload(string $uploadId, array $traceHeaders = [], string $idempotencyKey = ""): array
+    public function completeUpload(string $uploadId, array $traceHeaders = [], string $idempotencyKey = ''): array
     {
         $this->lastRequestId = (string) ($traceHeaders['X-Request-Id'] ?? '');
+
         return [
             '_engine_http_status' => 200,
             'upload_id' => $uploadId,
@@ -181,7 +183,7 @@ final class DeniedFileEngineService extends FileEngineService
 
     public function __construct()
     {
-        parent::__construct(new HttpFactory(), 'http://example.test/v1');
+        parent::__construct(new HttpFactory, 'http://example.test/v1');
     }
 
     public function createFolder(string $path, string $folderName, string $requestedBy, array $traceHeaders = []): array

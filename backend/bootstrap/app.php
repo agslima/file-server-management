@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\FolderController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UploadController;
+use App\Http\Middleware\ValidateUploadSize;
 use App\Services\FileEngineService;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -12,6 +13,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Middleware\ValidatePostSize;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 $app = Application::configure(basePath: dirname(__DIR__))
@@ -19,6 +21,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Preserve path names and request values exactly as supplied.
         $middleware->remove([TrimStrings::class, ConvertEmptyStringsToNull::class]);
+        $middleware->replace(ValidatePostSize::class, ValidateUploadSize::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(static fn (): bool => true);

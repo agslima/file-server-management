@@ -25,7 +25,8 @@ docker compose up -d --build backend
 With the default URL (`http://localhost:8081`), the script runs authenticated
 mutation requests inside the Compose backend using its development credential.
 An explicit `MUTATION_BEARER_TOKEN` takes precedence and is required for any
-other `BACKEND_URL`. Supply it through your environment.
+other `BACKEND_URL`. Supply it through your environment. With an explicit token,
+use HTTPS unless the HTTP host is `localhost`, `127.0.0.1`, or `[::1]`.
 
 ## Local checks
 

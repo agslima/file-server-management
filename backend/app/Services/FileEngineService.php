@@ -42,7 +42,7 @@ class FileEngineService
 
         $base = $this->base();
         $parts = parse_url($base);
-        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
             throw new \RuntimeException(sprintf('invalid file-engine base URL: %s', $base));
         }
 
@@ -52,7 +52,7 @@ class FileEngineService
 
         $adminBase = sprintf('%s://%s', $parts['scheme'], $parts['host']);
         if (isset($parts['port'])) {
-            $adminBase .= ':' . $parts['port'];
+            $adminBase .= ':'.$parts['port'];
         }
         if ($path !== '') {
             $adminBase .= $path;
@@ -74,10 +74,10 @@ class FileEngineService
     /**
      * Creates a folder under the specified parent path in the File Engine.
      *
-     * @param string $path Parent path where the folder will be created.
-     * @param string $folderName Name of the folder to create.
-     * @param string $requestedBy Identifier of the actor requesting the creation.
-     * @param string[] $traceHeaders Optional trace headers (e.g. X-Request-Id, traceparent). `Authorization` is forwarded only when no service-level bearer token is configured.
+     * @param  string  $path  Parent path where the folder will be created.
+     * @param  string  $folderName  Name of the folder to create.
+     * @param  string  $requestedBy  Identifier of the actor requesting the creation.
+     * @param  string[]  $traceHeaders  Optional trace headers (e.g. X-Request-Id, traceparent). `Authorization` is forwarded only when no service-level bearer token is configured.
      * @return array The response payload as an associative array; includes `_engine_http_status` with the HTTP status code.
      */
     public function createFolder(string $path, string $folderName, string $requestedBy, array $traceHeaders = []): array
@@ -103,15 +103,15 @@ class FileEngineService
 
     public function uploadChunk(string $uploadId, int $offset, string $content, array $traceHeaders = []): array
     {
-        return $this->withStatus($this->apiClient()->putRaw('/uploads/' . rawurlencode($uploadId) . ':chunk?offset=' . $offset, $content, $this->filteredTraceHeaders($traceHeaders)));
+        return $this->withStatus($this->apiClient()->putRaw('/uploads/'.rawurlencode($uploadId).':chunk?offset='.$offset, $content, $this->filteredTraceHeaders($traceHeaders)));
     }
 
     /**
      * Completes an in-progress upload session for the given upload ID.
      *
-     * @param string $uploadId The upload session identifier.
-     * @param array $traceHeaders Optional trace headers to include (allowed: `X-Request-Id`, `X-Correlation-Id`, `traceparent`, `tracestate`, `baggage`). Caller `Authorization` is forwarded only when no service-level bearer token is configured; otherwise the configured token takes precedence.
-     * @param string $idempotencyKey Optional idempotency key to make the request idempotent.
+     * @param  string  $uploadId  The upload session identifier.
+     * @param  array  $traceHeaders  Optional trace headers to include (allowed: `X-Request-Id`, `X-Correlation-Id`, `traceparent`, `tracestate`, `baggage`). Caller `Authorization` is forwarded only when no service-level bearer token is configured; otherwise the configured token takes precedence.
+     * @param  string  $idempotencyKey  Optional idempotency key to make the request idempotent.
      * @return array The response payload as an associative array, augmented with an `_engine_http_status` key containing the HTTP status code.
      */
     public function completeUpload(string $uploadId, array $traceHeaders = [], string $idempotencyKey = ''): array
@@ -121,16 +121,15 @@ class FileEngineService
             $headers['X-Idempotency-Key'] = $idempotencyKey;
         }
 
-        return $this->withStatus($this->apiClient()->post('/uploads/' . rawurlencode($uploadId) . ':complete', [], $headers));
+        return $this->withStatus($this->apiClient()->post('/uploads/'.rawurlencode($uploadId).':complete', [], $headers));
     }
-
 
     /**
      * Moves an object from a source path to a destination path in the remote file engine.
      *
-     * @param string $sourcePath The source object's path.
-     * @param string $destinationPath The destination path for the object.
-     * @param array $traceHeaders Optional trace or authentication headers to forward with the request.
+     * @param  string  $sourcePath  The source object's path.
+     * @param  string  $destinationPath  The destination path for the object.
+     * @param  array  $traceHeaders  Optional trace or authentication headers to forward with the request.
      * @return array The file-engine response payload with an added '_engine_http_status' key containing the HTTP status code.
      */
     public function moveObject(string $sourcePath, string $destinationPath, array $traceHeaders = []): array
@@ -144,8 +143,8 @@ class FileEngineService
     /**
      * Deletes an object at the given path in the File Engine.
      *
-     * @param string $path The filesystem-like path of the object to delete.
-     * @param array $traceHeaders Optional trace-related headers (e.g. `X-Request-Id`, `X-Correlation-Id`, `traceparent`, `tracestate`, `baggage`) to include on the request. Caller `Authorization` is forwarded only when no service-level bearer token is configured.
+     * @param  string  $path  The filesystem-like path of the object to delete.
+     * @param  array  $traceHeaders  Optional trace-related headers (e.g. `X-Request-Id`, `X-Correlation-Id`, `traceparent`, `tracestate`, `baggage`) to include on the request. Caller `Authorization` is forwarded only when no service-level bearer token is configured.
      * @return array The parsed response payload merged into an array and augmented with `_engine_http_status` containing the HTTP status code.
      */
     public function deleteObject(string $path, array $traceHeaders = []): array
@@ -158,9 +157,9 @@ class FileEngineService
     /**
      * Restores a quarantined object identified by its storage path.
      *
-     * @param string $path The storage path of the quarantined object to restore.
-     * @param bool $forceReprocess Legacy request field; either value requires a clean rescan before restoration.
-     * @param array $traceHeaders Optional trace-related headers to include with the request.
+     * @param  string  $path  The storage path of the quarantined object to restore.
+     * @param  bool  $forceReprocess  Legacy request field; either value requires a clean rescan before restoration.
+     * @param  array  $traceHeaders  Optional trace-related headers to include with the request.
      * @return array The response payload as an associative array, augmented with `_engine_http_status`.
      */
     public function restoreQuarantinedObject(string $path, bool $forceReprocess, array $traceHeaders = []): array
@@ -174,15 +173,14 @@ class FileEngineService
     /**
      * Retrieve a task by its identifier from the File Engine service.
      *
-     * @param string $id The task identifier.
-     * @param array $traceHeaders Optional trace-related headers to include (e.g. `X-Request-Id`, `X-Correlation-Id`, `traceparent`, `tracestate`, `baggage`). Caller `Authorization` is forwarded only when no service-level bearer token is configured.
+     * @param  string  $id  The task identifier.
+     * @param  array  $traceHeaders  Optional trace-related headers to include (e.g. `X-Request-Id`, `X-Correlation-Id`, `traceparent`, `tracestate`, `baggage`). Caller `Authorization` is forwarded only when no service-level bearer token is configured.
      * @return array The parsed JSON response augmented with an `_engine_http_status` entry containing the HTTP status code.
      */
     public function getTask(string $id, array $traceHeaders = []): array
     {
-        return $this->withStatus($this->apiClient()->get('/tasks/' . $id, $this->filteredTraceHeaders($traceHeaders)));
+        return $this->withStatus($this->apiClient()->get('/tasks/'.$id, $this->filteredTraceHeaders($traceHeaders)));
     }
-
 
     /**
      * Filters forwarded trace headers.
@@ -191,7 +189,7 @@ class FileEngineService
      * `Authorization` is forwarded only when no service-level bearer token is configured,
      * so configured service credentials always take precedence.
      *
-     * @param array<string,mixed> $traceHeaders
+     * @param  array<string,mixed>  $traceHeaders
      * @return array<string,string>
      */
     private function filteredTraceHeaders(array $traceHeaders): array
@@ -207,7 +205,7 @@ class FileEngineService
         $headers = [];
         foreach ($allowed as $name) {
             $value = $traceHeaders[$name] ?? null;
-            if (!is_string($value)) {
+            if (! is_string($value)) {
                 continue;
             }
             $clean = trim($value);
@@ -226,10 +224,11 @@ class FileEngineService
 
         return $headers;
     }
+
     private function withStatus(Response $response): array
     {
         $payload = $response->json();
-        if (!is_array($payload)) {
+        if (! is_array($payload)) {
             $payload = [];
         }
 

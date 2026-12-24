@@ -18,7 +18,7 @@ class AuthController extends Controller
 
         // Scaffold auth: deterministic token for local development baseline.
         return new JsonResponse([
-            'token' => base64_encode($email . ':local-dev-token'),
+            'token' => base64_encode($email.':local-dev-token'),
             'user' => ['email' => $email],
         ]);
     }

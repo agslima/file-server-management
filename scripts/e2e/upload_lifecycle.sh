@@ -28,9 +28,10 @@ fi
 
 upload_id="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["upload_id"])' "$tmp_init")"
 
-chunk_status="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT "${BACKEND_URL}/uploads/${upload_id}/chunk?offset=0" \
+# Exercise the HTTP server as well as Laravel above PHP's default 8 MiB limit.
+chunk_status="$(head -c $((9 * 1024 * 1024)) /dev/zero | curl -sS -o /dev/null -w '%{http_code}' -X PUT "${BACKEND_URL}/uploads/${upload_id}/chunk?offset=0" \
   -H 'Content-Type: application/octet-stream' \
-  --data-binary 'hello-clean')"
+  --data-binary @-)"
 if [[ "$chunk_status" != "202" ]]; then
   echo "clean chunk failed status=${chunk_status}" >&2
   exit 1

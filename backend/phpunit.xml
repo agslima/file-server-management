@@ -3,7 +3,7 @@
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php"
          colors="true"
-         cacheResult="false">
+         recordTestRunHistory="false">
     <testsuites>
         <testsuite name="Backend Unit">
             <directory>tests/Unit</directory>
