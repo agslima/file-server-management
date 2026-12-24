@@ -46,8 +46,14 @@ CI enforcement adds a policy guard for pull requests: when `/v1` surface files c
 - `docs/api-versioning-policy.md`
 - At least one consumer-facing compatibility doc (`README.md`, `docs/client-sdks.md`, `docs/route-maturity-matrix.md`, or `docs/generated/endpoint-inventory.md`).
 
-For example, passing the request context to upload ACL lookups preserves the
-`/v1` routes, payloads and error envelopes. No client migration is required.
+The gate checks file paths, so it also covers internal refactors. For example,
+extracting constants in `upload_http.go` preserves the `/v1/uploads/` path
+prefix, `X-Idempotency-Key` header, JSON content type and error messages.
+Upload clients require no migration.
+
+The separate admin endpoint `POST /admin/v1/quarantine:restore` still accepts
+`force_reprocess` for compatibility. Restoration now requires a fresh clean
+scan whether the caller sends `true`, sends `false` or omits the field.
 
 To reproduce the PR check for a branch targeting `main`, use a checkout that
 includes the current base branch in its history. Uncommitted edits are excluded.
