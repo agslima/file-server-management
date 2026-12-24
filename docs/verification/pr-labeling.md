@@ -26,7 +26,9 @@ The bot owns only these reserved namespaces:
 - invariant:
 - triage:
 
-The bot reconciles labels in those namespaces and preserves every label outside them. A human-added label inside a reserved namespace is considered bot-managed and may be removed when it is no longer desired; maintainers should reserve these prefixes for automation.
+Ownership follows the prefix, regardless of who applied a label. When writes are enabled and the PR revisions match, the bot restores missing desired labels and removes undesired labels in these namespaces. It preserves every label outside them.
+
+For example, if paths remain unmapped and the planner has no confirmed lifecycle impact, the bot restores `triage: unmapped-paths` and removes a manually added `invariant: INV-LIFECYCLE`. Record the reviewer's assessment in the PR description or a label outside the reserved prefixes. If the path mapping is incomplete, review the mapping and add a planner test.
 
 Size is additions plus deletions: XS (<10), S (<50), M (<200), L (<500), and XL (500 or more).
 
@@ -46,22 +48,23 @@ The workflow is scoped to pull requests targeting main and uses pull_request_tar
 
 The workflow does not fetch refs/pull/<number>/head, check out the PR head, execute PR scripts, load PR configuration, or install PR dependencies. Instead, it asks GitHub for changed-file metadata (filename, status, and previous_filename for renames), validates the response against the PR's changed_files count and current head/base SHAs, and passes only those selected fields to the Stage 6C API adapter. The REST response may include a patch field; the workflow discards it and does not persist or pass patch text to the planner. The adapter validates paths and statuses and delegates to the existing Stage 6C classifier. No PR-head Git objects are placed in the privileged runner's Git object database.
 
-The GitHub REST list-pull-request-files endpoint has a documented maximum of 3,000 files. The workflow fails closed when the PR reaches that limit, when the returned file count does not match changed_files, or when the PR head/base changes while metadata is being read. It does not attempt a partial classification.
+The workflow rejects counts of 3,000 files or more and incomplete file lists. If the PR closes or its head or base SHA changes before or during metadata collection, the shared action reports `stale=true`. The run skips label planning, summary, preview, App token creation and reconciliation. API errors and invalid metadata still fail the advisory run.
 
-The workflow then:
-1. runs the Stage 6C classifier using the trusted base revision's mapping policy;
-2. generates the deterministic advisory label plan;
-3. publishes the desired labels and, while writes are disabled, a read-only reconciliation preview;
-4. only when explicitly enabled, checks the current PR head and label catalog before writing;
-5. adds desired labels before removing stale bot-owned labels, re-reading the current PR head before writes.
+For a current plan, the workflow takes the following steps.
 
-The per-PR concurrency group serializes runs. The workflow does not react to labeled or unlabeled events, preventing self-trigger loops. GitHub's label API does not offer a conditional write tied to a PR head SHA, so a small race remains between a final SHA read and the label API call. The next synchronize/reopen event reconciles any stale state.
+1. Run the Stage 6C classifier using the trusted base revision's mapping policy.
+2. Generate the deterministic advisory label plan.
+3. Publish the desired labels and, while writes are disabled, a read-only reconciliation preview.
+4. When writes are enabled, check the label catalog before writing.
+5. Add desired labels before removing stale bot-owned labels, checking that the PR is open and both SHAs still match before each write.
+
+The per-PR concurrency group serializes runs. Only `opened`, `synchronize`, `reopened` and `ready_for_review` trigger the workflow. Label edits alone do not start it. If the PR closes or either SHA changes after planning, the preview or remaining writes stop at the next check. A change can still occur between a check and a write. Completed writes remain until a later current run reconciles them.
 
 ## Authentication and enablement
 
 Read operations use the workflow's GITHUB_TOKEN with only contents: read, pull-requests: read, and issues: read.
 
-Writes use the repository-installed yuk1otoko GitHub App token, scoped to this repository and issues: write only. The workflow uses the existing BOT_APP_ID and BOT_PRIVATE_KEY secrets. Token creation fails closed; there is no fallback to a broader GITHUB_TOKEN.
+For reconciliation the workflow requests a repository-scoped yuk1otoko GitHub App token with `issues: write` and `pull-requests: write` using `APP_CLIENT_ID` and `BOT_PRIVATE_KEY`. Token creation failures stop the job. There is no fallback to a broader GITHUB_TOKEN.
 
 Writes are disabled by default. The repository variable PR_LABEL_WRITES_ENABLED must be set to the exact string true to mint the App token and enable writes. Keep it unset/false until:
 
