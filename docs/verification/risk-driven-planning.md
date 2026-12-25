@@ -2,7 +2,7 @@
 
 [//]: # (owner: Engineering Governance)
 [//]: # (review_cadence: Per release)
-[//]: # (last_reviewed: 2026-12-14)
+[//]: # (last_reviewed: 2026-12-25)
 
 ## Purpose
 
@@ -42,6 +42,17 @@ The planner uses the existing R0–R3 and L1–L4 policy; it does not invent a n
 Path mapping is intentionally conservative and cannot infer semantic impact from code content. A mapped path is a review prompt, not proof that the listed invariant is affected or that a check proves it. Reviewers must add or correct invariant IDs when the code-level change crosses a boundary not represented by the path rules.
 
 The fallback is R3/L4 because an unmapped path must never reduce the verification depth. Its candidate invariant list is a triage set, not an assertion of actual impact. New repository areas and new subpackages should receive explicit mappings after review rather than relying indefinitely on catch-all fallback.
+
+## Scanner configuration and deployment
+
+Use exact paths for the reviewed scanner adapters, API container, deployment examples, local checks and operator guidance. A new sibling file still needs review. Inspect its callers, tests and deployment role before adding a rule. Test the path alone because an aggregate R3 result can conceal a missing rule.
+
+- **Scanner adapters and tests (R3/L4).** Scanner selection and verdicts affect publication (`INV-LIFECYCLE`) and commit visibility (`INV-MUTATION`). Review CL-079 for configuration, CL-033 and CL-040 for verdict handling, and CL-047 for the public upload contract. The development stub checks filenames. A successful stub scenario provides no evidence of content identity or scanner authenticity.
+- **API container (R3/L4).** Production wiring also selects the tenant resolver, JWT verifier, ACL store, storage root and audit emitter. Review all six domains. The container tests currently cover scanner policy and tenant resolution, so their mapping is narrower.
+- **Deployment (R3/L4 for stage and production, R2/L3 for development).** The production-like templates also configure identity, storage and audit. Compare scanner settings with CL-079 separately from the CL-070 runtime wiring checks. The development rule adds upload review to existing Compose and kind rules. An environment example or kind manifest alone does not trigger the Compose E2E jobs.
+- **Validation and operations (R2/L3).** Review changes to the File Engine guardrail against CL-007 and CL-079, the deployment contract against CL-070 and CL-079, and the malware runbook against CL-043 and CL-051. Check that recovery keeps unverified content quarantined and cleanup stays outside published tenant paths.
+
+Escalate to R3/L4 if a fixture, procedure or policy change could permit unscanned publication. Keep the bounded model activity scoped to the model inputs. Check implementation conformance separately against the [scan-gate assumptions](upload-scan-gate-conformance.md). The [Capability Ledger](../capability-ledger.md) owns each claim's status and validation commands.
 
 ## Verification activity catalog
 
