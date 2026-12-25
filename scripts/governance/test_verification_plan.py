@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "governance"))
 
 import verification_plan  # noqa: E402
+from pr_label_plan import build_label_plan  # noqa: E402
 from verification_plan import (  # noqa: E402
     PlanError,
     _resolve_repo_path,
@@ -330,6 +331,226 @@ class VerificationPlanTests(unittest.TestCase):
         )
         assert plan["risk_profile"] == "R3"
         assert plan["minimum_gauntlet_level"] == "L4"
+
+    def test_scanner_boundary_rules(self) -> None:
+        publication = {"INV-LIFECYCLE", "INV-MUTATION"}
+        all_domains = publication | {"INV-AUTHZ", "INV-TENANT", "INV-PATH", "INV-AUDIT"}
+        deployment = {"security-scan", "supply-chain-validation"}
+        engine = {"go-checks", "go-coverage", "ledger-baseline", "upload-lifecycle-e2e"}
+        # Assert each path in isolation. An aggregate R3 can hide a missing mapping.
+        cases = [
+            (
+                "critical-malware-scanner-adapters",
+                (
+                    "file-engine/internal/adapters/security/clamav_scanner.go",
+                    "file-engine/internal/adapters/security/clamav_scanner_test.go",
+                    "file-engine/internal/adapters/security/malware_scanner_stub.go",
+                ),
+                "R3",
+                publication,
+                {"upload", "file-engine"},
+                engine,
+            ),
+            (
+                "critical-file-engine-composition",
+                ("file-engine/internal/di/container.go",),
+                "R3",
+                all_domains,
+                {"file-engine", "upload", "authz", "storage", "audit"},
+                engine
+                | {
+                    "ci-integration-e2e",
+                    "oidc-profile-e2e",
+                    "storage-confinement-validation",
+                    "audit-integrity-validation",
+                },
+            ),
+            (
+                "file-engine-composition-tests",
+                ("file-engine/internal/di/container_test.go",),
+                "R3",
+                publication | {"INV-TENANT"},
+                {"file-engine", "upload", "authz"},
+                engine | {"oidc-profile-e2e"},
+            ),
+            (
+                "production-deployment-profiles",
+                ("env/.env.stage.example", "env/.env.prod.example"),
+                "R3",
+                all_domains,
+                {"infrastructure", "upload", "authz", "storage", "audit"},
+                deployment | {"storage-confinement-validation", "audit-integrity-validation"},
+            ),
+            (
+                "development-scanner-fixtures",
+                (
+                    "env/.env.dev.example",
+                    "docker-compose.yml",
+                    "file-engine/docker-compose.yml",
+                    "k8s/kind/file-server-kind.yaml",
+                ),
+                "R2",
+                publication,
+                {"infrastructure", "upload"},
+                deployment,
+            ),
+            (
+                "file-engine-verification-harness",
+                ("file-engine/scripts/dev.sh",),
+                "R2",
+                all_domains - {"INV-AUDIT"},
+                {"governance", "file-engine", "upload", "authz"},
+                engine | {"go-fuzz-seed-corpus", "ci-integration-e2e"},
+            ),
+            (
+                "deployment-security-contract",
+                ("docs/deployment-profiles.md",),
+                "R2",
+                publication | {"INV-AUTHZ", "INV-AUDIT"},
+                {"governance", "infrastructure", "upload"},
+                {"doc-drift-check", "security-scan"},
+            ),
+            (
+                "malware-gate-operations",
+                ("docs/runbooks/malware-gate-operations.md",),
+                "R2",
+                publication | {"INV-PATH"},
+                {"governance", "upload", "observability"},
+                {"doc-drift-check", "storage-confinement-validation"},
+            ),
+        ]
+        for rule, paths, risk, invariants, areas, checks in cases:
+            for path in paths:
+                with self.subTest(path=path):
+                    plan = build_plan([{"status": "M", "path": path}], self.policy)
+                    item = plan["classified_paths"][0]
+                    assert rule in item["matched_rule_ids"]
+                    assert plan["invariant_assessment"] == "mapped_paths_only"
+                    assert plan["unmapped_paths"] == []
+                    assert plan["risk_profile"] == risk
+                    assert plan["minimum_gauntlet_level"] == {"R2": "L3", "R3": "L4"}[risk]
+                    assert set(item["invariants"]) == invariants
+                    assert areas <= set(item["areas"])
+                    activities = set(item["check_ids"])
+                    assert checks | {"adversarial-review"} <= activities
+                    if risk == "R3":
+                        assert {"invariant-assurance-argument", "implementation-conformance-review"} <= activities
+                    assert MODEL_ACTIVITY not in activities
+                    if path.startswith(("env/", "k8s/")):
+                        assert activities.isdisjoint({"ci-integration-e2e", "upload-lifecycle-e2e", "oidc-profile-e2e"})
+
+    def test_scanner_rules_preserve_existing_matches(self) -> None:
+        for path, existing in (
+            ("docker-compose.yml", "ci-security-and-supply-chain"),
+            ("k8s/kind/file-server-kind.yaml", "infrastructure-and-deployment"),
+            ("file-engine/docker-compose.yml", "file-engine-component"),
+            ("file-engine/internal/di/container.go", "file-engine-component"),
+        ):
+            with self.subTest(path=path):
+                item = verification_plan.classify_path(path, self.policy)
+                assert existing in item["matched_rule_ids"]
+                if path.startswith("file-engine/"):
+                    assert {"go-checks", "go-coverage"} <= set(item["check_ids"])
+
+    def test_scanner_neighbors_keep_fallback_and_candidate_only_labels(self) -> None:
+        scanner = {"status": "M", "path": "file-engine/internal/adapters/security/clamav_scanner.go"}
+        known = build_plan([scanner, {"status": "M", "path": "README.md"}], self.policy)
+        assert known["invariant_assessment"] == "mapped_paths_only"
+        assert known["risk_profile"] == "R3"
+        assert known["minimum_gauntlet_level"] == "L4"
+        assert "triage: unmapped-paths" not in build_label_plan(known, 1, 0)["labels"]
+        for path in (
+            "file-engine/internal/adapters/security/new_adapter.go",
+            "file-engine/internal/di/experimental.go",
+            "file-engine/internal/di/container.go.bak",
+            "env/.env.unknown.example",
+            "docs/runbooks/unrelated.md",
+            "file-engine/scripts/new-validation.sh",
+        ):
+            with self.subTest(path=path):
+                neighbor = verification_plan.classify_path(path, self.policy)
+                assert neighbor["unmapped"] is True
+                assert neighbor["risk_profile"] == "R3"
+                assert neighbor["gauntlet_level"] == "L4"
+                assert neighbor["invariants"] == []
+                assert neighbor["areas"] == []
+                plan = build_plan([scanner, {"status": "A", "path": path}], self.policy)
+                assert plan["unmapped_paths"] == [path]
+                assert plan["invariant_assessment"] == "incomplete"
+                assert plan["risk_profile"] == "R3"
+                assert plan["minimum_gauntlet_level"] == "L4"
+                assert len(plan["potentially_affected_invariants"]) == 6
+                assert plan["affected_invariants"] == ["INV-LIFECYCLE", "INV-MUTATION"]
+                assert set(self.policy["fallback"]["check_ids"]) <= {a["id"] for a in plan["planned_verification"]}
+                labels = build_label_plan(plan, 1, 0)["labels"]
+                assert "triage: unmapped-paths" in labels
+                assert [label for label in labels if label.startswith("invariant: ")] == [
+                    "invariant: INV-LIFECYCLE",
+                    "invariant: INV-MUTATION",
+                ]
+
+    def test_scanner_removal_and_relocation_keep_original_risk(self) -> None:
+        old = "file-engine/internal/adapters/security/clamav_scanner.go"
+        new = "file-engine/internal/di/unreviewed.go"
+        for status in ("D", "R100", "C100"):
+            with self.subTest(status=status):
+                change = (
+                    {"status": status, "path": old}
+                    if status == "D"
+                    else {
+                        "status": status,
+                        "old_path": old,
+                        "new_path": new,
+                    }
+                )
+                plan = build_plan([change], self.policy)
+                assert plan["unmapped_paths"] == ([] if status == "D" else [new])
+                assert plan["affected_invariants"] == ["INV-LIFECYCLE", "INV-MUTATION"]
+                assert plan["risk_profile"] == "R3"
+                assert plan["minimum_gauntlet_level"] == "L4"
+
+    def test_pr_507_scanner_mapping_snapshots(self) -> None:
+        # Recorded M paths at 2b4cbb5 and 1ab0484. No history or network required.
+        initial = (
+            "README.md",
+            "docker-compose.yml",
+            "docs/adr/0007-upload-staging-and-malware-gating.md",
+            "docs/capability-ledger.md",
+            "docs/deployment-profiles.md",
+            "docs/runbooks/malware-gate-operations.md",
+            "docs/setup.md",
+            "docs/verification/invariants.md",
+            "docs/verification/upload-scan-gate-conformance.md",
+            "env/.env.dev.example",
+            "env/.env.prod.example",
+            "env/.env.stage.example",
+            "file-engine/docker-compose.yml",
+            "file-engine/internal/adapters/security/clamav_scanner.go",
+            "file-engine/internal/adapters/security/clamav_scanner_test.go",
+            "file-engine/internal/di/container.go",
+            "file-engine/internal/di/container_test.go",
+            "file-engine/scripts/dev.sh",
+            "k8s/kind/file-server-kind.yaml",
+        )
+        final = (*initial, "docs/roadmap.md", "scripts/verification/run-upload-scan-gate-model.sh")
+        for paths, unknown in ((initial, []), (final, ["docs/roadmap.md"])):
+            with self.subTest(count=len(paths)):
+                changes = [{"status": "M", "path": path} for path in paths]
+                plan = build_plan(changes, self.policy)
+                assert plan["path_count"] == plan["change_count"] == len(paths)
+                assert plan["unmapped_paths"] == unknown
+                assert plan["invariant_assessment"] == ("incomplete" if unknown else "mapped_paths_only")
+                assert len(plan["potentially_affected_invariants"]) == (6 if unknown else 0)
+                assert len(plan["affected_invariants"]) == 6
+                assert plan["risk_profile"] == "R3"
+                assert plan["minimum_gauntlet_level"] == "L4"
+                assert plan["planner_mode"] == "report_only"
+                assert plan["merge_gate_effect"] == "none"
+                assert plan["existing_ci_unchanged"] is True
+                assert MODEL_ACTIVITY in {a["id"] for a in plan["planned_verification"]}
+                reversed_plan = build_plan(changes[::-1], self.policy)
+                for key in ("classified_paths", "affected_areas", "affected_invariants", "planned_verification"):
+                    assert plan[key] == reversed_plan[key]
 
     def test_storage_adapter_maps_multiple_invariants(self) -> None:
         plan = build_plan(
