@@ -21,7 +21,7 @@ for child in "${children[@]}"; do
   cat >"$root/$child" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-[[ "$PWD" == "$EXPECTED_ROOT" ]] || exit 99
+[[ "$(pwd -P)" == "$(cd -- "$EXPECTED_ROOT" && pwd -P)" ]] || exit 99
 printf '%s\n' "$0" "$@" >>"$CALLS"
 if [[ "$0" == "$FAIL_CHILD" ]]; then exit 23; fi
 STUB
