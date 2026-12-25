@@ -76,7 +76,10 @@ func BuildMalwareScannerFromEnv() (ports.MalwareScanner, error) {
 		timeout := defaultClamAVTimeout
 		if raw := strings.TrimSpace(os.Getenv(envScannerTimeoutMs)); raw != "" {
 			parsed, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil || parsed <= 0 || parsed > int64((1<<63-1)/time.Millisecond) {
+			if err != nil {
+				return nil, fmt.Errorf("invalid %s: %w", envScannerTimeoutMs, err)
+			}
+			if parsed <= 0 || parsed > int64((1<<63-1)/time.Millisecond) {
 				return nil, fmt.Errorf("%s must be a positive integer number of milliseconds within time.Duration range", envScannerTimeoutMs)
 			}
 			timeout = time.Duration(parsed) * time.Millisecond

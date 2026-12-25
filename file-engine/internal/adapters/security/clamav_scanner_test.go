@@ -2,7 +2,9 @@ package security
 
 import (
 	"context"
+	"errors"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,15 +14,16 @@ import (
 
 func TestBuildMalwareScannerFromEnv(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		scannerType string
-		profile     string
-		address     string
-		timeout     string
-		wantStub    bool
-		wantAddress string
-		wantTimeout time.Duration
-		wantError   string
+		name         string
+		scannerType  string
+		profile      string
+		address      string
+		timeout      string
+		wantStub     bool
+		wantAddress  string
+		wantTimeout  time.Duration
+		wantError    string
+		wantParseErr error
 	}{
 		{name: "secure_default", wantAddress: defaultClamAVAddress, wantTimeout: defaultClamAVTimeout},
 		{name: "dev_without_explicit_stub", profile: "dev", wantAddress: defaultClamAVAddress, wantTimeout: defaultClamAVTimeout},
@@ -43,9 +46,9 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 		{name: "invalid_host", address: "bad host:3310", wantError: envScannerAddress},
 		{name: "timeout_zero", timeout: "0", wantError: envScannerTimeoutMs},
 		{name: "timeout_negative", timeout: "-1", wantError: envScannerTimeoutMs},
-		{name: "timeout_malformed", timeout: "three", wantError: envScannerTimeoutMs},
+		{name: "timeout_malformed", timeout: "three", wantError: envScannerTimeoutMs, wantParseErr: strconv.ErrSyntax},
 		{name: "timeout_duration_overflow", timeout: "9223372036855", wantError: envScannerTimeoutMs},
-		{name: "timeout_integer_overflow", timeout: "999999999999999999999", wantError: envScannerTimeoutMs},
+		{name: "timeout_integer_overflow", timeout: "999999999999999999999", wantError: envScannerTimeoutMs, wantParseErr: strconv.ErrRange},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(envScannerType, tc.scannerType)
@@ -54,6 +57,7 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 			t.Setenv(envScannerTimeoutMs, tc.timeout)
 
 			scanner, err := BuildMalwareScannerFromEnv()
+			assertScannerParseError(t, err, tc.wantParseErr)
 			if tc.wantError != "" {
 				if err == nil || scanner != nil || !strings.Contains(err.Error(), tc.wantError) {
 					t.Fatalf("expected %s configuration error and no scanner, got %T, %v", tc.wantError, scanner, err)
@@ -63,20 +67,36 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 			if err != nil {
 				t.Fatalf("build scanner: %v", err)
 			}
-			if tc.wantStub {
-				if _, ok := scanner.(*MalwareScannerStub); !ok {
-					t.Fatalf("expected explicit stub, got %T", scanner)
-				}
-				return
-			}
-			clamav, ok := scanner.(*ClamAVScanner)
-			if !ok {
-				t.Fatalf("expected ClamAV, got %T", scanner)
-			}
-			if clamav.address != tc.wantAddress || clamav.timeout != tc.wantTimeout {
-				t.Fatalf("unexpected ClamAV configuration: address=%q timeout=%v", clamav.address, clamav.timeout)
-			}
+			assertScannerConfig(t, scanner, tc.wantStub, tc.wantAddress, tc.wantTimeout)
 		})
+	}
+}
+
+func assertScannerParseError(t *testing.T, err, cause error) {
+	t.Helper()
+	if cause == nil {
+		return
+	}
+	var numErr *strconv.NumError
+	if !errors.As(err, &numErr) || !errors.Is(err, cause) {
+		t.Fatalf("expected wrapped *strconv.NumError with cause %v, got %v", cause, err)
+	}
+}
+
+func assertScannerConfig(t *testing.T, scanner ports.MalwareScanner, wantStub bool, wantAddress string, wantTimeout time.Duration) {
+	t.Helper()
+	if wantStub {
+		if _, ok := scanner.(*MalwareScannerStub); !ok {
+			t.Fatalf("expected explicit stub, got %T", scanner)
+		}
+		return
+	}
+	clamav, ok := scanner.(*ClamAVScanner)
+	if !ok {
+		t.Fatalf("expected ClamAV, got %T", scanner)
+	}
+	if clamav.address != wantAddress || clamav.timeout != wantTimeout {
+		t.Fatalf("unexpected ClamAV configuration: address=%q timeout=%v", clamav.address, clamav.timeout)
 	}
 }
 

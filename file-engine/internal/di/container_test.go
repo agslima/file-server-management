@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	adaptersecurity "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
+	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 )
 
@@ -82,13 +83,18 @@ func TestBuildRequiredUploadScanner(t *testing.T) {
 			if err != nil {
 				t.Fatalf("build required scanner: %v", err)
 			}
-			if tc.wantStub {
-				if _, ok := scanner.(*adaptersecurity.MalwareScannerStub); !ok {
-					t.Fatalf("expected stub, got %T", scanner)
-				}
-			} else if _, ok := scanner.(*adaptersecurity.ClamAVScanner); !ok {
-				t.Fatalf("expected ClamAV, got %T", scanner)
-			}
+			assertUploadScannerType(t, scanner, tc.wantStub)
 		})
+	}
+}
+
+func assertUploadScannerType(t *testing.T, scanner ports.MalwareScanner, wantStub bool) {
+	t.Helper()
+	if wantStub {
+		if _, ok := scanner.(*adaptersecurity.MalwareScannerStub); !ok {
+			t.Fatalf("expected stub, got %T", scanner)
+		}
+	} else if _, ok := scanner.(*adaptersecurity.ClamAVScanner); !ok {
+		t.Fatalf("expected ClamAV, got %T", scanner)
 	}
 }

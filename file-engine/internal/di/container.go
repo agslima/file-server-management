@@ -95,6 +95,39 @@ func (c *Container) Servers() *Servers {
 		RequestTimeout:     time.Duration(envInt64("UPLOAD_REQUEST_TIMEOUT_MS", 30000)) * time.Millisecond,
 		RequireCleanScan:   true,
 	}, c.Logger)
+	c.configureUploadGovernance(uploadSvc)
+
+	grpcHandler := handlers.NewGRPCHandler(q, objSvc, uploadSvc, aclStore, tenantResolver, c.Logger, auditor)
+
+	grpcSrv := server.NewGRPCServer(c.Config.GRPCAddr, c.Logger, verifier, aclStore, grpcHandler)
+	httpSrv := server.NewHTTPServer(c.Config.HTTPAddr, c.Config.GRPCAddr, c.Logger, verifier, st, aclStore, uploadSvc, tenantResolver)
+	httpSrv.Identity = identity.NewStore(pgPool)
+	httpSrv.UploadAuditor = auditor
+	httpSrv.AddReadyCheck("storage", func(ctx context.Context) error {
+		_, err := st.List(ctx, "/")
+		return err
+	})
+	httpSrv.AddReadyCheck("queue", func(ctx context.Context) error {
+		return rdb.Ping(ctx).Err()
+	})
+	if pgPool != nil {
+		httpSrv.AddReadyCheck("postgres", pgPool.Ping)
+		httpSrv.AddReadyCheck("tenant-membership-schema", func(ctx context.Context) error {
+			var tablePresent bool
+			if err := pgPool.QueryRow(ctx, "SELECT to_regclass('public.user_tenants') IS NOT NULL").Scan(&tablePresent); err != nil {
+				return err
+			}
+			if !tablePresent {
+				return errors.New("tenant membership schema not ready")
+			}
+			return nil
+		})
+	}
+
+	return &Servers{GRPC: grpcSrv, HTTP: httpSrv}
+}
+
+func (c *Container) configureUploadGovernance(uploadSvc *services.UploadService) {
 	if policyPath := strings.TrimSpace(getenv("GOVERNANCE_POLICY_FILE")); policyPath != "" {
 		govPolicy, err := services.LoadGovernancePolicyFromFile(policyPath)
 		if err != nil {
@@ -111,49 +144,18 @@ func (c *Container) Servers() *Servers {
 		}
 		uploadSvc.SetGovernanceSource(env.Policy, env.Version)
 		interval := time.Duration(envInt64("GOVERNANCE_DRIFT_CHECK_INTERVAL_SECONDS", 60)) * time.Second
-		go func() {
-			ticker := time.NewTicker(interval)
-			defer ticker.Stop()
-			for range ticker.C {
-				if uploadSvc.CheckGovernanceDrift("system") {
-					c.Logger.Warnf("governance drift detected against source version=%s", env.Version)
-				}
-			}
-		}()
+		go c.monitorGovernanceDrift(uploadSvc, interval, env.Version)
 	}
-	grpcHandler := handlers.NewGRPCHandler(q, objSvc, uploadSvc, aclStore, tenantResolver, c.Logger, auditor)
+}
 
-	grpcSrv := server.NewGRPCServer(c.Config.GRPCAddr, c.Logger, verifier, aclStore, grpcHandler)
-	httpSrv := server.NewHTTPServer(c.Config.HTTPAddr, c.Config.GRPCAddr, c.Logger, verifier, st, aclStore, uploadSvc, tenantResolver)
-	httpSrv.Identity = identity.NewStore(pgPool)
-	httpSrv.UploadAuditor = auditor
-	httpSrv.AddReadyCheck("storage", func(ctx context.Context) error {
-		_, err := st.List(ctx, "/")
-		return err
-	})
-	httpSrv.AddReadyCheck("queue", func(ctx context.Context) error {
-		return rdb.Ping(ctx).Err()
-	})
-	if pgPool != nil {
-		httpSrv.AddReadyCheck("postgres", func(ctx context.Context) error {
-			if err := pgPool.Ping(ctx); err != nil {
-				return err
-			}
-			return nil
-		})
-		httpSrv.AddReadyCheck("tenant-membership-schema", func(ctx context.Context) error {
-			var tablePresent bool
-			if err := pgPool.QueryRow(ctx, "SELECT to_regclass('public.user_tenants') IS NOT NULL").Scan(&tablePresent); err != nil {
-				return err
-			}
-			if !tablePresent {
-				return errors.New("tenant membership schema not ready")
-			}
-			return nil
-		})
+func (c *Container) monitorGovernanceDrift(uploadSvc *services.UploadService, interval time.Duration, version string) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		if uploadSvc.CheckGovernanceDrift("system") {
+			c.Logger.Warnf("governance drift detected against source version=%s", version)
+		}
 	}
-
-	return &Servers{GRPC: grpcSrv, HTTP: httpSrv}
 }
 
 // buildRequiredUploadScanner rejects attempts to disable scanning before the

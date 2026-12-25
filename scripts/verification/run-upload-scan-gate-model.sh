@@ -2,10 +2,10 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MODEL_DIR="$ROOT_DIR/docs/verification/models/upload-scan-gate"
-TOOLS_DIR="${TLA_TOOLS_DIR:-${RUNNER_TEMP:-/tmp}/tlaplus-1.8.0}"
+TOOLS_DIR="${TLA_TOOLS_DIR:-${RUNNER_TEMP:-/tmp}/tlaplus-1.7.4}"
 JAR="$TOOLS_DIR/tla2tools.jar"
-TLA_URL="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
-TLA_SHA256="146093074e502bcb04763af8c32bb70d29f7ce7bc1a0f1107b139725385dcf89"
+TLA_URL="https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
+TLA_SHA256="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 command -v java >/dev/null || { echo "Java 11+ is required" >&2; exit 2; }
 command -v curl >/dev/null || { echo "curl is required" >&2; exit 2; }
 command -v sha256sum >/dev/null || { echo "sha256sum is required" >&2; exit 2; }
