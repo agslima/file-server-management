@@ -248,7 +248,7 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 **Known limitations:**
 
-- The scanner interface does not bind its verdict to a digest/immutable content version, and the Go DI default leaves clean-scan enforcement disabled when the environment variable is unset.
+- Stage 7A.2 made clean scans mandatory at File Engine API startup, including when `UPLOAD_REQUIRE_CLEAN_SCAN` is unset. The scanner interface still lacks a binding between the verdict and a digest or immutable content version.
 - Storage adapter atomicity/crash recovery, scanner authenticity, policy changes, and automated differential model-to-code conformance remain outside the pilot.
 
 **Exit criterion:** One bounded model has reproducible positive/negative analysis, a documented implementation-conformance argument, and explicit limitations.
@@ -571,7 +571,7 @@ go test -race ./internal/services -run 'TestRestoreRejectsStaleScan|TestDeleteWa
 
 Each service instance owns its own metadata and reservations. If process A pauses after checking a clean verdict, process B can delete or replace the same object in shared storage. A can then resume with stale authority. Deleting the destination as compensation could destroy B's replacement. A restart also loses in-memory ownership information.
 
-An unreachable scanner can pass configuration validation and API readiness. If scanning fails, replacing the API loses the in-memory quarantine metadata and scan dead-letter queue (DLQ). The staged bytes may survive, but their filename omits the original destination directory. The replacement cannot list or retry the original entry and can reuse its numeric ID for another upload. Restoring scanner connectivity alone cannot recover that mapping.
+An unreachable scanner can pass configuration validation and API readiness. If scanning fails, replacing the API loses the in-memory quarantine metadata and scan dead-letter queue (DLQ). The staged bytes may survive, but their filename omits the original destination directory. The replacement cannot list or retry the original entry and can reuse its numeric ID for another upload. Restoring scanner connectivity alone cannot recover that mapping. See [issue #509](https://github.com/agslima/file-server-management/issues/509) for the two-instance reproduction.
 
 The [Capability Ledger](capability-ledger.md) limits the evidence for restore and duplicate delivery to the scenarios in `CL-055`, `CL-068` and `CL-076`. In particular, the in-process worker test does not establish deployed mutation-executor wiring or cross-worker exclusion. Scanner retry and cleanup (`CL-043`) and startup configuration (`CL-079`) do not establish recovery across API replacement.
 

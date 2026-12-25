@@ -18,7 +18,7 @@ TLA+/TLC is selected over Lean because this is a small transition-system questio
 
 | Item | Model treatment | Conformance status / limitation |
 |---|---|---|
-| Required scan policy | `RequireCleanScan = true` for every modeled operation. | Stage 7A.2 wires mandatory clean scans in the API and rejects disable/malformed settings at startup. ClamAV is the default; explicit stub is dev/test only. CL-079 configuration regression evidence is pending. |
+| Required scan policy | `RequireCleanScan = true` for every modeled operation. | Stage 7A.2 wires mandatory clean scans in the API and rejects disable/malformed settings at startup. ClamAV is the default; explicit stub is dev/test only. The [CL-079 configuration tests](https://github.com/agslima/file-server-management/actions/runs/51712008340/job/159858198663) passed on `ec3c684`. |
 | Policy mutability | Policy is fixed for the lifetime of one upload. | Runtime policy changes during an upload are outside this model. |
 | Scanner identity | Configured scanner is trusted and its response is authentic. | Scanner identity/authenticity and transport integrity are assumed, not proved. Selecting the ClamAV adapter does not prove the remote service is trustworthy; the dev/test stub is simulation only. |
 | Verdict semantics | Only explicit `clean` permits promotion. `infected`, `unknown`, and `error` do not. | The Go service blocks every non-clean status when `RequireCleanScan` is true; scanner errors are mapped to `unknown`. |
@@ -65,14 +65,14 @@ No liveness claim is made. A clean scan can be delayed forever, and storage can 
 
 | Model element / property | Implementation boundary | Existing executable evidence | Assessment |
 |---|---|---|---|
-| Required scan policy | `file-engine/internal/di/container.go`; `UploadPolicy.RequireCleanScan`; `docker-compose.yml` | `TestUploadScanGateDirtyPreventsPromotion`; `TestUploadScanGateCleanPromotesObject`; Compose-backed CL-047 E2E; CL-079 configuration tests | Stage 7A.2 wires mandatory scan enforcement and rejects unsafe configuration. Regression evidence pending. Compose uses an explicit dev-only stub, not malware detection. |
+| Required scan policy | `file-engine/internal/di/container.go`; `UploadPolicy.RequireCleanScan`; `docker-compose.yml` | `TestUploadScanGateDirtyPreventsPromotion`; `TestUploadScanGateCleanPromotesObject`; Compose-backed CL-047 E2E; CL-079 configuration tests | Stage 7A.2 wires mandatory scan enforcement and rejects unsafe configuration. CL-079 passed on `ec3c684`. Compose uses an explicit dev-only stub that checks filenames. |
 | Scan verdict | `file-engine/internal/services/upload_service.go`; `file-engine/internal/app/ports/malware_scanner.port.go`; ClamAV adapter | `TestUploadRealScannerIntegrationEmitsMetricsAndLogs`; scanner failure/retry tests in CL-043 | Partial: non-clean and scanner-error handling is exercised. Scanner authenticity is assumed. |
 | Stage remains unpublished before promotion | `UploadService.UploadStream`; storage adapter | `TestStagedUploadAtomicPromote`; `TestUploadScanGateDirtyPreventsPromotion` | Supported for the tested local adapter and scenarios; not a proof for every storage backend. |
 | Clean verdict permits publication | `UploadService.UploadStream` calls `Storage.Move` after the scan gate | `TestUploadScanGateCleanPromotesObject`; `scripts/e2e/upload_lifecycle.sh` | Behaviorally covered for current test environments. |
 | Dirty/unknown/error verdict cannot publish | `RequireCleanScan` gate | Dirty scan integration test; scanner failure/DLQ tests under CL-043 | Dirty and scanner-error paths are tested; unknown/malformed verdict coverage should be reviewed separately. |
 | Verdict is bound to exact content version | Scanner port and `UploadService` checksum/scan/move sequence | No current test demonstrates mutation of staged bytes between scan and promotion; scanner port carries no digest/version | **Not established.** The model identifies this as an implementation-conformance gap, not a proven production property. |
 | Laravel forwarding | `backend/app/Services/FileEngineService.php`, `backend/app/Http/Controllers/UploadController.php` | CL-047 Compose-backed cross-service E2E | Laravel forwards the workflow; final scan/promotion enforcement remains in Go. PHP is not the authority for this invariant. |
-| Storage publication semantics | Storage interface and local/S3/GCS adapters | CL-025, CL-037; adapter contract tests | Adapter-specific atomicity and crash/recovery behavior are not proved by this abstract model. |
+| Storage publication semantics | Storage interface and local/S3/GCS adapters | CL-025, CL-037; adapter contract tests | The model excludes adapter atomicity and crash recovery. CL-043 retry state is process-local. [issue #509](https://github.com/agslima/file-server-management/issues/509) tracks loss of pending scans after API replacement. |
 
 ### Relevant claim and invariant traceability
 
@@ -91,7 +91,7 @@ Run:
 bash scripts/verification/run-upload-scan-gate-model.sh
 ```
 
-Requirements: Java 11+, `curl`, and `sha256sum`. The script downloads the build-specific TLA+ 1.8.0 tools JAR, verifies its SHA-256 before execution, runs the positive model, and then runs the negative control. It fails if the positive model fails, if the negative control unexpectedly passes, or if the negative run fails for a reason other than the expected `NoUnsafePublication` counterexample.
+Requirements: Java 11+, `curl`, and `sha256sum`. The script downloads the [pinned TLA+ 1.7.4 tools JAR](../../scripts/verification/run-upload-scan-gate-model.sh), verifies its SHA-256 before execution, runs the positive model, and then runs the negative control. It fails if the positive model fails, if the negative control unexpectedly passes, or if the negative run fails for a reason other than the expected `NoUnsafePublication` counterexample.
 
 CI runs this script in a dedicated **advisory** job. It is not a dependency of `PR Merge Gate` and does not change required status checks. The tool build URL and digest are pinned in the script; update them together only after reviewing and recording a new build identity.
 
