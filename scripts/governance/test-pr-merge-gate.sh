@@ -26,7 +26,22 @@ base_env=(
 )
 
 run_gate() {
-  env -i "PATH=$PATH" "${base_env[@]}" "$@" bash "$GATE"
+  local -a gate_env=("PATH=$PATH" "${base_env[@]}")
+  local assignment key i
+
+  # Replace defaults and earlier overrides before invoking env.
+  for assignment in "$@"; do
+    key=${assignment%%=*}
+    for i in "${!gate_env[@]}"; do
+      if [[ ${gate_env[i]%%=*} == "$key" ]]; then
+        gate_env[i]="$assignment"
+        continue 2
+      fi
+    done
+    gate_env+=("$assignment")
+  done
+
+  env -i "${gate_env[@]}" bash "$GATE"
 }
 
 assert_exit() {

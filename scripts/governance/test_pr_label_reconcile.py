@@ -61,7 +61,9 @@ class PRLabelReconciliationTests(unittest.TestCase):
         assert result["add"] == [triage]
         assert result["remove"] == [manual]
         assert result["preserved_human_labels"] == [note]
-        assert not build_reconciliation(plan, [*plan["labels"], note], HEAD, HEAD)["changed"]
+        assert not build_reconciliation(plan, [*plan["labels"], note], HEAD, HEAD)[
+            "changed"
+        ]
 
     def test_reconciliation_is_idempotent(self) -> None:
         current = ["bug", *PLAN["labels"]]
