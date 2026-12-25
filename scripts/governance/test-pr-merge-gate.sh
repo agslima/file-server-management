@@ -68,10 +68,6 @@ assert_exit 0 "documentation-only PR" \
   CHANGED_BACKEND=false CHANGED_FRONTEND=false CHANGED_FILE_ENGINE=false \
   CHANGED_INFRA=false CHANGED_AUTHZ=false CHANGED_MONITORING=false CHANGED_LEDGER=false
 
-# Ledger-only PR: the ledger baseline becomes mandatory.
-assert_exit 0 "ledger-only PR" \
-  CHANGED_LEDGER=true LEDGER_RESULT=success
-
 # Exercise each group in isolation. All other path-scoped results stay skipped.
 assert_group_checks() {
   local group="$1"
@@ -92,6 +88,9 @@ assert_group_checks BACKEND BACKEND_RESULT LINT_BACKEND_RESULT "${integration_ch
 assert_group_checks FRONTEND FRONTEND_RESULT
 assert_group_checks FILE_ENGINE FILE_ENGINE_RESULT COVERAGE_RESULT LINT_GO_RESULT "${integration_checks[@]}"
 assert_group_checks INFRA LINT_GO_RESULT SUSTAINABILITY_RESULT "${integration_checks[@]}"
+assert_group_checks AUTHZ SECURITY_METADATA_RESULT
+assert_group_checks MONITORING PLATFORM_METADATA_RESULT SUSTAINABILITY_RESULT
+assert_group_checks LEDGER LEDGER_RESULT
 
 # Bot-authored File Engine PRs are exempt from coverage only.
 assert_exit 0 "bot File Engine PR coverage exemption" \

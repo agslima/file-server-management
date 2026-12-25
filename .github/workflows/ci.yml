@@ -24,9 +24,9 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend_any_modified }}
       file_engine: ${{ steps.filter.outputs.file_engine_any_modified }}
       infra: ${{ steps.filter.outputs.infra_any_modified }}
-      authz: ${{ steps.filter.outputs.authz_any_changed }}
-      monitoring: ${{ steps.filter.outputs.monitoring_any_changed }}
-      ledger: ${{ steps.filter.outputs.ledger_any_changed }}
+      authz: ${{ steps.filter.outputs.authz_any_modified }}
+      monitoring: ${{ steps.filter.outputs.monitoring_any_modified }}
+      ledger: ${{ steps.filter.outputs.ledger_any_modified }}
       verification_model: ${{ steps.filter.outputs.verification_model_any_modified }}
       verification_policy: ${{ steps.filter.outputs.verification_policy_any_modified }}
     steps:
