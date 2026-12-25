@@ -26,7 +26,22 @@ base_env=(
 )
 
 run_gate() {
-  env -i "PATH=$PATH" "${base_env[@]}" "$@" bash "$GATE"
+  local -a gate_env=("PATH=$PATH" "${base_env[@]}")
+  local assignment key i
+
+  # Replace defaults and earlier overrides before invoking env.
+  for assignment in "$@"; do
+    key=${assignment%%=*}
+    for i in "${!gate_env[@]}"; do
+      if [[ ${gate_env[i]%%=*} == "$key" ]]; then
+        gate_env[i]="$assignment"
+        continue 2
+      fi
+    done
+    gate_env+=("$assignment")
+  done
+
+  env -i "${gate_env[@]}" bash "$GATE"
 }
 
 assert_exit() {
@@ -57,23 +72,26 @@ assert_exit 0 "documentation-only PR" \
 assert_exit 0 "ledger-only PR" \
   CHANGED_LEDGER=true LEDGER_RESULT=success
 
-# Backend PR: backend checks, ledger baseline, and all E2Es are mandatory.
-assert_exit 0 "backend PR" \
-  CHANGED_BACKEND=true BACKEND_RESULT=success LINT_BACKEND_RESULT=success \
-  LEDGER_RESULT=success CL020_E2E_RESULT=success \
-  UPLOAD_E2E_RESULT=success OIDC_E2E_RESULT=success
+# Exercise each group in isolation. All other path-scoped results stay skipped.
+assert_group_checks() {
+  local group="$1"
+  shift
+  local result
+  local -a passing=("CHANGED_${group}=true")
+  for result in "$@"; do
+    passing+=("${result}=success")
+  done
+  assert_exit 0 "$group only" "${passing[@]}"
+  for result in "$@"; do
+    assert_exit 1 "$group requires $result" "${passing[@]}" "${result}=skipped"
+  done
+}
 
-# A skipped applicable backend check must fail the aggregate.
-assert_exit 1 "applicable backend check unexpectedly skipped" \
-  CHANGED_BACKEND=true BACKEND_RESULT=skipped LINT_BACKEND_RESULT=success \
-  LEDGER_RESULT=success CL020_E2E_RESULT=success \
-  UPLOAD_E2E_RESULT=success OIDC_E2E_RESULT=success
-
-# File Engine PR: all applicable checks, including all three E2Es, are mandatory.
-assert_exit 1 "applicable OIDC E2E unexpectedly skipped" \
-  CHANGED_FILE_ENGINE=true FILE_ENGINE_RESULT=success COVERAGE_RESULT=success \
-  LINT_GO_RESULT=success LEDGER_RESULT=success CL020_E2E_RESULT=success \
-  UPLOAD_E2E_RESULT=success OIDC_E2E_RESULT=skipped
+integration_checks=(LEDGER_RESULT CL020_E2E_RESULT UPLOAD_E2E_RESULT OIDC_E2E_RESULT)
+assert_group_checks BACKEND BACKEND_RESULT LINT_BACKEND_RESULT "${integration_checks[@]}"
+assert_group_checks FRONTEND FRONTEND_RESULT
+assert_group_checks FILE_ENGINE FILE_ENGINE_RESULT COVERAGE_RESULT LINT_GO_RESULT "${integration_checks[@]}"
+assert_group_checks INFRA LINT_GO_RESULT SUSTAINABILITY_RESULT "${integration_checks[@]}"
 
 # Bot-authored File Engine PRs are exempt from coverage only.
 assert_exit 0 "bot File Engine PR coverage exemption" \

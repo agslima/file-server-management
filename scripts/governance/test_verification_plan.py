@@ -8,7 +8,8 @@ import re
 import sys
 import tempfile
 import unittest
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,17 @@ POLICY = ROOT / "docs" / "verification" / "change-mapping.json"
 WORKFLOWS = ROOT / ".github" / "workflows"
 MODEL_ACTIVITY = "upload-scan-gate-model"
 MODEL_WORKFLOW = f"{MODEL_ACTIVITY}.yml"
+
+
+@contextmanager
+def _expect_plan_error(match: str | None = None) -> Iterator[None]:
+    try:
+        yield
+    except PlanError as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(f"{match!r} did not match {str(exc)!r}") from exc
+    else:
+        raise AssertionError("Expected PlanError")
 
 
 def _load_yaml_mapping(path: Path) -> dict[str, Any]:
@@ -140,7 +152,8 @@ class VerificationPlanTests(unittest.TestCase):
         assert {step["name"]: step.get("if") for step in consumers} == {
             "Generate deterministic advisory label plan": fresh,
             "Publish label plan summary": fresh,
-            "Preview reconciliation (read-only)": fresh + " && vars.PR_LABEL_WRITES_ENABLED != 'true'",
+            "Preview reconciliation (read-only)": fresh
+            + " && vars.PR_LABEL_WRITES_ENABLED != 'true'",
             "Create narrowly scoped GitHub App token": write,
             "Reconcile bot-owned labels": write,
         }
@@ -155,7 +168,10 @@ class VerificationPlanTests(unittest.TestCase):
         for package in ("auth", "authz"):
             with self.subTest(package=package):
                 assert f"file-engine/internal/{package}/**" in paths
-                assert f"docs/evidence/mutation_pilot_report_internal_{package}.md" in paths
+                assert (
+                    f"docs/evidence/mutation_pilot_report_internal_{package}.md"
+                    in paths
+                )
                 job = workflow["jobs"][f"mutation-{package}"]
                 assert not _needs_list(job)
                 assert job["strategy"]["fail-fast"] is False
@@ -193,12 +209,24 @@ class VerificationPlanTests(unittest.TestCase):
         workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
         auth = workflow["jobs"]["mutation-auth"]
         expected_expression = "${{ secrets.MUTATION_POSTGRES_PASSWORD }}"
-        assert auth["services"]["postgres"]["env"]["POSTGRES_PASSWORD"] == expected_expression
-        step = next(s for s in auth["steps"] if s.get("uses") == "./.github/actions/go-mutation")
+        assert (
+            auth["services"]["postgres"]["env"]["POSTGRES_PASSWORD"]
+            == expected_expression
+        )
+        step = next(
+            s for s in auth["steps"] if s.get("uses") == "./.github/actions/go-mutation"
+        )
         assert step["env"]["PGPASSWORD"] == expected_expression
-        assert step["env"]["FILEENGINE_TEST_POSTGRES_DSN"].startswith("postgres://fileengine@")
-        assert "github.event.pull_request.head.repo.full_name == github.repository" in auth["if"]
-        assert "MUTATION_POSTGRES_PASSWORD" not in str(workflow["jobs"]["mutation-authz"])
+        assert step["env"]["FILEENGINE_TEST_POSTGRES_DSN"].startswith(
+            "postgres://fileengine@"
+        )
+        assert (
+            "github.event.pull_request.head.repo.full_name == github.repository"
+            in auth["if"]
+        )
+        assert "MUTATION_POSTGRES_PASSWORD" not in str(
+            workflow["jobs"]["mutation-authz"]
+        )
         assert "MUTATION_POSTGRES_PASSWORD" not in str(workflow["env"])
 
     def test_mutation_action_preserves_inconclusive_attempts(self) -> None:
@@ -215,7 +243,12 @@ class VerificationPlanTests(unittest.TestCase):
         assert record["if"] == upload["if"] == "always()"
         assert upload["uses"].startswith("actions/upload-artifact@")
         assert upload["with"]["retention-days"] == 30
-        for dimension in ("inputs.package", "github.run_id", "github.run_attempt", "inputs.attempt"):
+        for dimension in (
+            "inputs.package",
+            "github.run_id",
+            "github.run_attempt",
+            "inputs.attempt",
+        ):
             assert dimension in upload["with"]["name"]
 
     def test_area_mapping_is_aggregated_deterministically(self) -> None:
@@ -380,7 +413,8 @@ class VerificationPlanTests(unittest.TestCase):
                 "R3",
                 all_domains,
                 {"infrastructure", "upload", "authz", "storage", "audit"},
-                deployment | {"storage-confinement-validation", "audit-integrity-validation"},
+                deployment
+                | {"storage-confinement-validation", "audit-integrity-validation"},
             ),
             (
                 "development-scanner-fixtures",
@@ -429,16 +463,28 @@ class VerificationPlanTests(unittest.TestCase):
                     assert plan["invariant_assessment"] == "mapped_paths_only"
                     assert plan["unmapped_paths"] == []
                     assert plan["risk_profile"] == risk
-                    assert plan["minimum_gauntlet_level"] == verification_plan.LEVEL_FOR_RISK[risk]
+                    assert (
+                        plan["minimum_gauntlet_level"]
+                        == verification_plan.LEVEL_FOR_RISK[risk]
+                    )
                     assert set(item["invariants"]) == invariants
                     assert areas <= set(item["areas"])
                     activities = set(item["check_ids"])
                     assert checks | {"adversarial-review"} <= activities
                     if risk == "R3":
-                        assert {"invariant-assurance-argument", "implementation-conformance-review"} <= activities
+                        assert {
+                            "invariant-assurance-argument",
+                            "implementation-conformance-review",
+                        } <= activities
                     assert MODEL_ACTIVITY not in activities
                     if path.startswith(("env/", "k8s/")):
-                        assert activities.isdisjoint({"ci-integration-e2e", "upload-lifecycle-e2e", "oidc-profile-e2e"})
+                        assert activities.isdisjoint(
+                            {
+                                "ci-integration-e2e",
+                                "upload-lifecycle-e2e",
+                                "oidc-profile-e2e",
+                            }
+                        )
 
     def test_scanner_rules_preserve_existing_matches(self) -> None:
         for path, existing in (
@@ -454,7 +500,10 @@ class VerificationPlanTests(unittest.TestCase):
                     assert {"go-checks", "go-coverage"} <= set(item["check_ids"])
 
     def test_scanner_neighbors_keep_fallback_and_candidate_only_labels(self) -> None:
-        scanner = {"status": "M", "path": "file-engine/internal/adapters/security/clamav_scanner.go"}
+        scanner = {
+            "status": "M",
+            "path": "file-engine/internal/adapters/security/clamav_scanner.go",
+        }
         known = build_plan([scanner, {"status": "M", "path": "README.md"}], self.policy)
         assert known["invariant_assessment"] == "mapped_paths_only"
         assert known["risk_profile"] == "R3"
@@ -482,10 +531,14 @@ class VerificationPlanTests(unittest.TestCase):
                 assert plan["minimum_gauntlet_level"] == "L4"
                 assert len(plan["potentially_affected_invariants"]) == 6
                 assert plan["affected_invariants"] == ["INV-LIFECYCLE", "INV-MUTATION"]
-                assert set(self.policy["fallback"]["check_ids"]) <= {a["id"] for a in plan["planned_verification"]}
+                assert set(self.policy["fallback"]["check_ids"]) <= {
+                    a["id"] for a in plan["planned_verification"]
+                }
                 labels = build_label_plan(plan, 1, 0)["labels"]
                 assert "triage: unmapped-paths" in labels
-                assert [label for label in labels if label.startswith("invariant: ")] == [
+                assert [
+                    label for label in labels if label.startswith("invariant: ")
+                ] == [
                     "invariant: INV-LIFECYCLE",
                     "invariant: INV-MUTATION",
                 ]
@@ -533,15 +586,23 @@ class VerificationPlanTests(unittest.TestCase):
             "file-engine/scripts/dev.sh",
             "k8s/kind/file-server-kind.yaml",
         )
-        final = (*initial, "docs/roadmap.md", "scripts/verification/run-upload-scan-gate-model.sh")
+        final = (
+            *initial,
+            "docs/roadmap.md",
+            "scripts/verification/run-upload-scan-gate-model.sh",
+        )
         for paths, unknown in ((initial, []), (final, ["docs/roadmap.md"])):
             with self.subTest(count=len(paths)):
                 changes = [{"status": "M", "path": path} for path in paths]
                 plan = build_plan(changes, self.policy)
                 assert plan["path_count"] == plan["change_count"] == len(paths)
                 assert plan["unmapped_paths"] == unknown
-                assert plan["invariant_assessment"] == ("incomplete" if unknown else "mapped_paths_only")
-                assert len(plan["potentially_affected_invariants"]) == (6 if unknown else 0)
+                assert plan["invariant_assessment"] == (
+                    "incomplete" if unknown else "mapped_paths_only"
+                )
+                assert len(plan["potentially_affected_invariants"]) == (
+                    6 if unknown else 0
+                )
                 assert len(plan["affected_invariants"]) == 6
                 assert plan["risk_profile"] == "R3"
                 assert plan["minimum_gauntlet_level"] == "L4"
@@ -550,7 +611,12 @@ class VerificationPlanTests(unittest.TestCase):
                 assert plan["existing_ci_unchanged"] is True
                 assert MODEL_ACTIVITY in {a["id"] for a in plan["planned_verification"]}
                 reversed_plan = build_plan(changes[::-1], self.policy)
-                for key in ("classified_paths", "affected_areas", "affected_invariants", "planned_verification"):
+                for key in (
+                    "classified_paths",
+                    "affected_areas",
+                    "affected_invariants",
+                    "planned_verification",
+                ):
                     assert plan[key] == reversed_plan[key]
 
     def test_storage_adapter_maps_multiple_invariants(self) -> None:
@@ -624,23 +690,23 @@ class VerificationPlanTests(unittest.TestCase):
         assert "unmapped\\|path\u02cbname\\nsecond-line" in summary
 
     def test_name_status_parser_rejects_non_utf8_path(self) -> None:
-        with self.assertRaises(PlanError):
+        with _expect_plan_error():
             parse_name_status(b"M\0\xff\0")
 
     def test_name_status_parser_rejects_truncated_rename(self) -> None:
-        with self.assertRaises(PlanError):
+        with _expect_plan_error():
             parse_name_status(b"R100\0only-one-path\0")
 
     def test_name_status_parser_rejects_malformed_rename_status(self) -> None:
-        with self.assertRaises(PlanError):
+        with _expect_plan_error():
             parse_name_status(b"R\\0old.go\\0new.go\\0")
 
     def test_name_status_parser_rejects_unknown_status(self) -> None:
-        with self.assertRaises(PlanError):
+        with _expect_plan_error():
             parse_name_status(b"Z\0path.txt\0")
 
     def test_invalid_repository_path_fails_closed(self) -> None:
-        with self.assertRaises(PlanError):
+        with _expect_plan_error():
             build_plan([{"status": "M", "path": "../outside.txt"}], self.policy)
 
     def test_resolve_repo_path_rejects_paths_outside_policy_dir(self) -> None:
@@ -659,7 +725,7 @@ class VerificationPlanTests(unittest.TestCase):
         for bad_path in bad_paths:
             with (
                 self.subTest(path=bad_path),
-                self.assertRaises(PlanError),
+                _expect_plan_error(),
             ):
                 _resolve_repo_path(bad_path, "Mapping policy")
 
@@ -700,20 +766,18 @@ class VerificationPlanTests(unittest.TestCase):
                     )
                     with (
                         self.subTest(catalog=bad_catalog),
-                        self.assertRaisesRegex(
-                            PlanError, "canonical invariant catalogue"
-                        ),
+                        _expect_plan_error("canonical invariant catalogue"),
                     ):
                         load_policy("docs/verification/bad-mapping.json")
 
                 symlink_policy = policy_dir / "symlink-mapping.json"
                 symlink_policy.symlink_to(outside_file)
-                with self.assertRaisesRegex(PlanError, "Unable to read Mapping policy"):
+                with _expect_plan_error("Unable to read Mapping policy"):
                     load_policy("docs/verification/symlink-mapping.json")
 
                 symlink_dir = policy_dir / "nested"
                 symlink_dir.symlink_to(repo_root)
-                with self.assertRaisesRegex(PlanError, "Unable to read Mapping policy"):
+                with _expect_plan_error("Unable to read Mapping policy"):
                     load_policy("docs/verification/nested/secret.json")
 
                 valid_policy = policy_dir / "change-mapping.json"
@@ -835,15 +899,35 @@ class VerificationPlanTests(unittest.TestCase):
         outputs = ci["jobs"]["changes"]["outputs"]
         policy = "verification_policy"
         model = "verification_model"
+        groups = (policy, model, "backend", "frontend", "file_engine", "infra")
+        backend = "backend/app/Support/TraceHeaders.php"
+        frontend = "frontend/app.js"
+        engine = "file-engine/internal/logger/doc.go"
+        infra = "scripts/e2e/demo_5_minute.sh"
         policy_test = "scripts/governance/test_branch_rules_policy.py"
         runner = "scripts/verification/run-upload-scan-gate-model.sh"
-        cases = (
+        cases: tuple[tuple[list[tuple[str, str]], set[str]], ...] = (
+            ([("D", backend)], {"backend"}),
+            ([("D", frontend)], {"frontend"}),
+            ([("D", engine)], {"file_engine"}),
+            ([("D", infra)], {"infra"}),
+            ([("D", backend), ("M", "README.md")], {"backend"}),
+            ([("D", frontend), ("M", engine)], {"frontend", "file_engine"}),
+            ([("D", engine), ("M", infra)], {"file_engine", "infra"}),
+            ([("D", infra), ("M", backend)], {"infra", "backend"}),
+            ([("M", frontend)], {"frontend"}),
             ([("D", policy_test)], {policy}),
             ([("D", "scripts/governance/test_verification_plan.py")], {policy}),
             ([("D", ".github/rulesets/branch-rules.json")], {policy}),
             ([("D", runner)], {model}),
-            ([("D", "docs/verification/models/upload-scan-gate/UploadScanGate.tla")], {policy, model}),
-            ([("D", "docs/verification/upload-scan-gate-conformance.md")], {policy, model}),
+            (
+                [("D", "docs/verification/models/upload-scan-gate/UploadScanGate.tla")],
+                {policy, model},
+            ),
+            (
+                [("D", "docs/verification/upload-scan-gate-conformance.md")],
+                {policy, model},
+            ),
             ([("D", "README.md")], set()),
             ([("D", policy_test), ("M", "README.md")], {policy}),
             ([("D", runner), ("M", policy_test)], {policy, model}),
@@ -853,7 +937,7 @@ class VerificationPlanTests(unittest.TestCase):
         for changes, expected in cases:
             with self.subTest(changes=changes):
                 active = set()
-                for group in (policy, model):
+                for group in groups:
                     matched = {
                         status
                         for status, path in changes
@@ -864,8 +948,8 @@ class VerificationPlanTests(unittest.TestCase):
                         active.add(prefix + "_any_changed }}")
                     if matched.intersection("ACMRD"):
                         active.add(prefix + "_any_modified }}")
-                selected = {group for group in (policy, model) if outputs[group] in active}
-                self.assertEqual(selected, expected)
+                selected = {group for group in groups if outputs[group] in active}
+                assert selected == expected
 
     def test_model_ci_filter_matches_planner_and_keeps_job_advisory(self) -> None:
         ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
@@ -952,58 +1036,55 @@ class VerificationPlanTests(unittest.TestCase):
 
     def test_policy_validation_filter_is_limited_to_policy_inputs(self) -> None:
         ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
-        self.assertCountEqual(
-            _load_changes_filter_patterns(ci)["verification_policy"],
-            [
-                "docs/verification/**",
-                "docs/governance.md",
-                "docs/branch-protection-mapping.md",
-                "scripts/governance/verification_plan*.py",
-                "scripts/governance/test_verification_plan*.py",
-                "scripts/governance/test_branch_rules_policy.py",
-                "scripts/governance/pr-merge-gate.sh",
-                "scripts/governance/test-pr-merge-gate.sh",
-                ".github/rulesets/branch-rules.json",
-                ".github/workflows/ci.yml",
-                ".github/workflows/ci-pr-validation.yaml",
-                ".github/workflows/ci-pr-security-scan.yaml",
-                ".github/workflows/codeql.yml",
-            ],
-        )
+        expected = [
+            "docs/verification/**",
+            "docs/governance.md",
+            "docs/branch-protection-mapping.md",
+            "scripts/governance/verification_plan*.py",
+            "scripts/governance/test_verification_plan*.py",
+            "scripts/governance/test_branch_rules_policy.py",
+            "scripts/governance/pr-merge-gate.sh",
+            "scripts/governance/test-pr-merge-gate.sh",
+            ".github/rulesets/branch-rules.json",
+            ".github/workflows/ci.yml",
+            ".github/workflows/ci-pr-validation.yaml",
+            ".github/workflows/ci-pr-security-scan.yaml",
+            ".github/workflows/codeql.yml",
+        ]
+        assert sorted(
+            _load_changes_filter_patterns(ci)["verification_policy"]
+        ) == sorted(expected)
 
     def test_policy_validation_is_required_via_the_aggregate_gate(self) -> None:
         jobs = _load_yaml_mapping(WORKFLOWS / "ci.yml")["jobs"]
-        self.assertEqual(
-            jobs["changes"]["outputs"]["verification_policy"],
-            "${{ steps.filter.outputs.verification_policy_any_modified }}",
+        assert jobs["changes"]["outputs"]["verification_policy"] == (
+            "${{ steps.filter.outputs.verification_policy_any_modified }}"
         )
 
         policy_job_id = "verification-policy-validation"
         policy = jobs[policy_job_id]
-        self.assertEqual(_needs_list(policy), ["changes"])
-        self.assertEqual(
-            policy["if"], "${{ needs.changes.outputs.verification_policy == 'true' }}"
+        assert _needs_list(policy) == ["changes"]
+        assert (
+            policy["if"] == "${{ needs.changes.outputs.verification_policy == 'true' }}"
         )
-        self.assertEqual(policy["permissions"], {"contents": "read"})
-        self.assertFalse(policy.get("continue-on-error", False))
+        assert policy["permissions"] == {"contents": "read"}
+        assert not policy.get("continue-on-error", False)
 
         gate = jobs["pr-merge-gate"]
-        self.assertEqual(
-            gate["if"], "${{ always() && github.event_name == 'pull_request' }}"
-        )
-        self.assertIn(policy_job_id, _needs_list(gate))
+        assert gate["if"] == "${{ always() && github.event_name == 'pull_request' }}"
+        assert policy_job_id in _needs_list(gate)
         evaluator = next(
             step
             for step in gate["steps"]
             if step.get("run") == "bash scripts/governance/pr-merge-gate.sh"
         )
-        self.assertEqual(
-            evaluator["env"]["CHANGED_VERIFICATION_POLICY"],
-            "${{ needs.changes.outputs.verification_policy }}",
+        assert (
+            evaluator["env"]["CHANGED_VERIFICATION_POLICY"]
+            == "${{ needs.changes.outputs.verification_policy }}"
         )
-        self.assertEqual(
-            evaluator["env"]["VERIFICATION_POLICY_RESULT"],
-            "${{ needs['verification-policy-validation'].result }}",
+        assert (
+            evaluator["env"]["VERIFICATION_POLICY_RESULT"]
+            == "${{ needs['verification-policy-validation'].result }}"
         )
 
     def test_policy_validation_runs_each_check_as_a_required_step(self) -> None:
@@ -1026,9 +1107,9 @@ class VerificationPlanTests(unittest.TestCase):
                         for line in _normalized_run_lines(step)
                     )
                 ]
-                self.assertEqual(len(matching_steps), 1)
-                self.assertNotIn("if", matching_steps[0])
-                self.assertFalse(matching_steps[0].get("continue-on-error", False))
+                assert len(matching_steps) == 1
+                assert "if" not in matching_steps[0]
+                assert not matching_steps[0].get("continue-on-error", False)
 
     def test_renamed_title_context_matches_its_workflow_job_name(self) -> None:
         ruleset = json.loads(
@@ -1042,10 +1123,9 @@ class VerificationPlanTests(unittest.TestCase):
             if rule["type"] == "required_status_checks"
         )
         title_workflow = _load_yaml_mapping(WORKFLOWS / "ci-pr-validation.yaml")
-        self.assertIn(
-            title_workflow["jobs"]["main"]["name"],
-            {check["context"] for check in checks},
-        )
+        assert title_workflow["jobs"]["main"]["name"] in {
+            check["context"] for check in checks
+        }
 
 
 if __name__ == "__main__":

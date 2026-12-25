@@ -20,10 +20,10 @@ jobs:
     name: Change Detection
     runs-on: ubuntu-latest
     outputs:
-      backend: ${{ steps.filter.outputs.backend_any_changed }}
-      frontend: ${{ steps.filter.outputs.frontend_any_changed }}
-      file_engine: ${{ steps.filter.outputs.file_engine_any_changed }}
-      infra: ${{ steps.filter.outputs.infra_any_changed }}
+      backend: ${{ steps.filter.outputs.backend_any_modified }}
+      frontend: ${{ steps.filter.outputs.frontend_any_modified }}
+      file_engine: ${{ steps.filter.outputs.file_engine_any_modified }}
+      infra: ${{ steps.filter.outputs.infra_any_modified }}
       authz: ${{ steps.filter.outputs.authz_any_changed }}
       monitoring: ${{ steps.filter.outputs.monitoring_any_changed }}
       ledger: ${{ steps.filter.outputs.ledger_any_changed }}
