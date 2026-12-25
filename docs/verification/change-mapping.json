@@ -302,6 +302,203 @@
       ]
     },
     {
+      "id": "critical-malware-scanner-adapters",
+      "patterns": [
+        "file-engine/internal/adapters/security/clamav_scanner.go",
+        "file-engine/internal/adapters/security/clamav_scanner_test.go",
+        "file-engine/internal/adapters/security/malware_scanner_stub.go"
+      ],
+      "risk_profile": "R3",
+      "invariants": [
+        "INV-LIFECYCLE",
+        "INV-MUTATION"
+      ],
+      "check_ids": [
+        "go-checks",
+        "ledger-baseline",
+        "upload-lifecycle-e2e"
+      ],
+      "areas": [
+        "upload",
+        "file-engine"
+      ]
+    },
+    {
+      "id": "critical-file-engine-composition",
+      "patterns": [
+        "file-engine/internal/di/container.go"
+      ],
+      "risk_profile": "R3",
+      "invariants": [
+        "INV-TENANT",
+        "INV-AUTHZ",
+        "INV-PATH",
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "go-checks",
+        "ledger-baseline",
+        "upload-lifecycle-e2e",
+        "ci-integration-e2e",
+        "oidc-profile-e2e",
+        "storage-confinement-validation",
+        "audit-integrity-validation"
+      ],
+      "areas": [
+        "file-engine",
+        "upload",
+        "authz",
+        "storage",
+        "audit"
+      ]
+    },
+    {
+      "id": "file-engine-composition-tests",
+      "patterns": [
+        "file-engine/internal/di/container_test.go"
+      ],
+      "risk_profile": "R3",
+      "invariants": [
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-TENANT"
+      ],
+      "check_ids": [
+        "go-checks",
+        "ledger-baseline",
+        "upload-lifecycle-e2e",
+        "oidc-profile-e2e"
+      ],
+      "areas": [
+        "file-engine",
+        "upload",
+        "authz"
+      ]
+    },
+    {
+      "id": "production-deployment-profiles",
+      "patterns": [
+        "env/.env.stage.example",
+        "env/.env.prod.example"
+      ],
+      "risk_profile": "R3",
+      "invariants": [
+        "INV-TENANT",
+        "INV-AUTHZ",
+        "INV-PATH",
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "security-scan",
+        "supply-chain-validation",
+        "storage-confinement-validation",
+        "audit-integrity-validation"
+      ],
+      "areas": [
+        "infrastructure",
+        "upload",
+        "authz",
+        "storage",
+        "audit"
+      ]
+    },
+    {
+      "id": "development-scanner-fixtures",
+      "patterns": [
+        "env/.env.dev.example",
+        "docker-compose.yml",
+        "file-engine/docker-compose.yml",
+        "k8s/kind/file-server-kind.yaml"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-LIFECYCLE",
+        "INV-MUTATION"
+      ],
+      "check_ids": [
+        "security-scan",
+        "supply-chain-validation"
+      ],
+      "areas": [
+        "infrastructure",
+        "upload"
+      ]
+    },
+    {
+      "id": "file-engine-verification-harness",
+      "patterns": [
+        "file-engine/scripts/dev.sh"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-TENANT",
+        "INV-AUTHZ",
+        "INV-PATH"
+      ],
+      "check_ids": [
+        "go-checks",
+        "ledger-baseline",
+        "upload-lifecycle-e2e",
+        "go-fuzz-seed-corpus",
+        "ci-integration-e2e"
+      ],
+      "areas": [
+        "governance",
+        "file-engine",
+        "upload",
+        "authz"
+      ]
+    },
+    {
+      "id": "deployment-security-contract",
+      "patterns": [
+        "docs/deployment-profiles.md"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-AUTHZ",
+        "INV-AUDIT"
+      ],
+      "check_ids": [
+        "doc-drift-check",
+        "security-scan"
+      ],
+      "areas": [
+        "governance",
+        "infrastructure",
+        "upload"
+      ]
+    },
+    {
+      "id": "malware-gate-operations",
+      "patterns": [
+        "docs/runbooks/malware-gate-operations.md"
+      ],
+      "risk_profile": "R2",
+      "invariants": [
+        "INV-LIFECYCLE",
+        "INV-MUTATION",
+        "INV-PATH"
+      ],
+      "check_ids": [
+        "doc-drift-check",
+        "storage-confinement-validation"
+      ],
+      "areas": [
+        "governance",
+        "upload",
+        "observability"
+      ]
+    },
+    {
       "id": "upload-and-scanning-lifecycle",
       "patterns": [
         "file-engine/internal/services/upload/**",
