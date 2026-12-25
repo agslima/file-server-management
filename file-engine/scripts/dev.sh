@@ -12,6 +12,9 @@ cmp api/proto/fileengine.proto proto/fileengine.proto
 echo "[dev] running baseline module tests"
 go test ./internal/config ./internal/logger ./internal/app/tasks -v
 
+echo "[dev] running fail-closed scanner configuration tests"
+go test ./internal/adapters/security ./internal/di -run "TestBuildMalwareScannerFromEnv|TestBuildRequiredUploadScanner" -v
+
 echo "[dev] running CreateFolder auth + task status handler tests"
 go test ./internal/handlers -run "TestCreateFolderRequiresAuthContext|TestCreateFolderRejectsNonTenantPath|TestCreateFolderRejectsUnauthorizedTenant|TestCreateFolderEnqueuesWithCorrelationAndActorFallback|TestGetTaskStatusRequiresAuthAndReturnsPersistedStatus" -v
 

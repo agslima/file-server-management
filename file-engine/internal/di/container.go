@@ -13,6 +13,7 @@ import (
 
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
 	adaptersecurity "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
+	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 	"github.com/agslima/file-server-management/file-engine/internal/app/tasks"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	"github.com/agslima/file-server-management/file-engine/internal/config"
@@ -39,6 +40,11 @@ func BuildContainer(cfg *config.Config, logg *logger.Logger) *Container {
 }
 
 func (c *Container) Servers() *Servers {
+	scanner, err := buildRequiredUploadScanner()
+	if err != nil {
+		c.Logger.Fatalf("upload scanner configuration: %v", err)
+	}
+
 	rdb := redis.NewClient(&redis.Options{Addr: c.Config.RedisAddr})
 	q := redisq.NewRedisQueue(rdb)
 	var pgPool *pgxpool.Pool
@@ -82,13 +88,46 @@ func (c *Container) Servers() *Servers {
 	auditor := tasks.NewDualLayerAuditEmitter(c.Logger, pgPool, getenv("AUDIT_IMMUTABLE_SINK_PATH"))
 
 	objSvc := services.NewObjectService(st)
-	uploadSvc := services.NewUploadServiceWithLogger(st, adaptersecurity.BuildMalwareScannerFromEnv(), services.UploadPolicy{
+	uploadSvc := services.NewUploadServiceWithLogger(st, scanner, services.UploadPolicy{
 		MaxObjectSizeBytes: envInt64("UPLOAD_MAX_OBJECT_SIZE_BYTES", 10*1024*1024),
 		TenantQuotaBytes:   envInt64("UPLOAD_TENANT_QUOTA_BYTES", 100*1024*1024),
 		TenantObjectLimit:  envInt64("UPLOAD_TENANT_OBJECT_LIMIT", 0),
 		RequestTimeout:     time.Duration(envInt64("UPLOAD_REQUEST_TIMEOUT_MS", 30000)) * time.Millisecond,
-		RequireCleanScan:   strings.EqualFold(getenv("UPLOAD_REQUIRE_CLEAN_SCAN"), "true"),
+		RequireCleanScan:   true,
 	}, c.Logger)
+	c.configureUploadGovernance(uploadSvc)
+
+	grpcHandler := handlers.NewGRPCHandler(q, objSvc, uploadSvc, aclStore, tenantResolver, c.Logger, auditor)
+
+	grpcSrv := server.NewGRPCServer(c.Config.GRPCAddr, c.Logger, verifier, aclStore, grpcHandler)
+	httpSrv := server.NewHTTPServer(c.Config.HTTPAddr, c.Config.GRPCAddr, c.Logger, verifier, st, aclStore, uploadSvc, tenantResolver)
+	httpSrv.Identity = identity.NewStore(pgPool)
+	httpSrv.UploadAuditor = auditor
+	httpSrv.AddReadyCheck("storage", func(ctx context.Context) error {
+		_, err := st.List(ctx, "/")
+		return err
+	})
+	httpSrv.AddReadyCheck("queue", func(ctx context.Context) error {
+		return rdb.Ping(ctx).Err()
+	})
+	if pgPool != nil {
+		httpSrv.AddReadyCheck("postgres", pgPool.Ping)
+		httpSrv.AddReadyCheck("tenant-membership-schema", func(ctx context.Context) error {
+			var tablePresent bool
+			if err := pgPool.QueryRow(ctx, "SELECT to_regclass('public.user_tenants') IS NOT NULL").Scan(&tablePresent); err != nil {
+				return err
+			}
+			if !tablePresent {
+				return errors.New("tenant membership schema not ready")
+			}
+			return nil
+		})
+	}
+
+	return &Servers{GRPC: grpcSrv, HTTP: httpSrv}
+}
+
+func (c *Container) configureUploadGovernance(uploadSvc *services.UploadService) {
 	if policyPath := strings.TrimSpace(getenv("GOVERNANCE_POLICY_FILE")); policyPath != "" {
 		govPolicy, err := services.LoadGovernancePolicyFromFile(policyPath)
 		if err != nil {
@@ -105,49 +144,28 @@ func (c *Container) Servers() *Servers {
 		}
 		uploadSvc.SetGovernanceSource(env.Policy, env.Version)
 		interval := time.Duration(envInt64("GOVERNANCE_DRIFT_CHECK_INTERVAL_SECONDS", 60)) * time.Second
-		go func() {
-			ticker := time.NewTicker(interval)
-			defer ticker.Stop()
-			for range ticker.C {
-				if uploadSvc.CheckGovernanceDrift("system") {
-					c.Logger.Warnf("governance drift detected against source version=%s", env.Version)
-				}
-			}
-		}()
+		go c.monitorGovernanceDrift(uploadSvc, interval, env.Version)
 	}
-	grpcHandler := handlers.NewGRPCHandler(q, objSvc, uploadSvc, aclStore, tenantResolver, c.Logger, auditor)
+}
 
-	grpcSrv := server.NewGRPCServer(c.Config.GRPCAddr, c.Logger, verifier, aclStore, grpcHandler)
-	httpSrv := server.NewHTTPServer(c.Config.HTTPAddr, c.Config.GRPCAddr, c.Logger, verifier, st, aclStore, uploadSvc, tenantResolver)
-	httpSrv.Identity = identity.NewStore(pgPool)
-	httpSrv.UploadAuditor = auditor
-	httpSrv.AddReadyCheck("storage", func(ctx context.Context) error {
-		_, err := st.List(ctx, "/")
-		return err
-	})
-	httpSrv.AddReadyCheck("queue", func(ctx context.Context) error {
-		return rdb.Ping(ctx).Err()
-	})
-	if pgPool != nil {
-		httpSrv.AddReadyCheck("postgres", func(ctx context.Context) error {
-			if err := pgPool.Ping(ctx); err != nil {
-				return err
-			}
-			return nil
-		})
-		httpSrv.AddReadyCheck("tenant-membership-schema", func(ctx context.Context) error {
-			var tablePresent bool
-			if err := pgPool.QueryRow(ctx, "SELECT to_regclass('public.user_tenants') IS NOT NULL").Scan(&tablePresent); err != nil {
-				return err
-			}
-			if !tablePresent {
-				return errors.New("tenant membership schema not ready")
-			}
-			return nil
-		})
+func (c *Container) monitorGovernanceDrift(uploadSvc *services.UploadService, interval time.Duration, version string) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		if uploadSvc.CheckGovernanceDrift("system") {
+			c.Logger.Warnf("governance drift detected against source version=%s", version)
+		}
 	}
+}
 
-	return &Servers{GRPC: grpcSrv, HTTP: httpSrv}
+// buildRequiredUploadScanner rejects attempts to disable scanning before the
+// API initializes its storage or starts accepting requests.
+func buildRequiredUploadScanner() (ports.MalwareScanner, error) {
+	value := strings.TrimSpace(getenv("UPLOAD_REQUIRE_CLEAN_SCAN"))
+	if value != "" && !strings.EqualFold(value, "true") {
+		return nil, errors.New("UPLOAD_REQUIRE_CLEAN_SCAN must be true; scan enforcement cannot be disabled")
+	}
+	return adaptersecurity.BuildMalwareScannerFromEnv()
 }
 
 func buildTenantResolver(pool *pgxpool.Pool) auth.TenantResolver {

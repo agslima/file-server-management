@@ -50,6 +50,10 @@ export STORAGE_BACKEND="local"
 export FILE_BASE_ROOT="$PWD/data"
 export JWT_SECRET="dev-secret"
 export TENANT_MEMBERSHIPS="dev-admin=dev-tenant"
+# Explicit local simulation only; the stub does not inspect bytes.
+export ENV_PROFILE="dev"
+export MALWARE_SCANNER_TYPE="stub"
+export UPLOAD_REQUIRE_CLEAN_SCAN="true"
 # Optional governance policy (quota/retention/legal-hold/lifecycle):
 # export GOVERNANCE_POLICY_FILE="$PWD/config/governance-policy.example.json"
 ```
@@ -91,6 +95,8 @@ From repository root:
 ```bash
 docker compose up --build
 ```
+
+The root Compose stack intentionally selects the simulated scanner for deterministic local/CI tests. It is not a production deployment. See [Deployment profiles](deployment-profiles.md) for the real scanner configuration and limitations.
 
 This path is useful to validate container builds, but it is **not** a baseline-validated runtime. Use the baseline validation or File Engine local run for reproducible checks.
 

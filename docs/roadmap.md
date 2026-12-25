@@ -32,7 +32,7 @@ A product milestone is **complete** only when its stated evidence and documentat
 | Milestone 12 — Continuous Security Posture Hardening | ✅ complete | `CL-072` |
 | Milestone 13 — Product UX End-to-End Demo Flows | ✅ complete | `CL-009` |
 | Milestone 14 — Cognitive-Load Reduction (Boundaries + Generated Docs + Onboarding) | ✅ complete | `CL-073` |
-| [Milestone 15 — Durable mutation coordination across File Engine processes](#milestone-15--durable-mutation-coordination) | Proposed next architectural milestone | Related claims `CL-055`, `CL-068`, `CL-076`. Distributed guarantees remain unverified. |
+| [Milestone 15 — Durable mutation coordination across File Engine processes](#milestone-15--durable-mutation-coordination) | Proposed next architectural milestone | Related claims `CL-043`, `CL-055`, `CL-068`, `CL-076`, `CL-079`. Cross-process coordination and scan recovery after restart remain unverified. |
 
 ---
 
@@ -84,7 +84,8 @@ Stage completion is evidence-based. A policy, script, workflow definition, or mo
 
 **Status:** ✅ Complete
 
-**Established outputs**
+**Established outputs:**
+
 - Inventory of existing Go, PHP, integration, E2E, security, governance, and CI checks.
 - Comparison of documented verification expectations with actual workflow execution.
 - Identification of gaps in behavioral acceptance, fuzz/property testing, mutation testing, formal modeling, and risk-to-check selection.
@@ -97,7 +98,8 @@ Stage completion is evidence-based. A policy, script, workflow definition, or mo
 
 **Status:** ✅ Complete
 
-**Canonical outputs**
+**Canonical outputs:**
+
 - `docs/verification/gauntlet.md`
 - `docs/verification/risk-profiles.md`
 - `docs/verification/README.md`
@@ -110,7 +112,8 @@ Stage completion is evidence-based. A policy, script, workflow definition, or mo
 
 **Status:** ✅ Complete
 
-**Canonical outputs**
+**Canonical outputs:**
+
 - `docs/verification/adversarial-review.md`
 - `docs/verification/agent-workflows.md`
 - Root and scoped agent instructions that require review and evidence-aware handoffs.
@@ -123,11 +126,13 @@ Stage completion is evidence-based. A policy, script, workflow definition, or mo
 
 **Status:** ✅ Specification baseline complete; executable formalization remains future work.
 
-**Canonical outputs**
+**Canonical outputs:**
+
 - `docs/verification/invariants.md`
 - `docs/verification/formal-methods.md`
 
-**Initial invariant catalogue**
+**Initial invariant catalogue:**
+
 - `INV-TENANT` — trusted tenant resolution and isolation.
 - `INV-AUTHZ` — final authorization before protected effects.
 - `INV-PATH` — storage-root and tenant-namespace confinement.
@@ -145,7 +150,8 @@ Stage completion is evidence-based. A policy, script, workflow definition, or mo
 
 **Status:** ✅ Complete
 
-**Established integration**
+**Established integration:**
+
 - Root and nearest-scope `AGENTS.md` instructions direct agents to the Capability Ledger, subsystem boundaries, and canonical verification documentation.
 - The Capability Ledger remains the capability-status and claim-to-evidence authority.
 - Verification policy, threat analysis, ADRs, and subsystem instructions retain distinct responsibilities.
@@ -165,7 +171,8 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 **Status:** ✅ Complete — PR #438 merged (2026-12-12).
 
-**Scope and outcome**
+**Scope and outcome:**
+
 - Reconcile the Gauntlet policy against actual workflows and jobs.
 - Identify automated, diagnostic, advisory, periodic, manual, partial, and unsupported verification activities.
 - Connect existing execution evidence to relevant Capability Ledger claims and invariant domains.
@@ -177,14 +184,16 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 **Status:** ✅ Complete for the approved pilot scope — PR #439 merged (2026-12-14).
 
-**Scope and outcome**
+**Scope and outcome:**
+
 - Establish targeted Go fuzz/property-testing workflows for selected critical boundaries.
 - Evaluate mutation testing with Gremlins and remediate actionable test gaps in the pilot scope.
 - Reproduce the mutation campaign three times and investigate timed-out mutants.
 - Add focused negative, replay/duplicate-delivery, concurrency, or failure-path tests where the pilot exposed gaps.
 - Keep mutation campaigns advisory until their runtime, stability, and maintenance cost justify enforcement.
 
-**Recorded pilot evidence**
+**Recorded pilot evidence:**
+
 - The internal authorization mutation pilot was reproducible across three runs.
 - The final reported run contained 14 mutants: 11 killed, 0 lived, 0 uncovered, 0 timed out, and 3 not viable.
 - The pilot is scoped evidence for the tested package and operators; it is not a repository-wide mutation score or proof of all authorization behavior.
@@ -196,13 +205,15 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 **Status:** ✅ Complete — PR #446 merged (2026-12-16); mapping/evidence reconciliation in PR #477 (2026-12-19).
 
-**Scope and outcome**
+**Scope and outcome:**
+
 - Integrated the deterministic, report-only planner and machine-readable path-to-risk/invariant/check mapping.
 - The planner resolves the highest applicable risk, unions mapped invariant/activity recommendations, classifies rename/delete paths, and uses a conservative R3/L4 fallback for unmapped or catch-all-only paths.
 - CI publishes planner recommendations separately from actual workflow outcomes; the planner is not an authorization engine, job selector, or merge gate.
 - Representative PR audits identified mapping false negatives. PR #477 corrected the `scripts/e2e/**` and `scripts/verification/**` mappings, added formal-model activity catalog coverage, and added workflow-alignment regression tests.
 
-**Known limitation**
+**Known limitation:**
+
 - Path mapping is a recommendation aid and cannot infer semantic impact. Human review must correct invariant assessment where code-level effects exceed path-based mapping. The two controlled post-merge path-selection scenarios remain tracked under Stage 6F.
 
 **Exit criterion:** The planner is integrated, deterministic, tested, explainable, and compared with representative workflow outcomes; its output remains clearly distinguished from proof that checks executed.
@@ -211,13 +222,15 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 **Status:** ✅ Complete for the selected upload-lifecycle slice — PR #465 merged (2026-12-17).
 
-**Scope and outcome**
+**Scope and outcome:**
+
 - Inventoried Go, PHP, API-contract, integration, and cross-service E2E coverage before selecting tooling.
 - Added a traceable Gherkin-style acceptance contract for clean publication, infected-upload denial, and idempotent completion replay.
 - Reused the existing Compose-backed `scripts/e2e/upload_lifecycle.sh` and focused Go tests as executable evidence; no separate Godog/Behat runner was adopted because it would duplicate the current orchestration without materially increasing coverage.
 - Mapped the acceptance behaviors to CL-047 and supporting upload claims, plus INV-LIFECYCLE and INV-MUTATION.
 
-**Known limitation**
+**Known limitation:**
+
 - The selected slice does not claim to validate a general interactive end-user identity or full multi-tenant authorization matrix. Its scope and assumptions are explicit in `docs/verification/behavioral-acceptance.md`.
 
 **Exit criterion:** One useful acceptance slice is reproducible and traceable, with an evidence-based decision not to add a second BDD runner.
@@ -226,13 +239,15 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 **Status:** ✅ Complete for one bounded model pilot — PR #475 merged (2026-12-18).
 
-**Scope and outcome**
+**Scope and outcome:**
+
 - Selected TLA+/TLC for the INV-LIFECYCLE scan-to-promotion safety question.
 - The positive bounded model completed without invariant violations; the negative control produced the expected stale-verdict counterexample when content-version binding was disabled.
 - Added a Go/PHP implementation-conformance map covering enforcement points, existing executable evidence, deployment assumptions, and residual gaps.
 - Kept model execution advisory; no formal proof or model result is represented as proof of production implementation correctness.
 
-**Known limitations**
+**Known limitations:**
+
 - The scanner interface does not bind its verdict to a digest/immutable content version, and the Go DI default leaves clean-scan enforcement disabled when the environment variable is unset.
 - Storage adapter atomicity/crash recovery, scanner authenticity, policy changes, and automated differential model-to-code conformance remain outside the pilot.
 
@@ -242,14 +257,16 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 **Status:** 🟡 Implementation merged; post-merge acceptance results pending.
 
-**Merged scope and outcome**
+**Merged scope and outcome:**
+
 - PR #477 reconciled planner mappings with actual E2E/formal-model workflow triggers, added regression tests, and corrected verification evidence cadence/ownership/retention documentation.
 - PR #479 introduced conditional verification-policy validation inside the aggregate PR Merge Gate. PR #485 integrated that change into `main` on 2026-12-20.
 - The active `branch-rules` ruleset (ID `11270237`) was checked after the update: its eight required status contexts and integration IDs exactly match `.github/rulesets/branch-rules.json`; the five redundant individual CI contexts are absent. Other branch controls remain enabled.
 - The planner, fuzzing, mutation analysis, and formal model remain advisory where documented; no universal coverage or mutation threshold was introduced.
 - CI policy validation checks the versioned manifest and documentation contract, and the aggregate gate requires a successful policy-validation result only when verification-policy paths change.
 
-**Post-merge acceptance scenarios — PENDING**
+**Post-merge acceptance scenarios — PENDING:**
+
 1. **Documentation-only PR:** verify policy validation triggers, `PR Merge Gate` passes, and path-inapplicable component checks do not become required failures.
 2. **File Engine PR:** verify File Engine Go/security/E2E checks are selected and enforced as appropriate, and the planner recommendations remain distinct from actual check outcomes.
 
@@ -257,7 +274,8 @@ No result is recorded for either scenario yet. Do not mark Stage 6F or Stage 6 c
 
 **Exit criterion:** Selective enforcement is justified and operationally documented, the active ruleset matches the repository manifest, and post-merge path-selection behavior is demonstrated with the two controlled PR scenarios.
 
-**Stage 6 exit criteria**
+**Stage 6 exit criteria:**
+
 1. Existing and newly adopted verification activities are mapped to risk profiles, invariant domains, and relevant Capability Ledger claims.
 2. Selected automation produces reproducible evidence tied to the tested commit.
 3. Behavioral and adversarial evidence covers the critical paths selected for the current baseline; known gaps are explicitly tracked.
@@ -298,7 +316,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion criteria**
+**Completion criteria:**
 
 1. CI gates baseline tests with no bypasses.
 2. `docs/capability-ledger.md` includes runnable checks for all baseline claims.
@@ -313,7 +331,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion criteria**
+**Completion criteria:**
 
 1. Implement gRPC read/list endpoint with File Engine final authz enforcement.
 2. Integration test proves read/list behavior and authz rejection.
@@ -328,7 +346,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion criteria**
+**Completion criteria:**
 
 1. Async create-folder passes integration tests with task status persistence + audit events.
 2. Basic performance guardrail (timeouts/retry behavior) documented.
@@ -343,7 +361,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion criteria**
+**Completion criteria:**
 
 1. Integration test covers clean + quarantined paths.
 2. Metrics/logs for scan duration and verdict emitted.
@@ -358,7 +376,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion criteria**
+**Completion criteria:**
 
 1. OTEL export wired for API + worker (basic traces).
 2. External audit sink integration with minimal validation.
@@ -373,7 +391,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion criteria**
+**Completion criteria:**
 
 1. Doc ownership metadata added to key docs.
 2. Quarterly alignment review cadence documented.
@@ -387,7 +405,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion evidence**
+**Completion evidence:**
 
 1. Enterprise identity integration promotion completed (`CL-042`) with deterministic, CI-gated OIDC validation.
 2. Upload operational hardening baseline completed (`CL-043`).
@@ -395,7 +413,7 @@ Review this roadmap at each material stage transition and at least once per rele
 4. Storage parity hardening baseline completed (`CL-045`).
 5. Governance controls baseline completed (`CL-046`).
 
-**Completion criteria**
+**Completion criteria:**
 
 1. Enterprise identity integration (`CL-042`) is baseline-validated and CI-gated.
 2. Hardening controls for upload/observability/storage/governance are promoted with claim IDs and runnable validations.
@@ -409,13 +427,13 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Current progress**
+**Current progress:**
 
 1. Upload API contract promotion is baseline-validated (`CL-047`).
 2. OTEL production deployment hardening checks/drills are baseline-validated (`CL-048`).
 3. Governance next-step control-plane baseline is validated (`CL-049`).
 
-**Completion criteria**
+**Completion criteria:**
 
 1. Real paging-provider delivery is validated in production-like drills (beyond simulated/exporter-down drills) with deterministic verification output.
 2. Upload/scanner operational alerting and runbook ownership are finalized (SLO thresholds, on-call ownership, escalation mapping).
@@ -429,7 +447,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion criteria**
+**Completion criteria:**
 
 1. Branch-protection mapping is documented (always-required checks vs path-scoped checks) and referenced from governance docs.
 2. Named backup maintainers are assigned for each core capability domain (security/platform/backend/data-plane) and reflected in ownership docs.
@@ -445,7 +463,7 @@ Review this roadmap at each material stage transition and at least once per rele
 
 **Status:** ✅ complete
 
-**Completion evidence**
+**Completion evidence:**
 
 All items below map to `docs/capability-ledger.md` claims with runnable validation commands and PASS status.
 
@@ -466,7 +484,7 @@ Milestone 10 is the closure/hardening follow-up to **Milestone 9 — Productizat
 
 **Status:** 🟡 partially complete
 
-**Completion evidence**
+**Completion evidence:**
 
 Deployment realism controls are baseline-validated (`CL-070`). Human-resilience
 ownership metadata is documented, but independent reviewer continuity is not
@@ -481,7 +499,7 @@ implemented and remains deferred until the first independent contributor joins
 
 **Status:** ✅ complete
 
-**Completion evidence**
+**Completion evidence:**
 
 Both checks align to capability-ledger `CL-071` evidence with runnable validation commands and PASS status.
 
@@ -496,7 +514,7 @@ Both checks align to capability-ledger `CL-071` evidence with runnable validatio
 
 **Status:** ✅ complete
 
-**Completion evidence**
+**Completion evidence:**
 
 Both controls map to capability-ledger `CL-072` with runnable validation commands and PASS status.
 
@@ -511,7 +529,7 @@ Both controls map to capability-ledger `CL-072` with runnable validation command
 
 **Status:** ✅ complete
 
-**Completion evidence**
+**Completion evidence:**
 
 1. Frontend thin-client demo covers product UX (login, tenant, folder, upload, mutations) and operator UX (DLQ/retry, cleanup, effective policy, drift, evidence pointers) (`CL-009`).
 2. Deterministic `scripts/e2e/demo_5_minute.sh --mode=mock` narrative is available for repeatable demos (`CL-009`).
@@ -524,7 +542,7 @@ Both controls map to capability-ledger `CL-072` with runnable validation command
 
 **Status:** ✅ complete
 
-**Completion evidence**
+**Completion evidence:**
 
 1. Architecture conformance boundary enforcement is expanded and validated in guardrail scripts (`CL-073`).
 2. Generated docs include endpoint inventory, SDK examples inventory, and governance policy schema docs (`CL-073`).
@@ -534,7 +552,7 @@ Both controls map to capability-ledger `CL-072` with runnable validation command
 
 ## Milestone 15 — Durable mutation coordination
 
-**Proposed for a separate branch and PR.** The goal is to prevent an API replica or worker from publishing an obsolete object version, even after a competing mutation, a process restart or a delayed retry.
+**Proposed for a separate branch and PR.** Prevent API replicas and workers from publishing obsolete object versions after competing mutations, restarts or delayed retries. Preserve pending scans so operators can recover quarantined uploads after API replacement without asking clients to upload the bytes again.
 
 ### What the local fix covers
 
@@ -549,11 +567,13 @@ cd file-engine
 go test -race ./internal/services -run 'TestRestoreRejectsStaleScan|TestDeleteWaitsForRestoreCommit|TestUploadScannerTimeoutPreservesQuarantine' -count=30
 ```
 
-### Remaining failure mode
+### Remaining failure modes
 
 Each service instance owns its own metadata and reservations. If process A pauses after checking a clean verdict, process B can delete or replace the same object in shared storage. A can then resume with stale authority. Deleting the destination as compensation could destroy B's replacement. A restart also loses in-memory ownership information.
 
-The [Capability Ledger](capability-ledger.md) limits the evidence for restore and duplicate delivery to the scenarios in `CL-055`, `CL-068` and `CL-076`. In particular, the in-process worker test does not establish deployed mutation-executor wiring or cross-worker exclusion.
+An unreachable scanner can pass configuration validation and API readiness. If scanning fails, replacing the API loses the in-memory quarantine metadata and scan dead-letter queue (DLQ). The staged bytes may survive, but their filename omits the original destination directory. The replacement cannot list or retry the original entry and can reuse its numeric ID for another upload. Restoring scanner connectivity alone cannot recover that mapping.
+
+The [Capability Ledger](capability-ledger.md) limits the evidence for restore and duplicate delivery to the scenarios in `CL-055`, `CL-068` and `CL-076`. In particular, the in-process worker test does not establish deployed mutation-executor wiring or cross-worker exclusion. Scanner retry and cleanup (`CL-043`) and startup configuration (`CL-079`) do not establish recovery across API replacement.
 
 ### Proposed design for the next PR
 
@@ -561,11 +581,15 @@ The [Capability Ledger](capability-ledger.md) limits the evidence for restore an
 2. **Claim each mutation in a short transaction.** Check the expected version and state, persist the idempotency result or pending operation, and issue a monotonically increasing ownership token. Reserve both paths for a move in a consistent order. Keep scanning and storage I/O outside database transactions.
 3. **Enforce ownership at publication.** Bind the clean verdict to the exact staged version. Require storage preconditions that reject stale writers, or write immutable versions and publish through a conditional metadata pointer that all readers honor. Preserve deletion generations so a delayed restore cannot recreate a deleted path. Fail closed where an adapter cannot enforce the guarantee.
 4. **Recover interrupted operations.** A database transaction cannot atomically commit an external storage write. Reconcile pending operations against the recorded version and storage state after a crash. Report success only after verifying the commit. Never remove a newer version during recovery.
+5. **Persist pending scans and retries.** Record the intended destination and staged version before scanning. On scanner failure, commit quarantine metadata and the DLQ entry together in PostgreSQL. Give each entry a globally unique, stable ID bound to the tenant, destination, staged path, version and checksum. Preserve attempts, last error and resolution state across replicas and restarts.
+6. **Coordinate retry and cleanup.** Require a fresh clean scan of the recorded version and recheck ownership before promotion. Reject missing, unverifiable or superseded content. Protect pending and claimed versions from routine TTL cleanup. Record explicit expiry or cancellation decisions in the audit trail before removing staged bytes.
 
 Keep Redis for task delivery and local reservations for efficiency. A Redis lease alone cannot stop an expired owner from resuming a write. Laravel continues to orchestrate requests. The File Engine performs final authorization and all storage mutations.
 
 ### Completion evidence
 
+- Force a scanner connection failure, verify quarantine and capture the DLQ ID. Replace the API using the same database and storage, restore scanner connectivity and follow the [malware gate recovery procedure](runbooks/malware-gate-operations.md#recovery-steps). List and retry the original ID, verify exactly one publication at the original destination with the expected checksum, and confirm the entry stays resolved after another restart.
+- Create a second failed upload after replacement and verify the old ID cannot act on it. Race retries against cleanup, deletion and replacement. Verify missing or altered bytes, scanner errors and non-clean verdicts never cause publication.
 - Run two independent File Engine processes against shared metadata and storage. Pause one before publication, commit a competing delete or replacement, then resume it. Verify the stale write fails, the winning bytes and metadata agree, and the audit trail identifies both outcomes.
 - Exercise concurrent restores, scan retries, moves, lifecycle cleanup, duplicate delivery, tenant isolation and restart recovery on both sides of the storage write. Verify unrelated paths can progress. Record evidence separately for each supported storage adapter.
 - Apply [R3 / L4 verification](verification/risk-profiles.md). Review [tenant, authorization, path, lifecycle, mutation and audit invariants](verification/invariants.md). Extend the [scan-gate model and conformance analysis](verification/upload-scan-gate-conformance.md) to cover stale ownership and recovery, including a negative control.

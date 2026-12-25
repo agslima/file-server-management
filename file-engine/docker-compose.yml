@@ -35,6 +35,10 @@ services:
       POSTGRES_DSN: postgres://fileengine:fileengine@postgres:5432/fileengine?sslmode=disable
       FILE_BASE_ROOT: /mnt/files
       STORAGE_BACKEND: local
+      # Development-only simulation; not a malware scanner.
+      ENV_PROFILE: dev
+      MALWARE_SCANNER_TYPE: stub
+      UPLOAD_REQUIRE_CLEAN_SCAN: "true"
     volumes:
       - ./data:/mnt/files
     depends_on:

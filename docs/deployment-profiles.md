@@ -3,6 +3,7 @@
 This documentation defines explicit environment profiles:
 
 - `dev`: local developer workflows and kind smoke
+- `test`: explicitly selected test environments (scanner simulation only when requested)
 - `stage`: prod-like wiring with non-production credentials
 - `prod`: strict profile requiring secret injection
 
@@ -24,6 +25,22 @@ Secrets must be injected via:
 - local shell export (dev only),
 - CI/CD secret manager,
 - Kubernetes Secret objects.
+
+## Upload scanner configuration (Stage 7A.2)
+
+The File Engine API validates scanner settings before initializing storage. The scan gate is mandatory; invalid configuration is a startup error, not a fallback to a simulated scanner.
+
+| Setting | Default (unset or blank) | Accepted values |
+| :-- | :-- | :-- |
+| `UPLOAD_REQUIRE_CLEAN_SCAN` | `true` | `true` only; false or malformed values reject startup, including in dev/test. |
+| `MALWARE_SCANNER_TYPE` | `clamav` | `clamav`, or `stub` only with explicit `ENV_PROFILE=dev` or `ENV_PROFILE=test`. Unknown types reject startup. |
+| `ENV_PROFILE` | No implicit dev/test | Only dev/test permit explicit stub; stage/prod, unset or unknown do not. |
+| `MALWARE_SCANNER_ADDR` | `127.0.0.1:3310` | When ClamAV is selected, a non-empty host and numeric port 1–65535 (IPv6 in brackets). |
+| `MALWARE_SCANNER_TIMEOUT_MS` | `3000` | When ClamAV is selected, positive integer milliseconds within Go duration range. |
+
+Type, profile and enforcement values are trimmed and case-insensitive. Blank values use the secure defaults. A valid scanner endpoint configuration does not demonstrate connectivity or trust: a connection or scan failure must keep content unpublished. The stub checks path names rather than bytes and is never evidence of malware detection. Compose and kind are explicitly development-only fixtures.
+
+Stage/prod examples select ClamAV and illustrate endpoint settings, not a fully configured scanner service. Operators must provision a trusted scanner on a restricted network and verify that the scanner can access the exact staged content; the current path-based adapter does not establish shared-path/S3/GCS content identity or transport authenticity. The shell runtime-wiring check below does not validate scanner settings; the Go API does. Do not repurpose the development profile or stub for real data.
 
 ## Required prod-like wiring
 
