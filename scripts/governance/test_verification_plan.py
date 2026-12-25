@@ -835,9 +835,23 @@ class VerificationPlanTests(unittest.TestCase):
         outputs = ci["jobs"]["changes"]["outputs"]
         policy = "verification_policy"
         model = "verification_model"
+        groups = (policy, model, "backend", "frontend", "file_engine", "infra")
+        backend = "backend/app/Support/TraceHeaders.php"
+        frontend = "frontend/app.js"
+        engine = "file-engine/internal/logger/doc.go"
+        infra = "scripts/e2e/demo_5_minute.sh"
         policy_test = "scripts/governance/test_branch_rules_policy.py"
         runner = "scripts/verification/run-upload-scan-gate-model.sh"
         cases = (
+            ([("D", backend)], {"backend"}),
+            ([("D", frontend)], {"frontend"}),
+            ([("D", engine)], {"file_engine"}),
+            ([("D", infra)], {"infra"}),
+            ([("D", backend), ("M", "README.md")], {"backend"}),
+            ([("D", frontend), ("M", engine)], {"frontend", "file_engine"}),
+            ([("D", engine), ("M", infra)], {"file_engine", "infra"}),
+            ([("D", infra), ("M", backend)], {"infra", "backend"}),
+            ([("M", frontend)], {"frontend"}),
             ([("D", policy_test)], {policy}),
             ([("D", "scripts/governance/test_verification_plan.py")], {policy}),
             ([("D", ".github/rulesets/branch-rules.json")], {policy}),
@@ -853,7 +867,7 @@ class VerificationPlanTests(unittest.TestCase):
         for changes, expected in cases:
             with self.subTest(changes=changes):
                 active = set()
-                for group in (policy, model):
+                for group in groups:
                     matched = {
                         status
                         for status, path in changes
@@ -864,7 +878,7 @@ class VerificationPlanTests(unittest.TestCase):
                         active.add(prefix + "_any_changed }}")
                     if matched.intersection("ACMRD"):
                         active.add(prefix + "_any_modified }}")
-                selected = {group for group in (policy, model) if outputs[group] in active}
+                selected = {group for group in groups if outputs[group] in active}
                 self.assertEqual(selected, expected)
 
     def test_model_ci_filter_matches_planner_and_keeps_job_advisory(self) -> None:
