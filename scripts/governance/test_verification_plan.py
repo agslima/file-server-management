@@ -428,7 +428,7 @@ class VerificationPlanTests(unittest.TestCase):
                     assert plan["invariant_assessment"] == "mapped_paths_only"
                     assert plan["unmapped_paths"] == []
                     assert plan["risk_profile"] == risk
-                    assert plan["minimum_gauntlet_level"] == {"R2": "L3", "R3": "L4"}[risk]
+                    assert plan["minimum_gauntlet_level"] == verification_plan.LEVEL_FOR_RISK[risk]
                     assert set(item["invariants"]) == invariants
                     assert areas <= set(item["areas"])
                     activities = set(item["check_ids"])
