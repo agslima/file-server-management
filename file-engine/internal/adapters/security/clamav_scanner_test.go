@@ -23,6 +23,7 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 		wantAddress  string
 		wantTimeout  time.Duration
 		wantError    string
+		wantAddrErr  bool
 		wantParseErr error
 	}{
 		{name: "secure_default", wantAddress: defaultClamAVAddress, wantTimeout: defaultClamAVTimeout},
@@ -37,11 +38,11 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 		{name: "stub_unknown_profile", scannerType: "stub", profile: "typo", wantError: envProfile},
 		{name: "unknown_scanner", scannerType: "clamv", profile: "dev", wantError: envScannerType},
 		{name: "disabled_scanner", scannerType: "none", profile: "test", wantError: envScannerType},
-		{name: "missing_port", address: "scanner", wantError: envScannerAddress},
+		{name: "missing_port", address: "scanner", wantError: envScannerAddress, wantAddrErr: true},
 		{name: "missing_host", address: ":3310", wantError: envScannerAddress},
-		{name: "invalid_port", address: "scanner:abc", wantError: envScannerAddress},
+		{name: "invalid_port", address: "scanner:abc", wantError: envScannerAddress, wantParseErr: strconv.ErrSyntax},
 		{name: "port_zero", address: "scanner:0", wantError: envScannerAddress},
-		{name: "port_overflow", address: "scanner:65536", wantError: envScannerAddress},
+		{name: "port_overflow", address: "scanner:65536", wantError: envScannerAddress, wantParseErr: strconv.ErrRange},
 		{name: "url_not_address", address: "http://scanner:3310", wantError: envScannerAddress},
 		{name: "invalid_host", address: "bad host:3310", wantError: envScannerAddress},
 		{name: "timeout_zero", timeout: "0", wantError: envScannerTimeoutMs},
@@ -57,6 +58,12 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 			t.Setenv(envScannerTimeoutMs, tc.timeout)
 
 			scanner, err := BuildMalwareScannerFromEnv()
+			if tc.wantAddrErr {
+				var addrErr *net.AddrError
+				if !errors.As(err, &addrErr) || addrErr.Addr != tc.address {
+					t.Fatalf("expected wrapped *net.AddrError for %q, got %v", tc.address, err)
+				}
+			}
 			assertScannerParseError(t, err, tc.wantParseErr)
 			if tc.wantError != "" {
 				if err == nil || scanner != nil || !strings.Contains(err.Error(), tc.wantError) {
