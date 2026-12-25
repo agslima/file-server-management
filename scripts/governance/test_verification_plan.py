@@ -865,7 +865,7 @@ class VerificationPlanTests(unittest.TestCase):
                     if matched.intersection("ACMRD"):
                         active.add(prefix + "_any_modified }}")
                 selected = {group for group in (policy, model) if outputs[group] in active}
-                assert selected == expected, (selected, expected)
+                self.assertEqual(selected, expected)
 
     def test_model_ci_filter_matches_planner_and_keeps_job_advisory(self) -> None:
         ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
