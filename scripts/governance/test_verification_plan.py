@@ -899,7 +899,10 @@ class VerificationPlanTests(unittest.TestCase):
         outputs = ci["jobs"]["changes"]["outputs"]
         policy = "verification_policy"
         model = "verification_model"
-        groups = (policy, model, "backend", "frontend", "file_engine", "infra")
+        groups = tuple(filters)
+        authz = "file-engine/internal/authz/path_extract_test.go"
+        alerts = "monitoring/alerts/file-engine-alerts.yml"
+        ledger = "docs/capability-ledger.md"
         backend = "backend/app/Support/TraceHeaders.php"
         frontend = "frontend/app.js"
         engine = "file-engine/internal/logger/doc.go"
@@ -907,6 +910,22 @@ class VerificationPlanTests(unittest.TestCase):
         policy_test = "scripts/governance/test_branch_rules_policy.py"
         runner = "scripts/verification/run-upload-scan-gate-model.sh"
         cases: tuple[tuple[list[tuple[str, str]], set[str]], ...] = (
+            ([("D", "file-engine/internal/auth/jwt_test.go")], {"file_engine", "authz"}),
+            ([("D", authz)], {"file_engine", "authz"}),
+            (
+                [("D", "file-engine/tests/integration/read_list_authz_integration_test.go")],
+                {"file_engine", "authz"},
+            ),
+            ([("D", alerts)], {"monitoring"}),
+            ([("D", "observability/otel-collector-config.yaml")], {"monitoring"}),
+            (
+                [("D", "file-engine/internal/observability/metrics_test.go")],
+                {"file_engine", "monitoring"},
+            ),
+            ([("D", ledger)], {"ledger"}),
+            ([("D", authz), ("M", engine)], {"file_engine", "authz"}),
+            ([("D", alerts), ("M", infra)], {"monitoring", "infra"}),
+            ([("D", ledger), ("M", "README.md")], {"ledger"}),
             ([("D", backend)], {"backend"}),
             ([("D", frontend)], {"frontend"}),
             ([("D", engine)], {"file_engine"}),
