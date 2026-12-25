@@ -59,9 +59,18 @@ func BuildMalwareScannerFromEnv() (ports.MalwareScanner, error) {
 			addr = defaultClamAVAddress
 		}
 		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %s address format: %w", envScannerAddress, err)
+		}
+		if host == "" || strings.ContainsAny(host, " \t\r\n/\\@?#") {
+			return nil, fmt.Errorf("invalid %s host: %q", envScannerAddress, host)
+		}
 		portNumber, portErr := strconv.ParseUint(port, 10, 16)
-		if err != nil || host == "" || strings.ContainsAny(host, " \t\r\n/\\@?#") || portErr != nil || portNumber == 0 {
-			return nil, fmt.Errorf("%s must be a host:port with a port in 1..65535", envScannerAddress)
+		if portErr != nil {
+			return nil, fmt.Errorf("invalid %s port: %w", envScannerAddress, portErr)
+		}
+		if portNumber == 0 {
+			return nil, fmt.Errorf("%s port cannot be 0", envScannerAddress)
 		}
 
 		timeout := defaultClamAVTimeout
