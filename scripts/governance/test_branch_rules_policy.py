@@ -102,7 +102,7 @@ class BranchRulesPolicyTests(unittest.TestCase):
 
     def test_conditional_policy_validation_is_inside_the_aggregate_gate(self) -> None:
         self.assertIn(
-            "verification_policy: ${{ steps.filter.outputs.verification_policy_any_changed }}",
+            "verification_policy: ${{ steps.filter.outputs.verification_policy_any_modified }}",
             self.ci,
         )
         self.assertIn(

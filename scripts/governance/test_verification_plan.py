@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Mapping
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -828,12 +829,50 @@ class VerificationPlanTests(unittest.TestCase):
             item["id"] for item in plan["planned_verification"]
         }
 
+    def test_verification_filters_include_deleted_files(self) -> None:
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        filters = _load_changes_filter_patterns(ci)
+        outputs = ci["jobs"]["changes"]["outputs"]
+        policy = "verification_policy"
+        model = "verification_model"
+        policy_test = "scripts/governance/test_branch_rules_policy.py"
+        runner = "scripts/verification/run-upload-scan-gate-model.sh"
+        cases = (
+            ([("D", policy_test)], {policy}),
+            ([("D", "scripts/governance/test_verification_plan.py")], {policy}),
+            ([("D", ".github/rulesets/branch-rules.json")], {policy}),
+            ([("D", runner)], {model}),
+            ([("D", "docs/verification/models/upload-scan-gate/UploadScanGate.tla")], {policy, model}),
+            ([("D", "docs/verification/upload-scan-gate-conformance.md")], {policy, model}),
+            ([("D", "README.md")], set()),
+            ([("D", policy_test), ("M", "README.md")], {policy}),
+            ([("D", runner), ("M", policy_test)], {policy, model}),
+        )
+        # Model the two changed-files v47.0.6 outputs for these simple globs.
+        # An unrelated edit must not hide a deletion in a different group.
+        for changes, expected in cases:
+            with self.subTest(changes=changes):
+                active = set()
+                for group in (policy, model):
+                    matched = {
+                        status
+                        for status, path in changes
+                        if any(fnmatchcase(path, pattern) for pattern in filters[group])
+                    }
+                    prefix = "${{ steps.filter.outputs." + group
+                    if matched.intersection("ACMR"):
+                        active.add(prefix + "_any_changed }}")
+                    if matched.intersection("ACMRD"):
+                        active.add(prefix + "_any_modified }}")
+                selected = {group for group in (policy, model) if outputs[group] in active}
+                self.assertEqual(selected, expected)
+
     def test_model_ci_filter_matches_planner_and_keeps_job_advisory(self) -> None:
         ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
         changes = ci["jobs"]["changes"]
         assert (
             changes["outputs"]["verification_model"]
-            == "${{ steps.filter.outputs.verification_model_any_changed }}"
+            == "${{ steps.filter.outputs.verification_model_any_modified }}"
         )
 
         filters = _load_changes_filter_patterns(ci)
@@ -936,7 +975,7 @@ class VerificationPlanTests(unittest.TestCase):
         jobs = _load_yaml_mapping(WORKFLOWS / "ci.yml")["jobs"]
         self.assertEqual(
             jobs["changes"]["outputs"]["verification_policy"],
-            "${{ steps.filter.outputs.verification_policy_any_changed }}",
+            "${{ steps.filter.outputs.verification_policy_any_modified }}",
         )
 
         policy_job_id = "verification-policy-validation"
