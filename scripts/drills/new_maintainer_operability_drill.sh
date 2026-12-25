@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(git rev-parse --show-toplevel 2>/dev/null || cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$repo_root"
+# Always run this checkout's children, even when called from another repository.
+unset CDPATH
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 
 full_run=0
 if [[ "${1:-}" == "--full" ]]; then
