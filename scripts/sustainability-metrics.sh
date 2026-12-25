@@ -7,7 +7,7 @@ report_file="${1:-artifacts/sustainability-metrics.md}"
 owners_file="${OWNERS_FILE:-.github/OWNERS}"
 
 checks=(
-  "./scripts/doc-drift-check.sh"
+  "./scripts/governance/doc-drift-check.sh"
   "./scripts/validate-alert-rules.sh"
   "./scripts/check-malware-runbook.sh"
 )
@@ -130,7 +130,7 @@ else
   baseline_gate_failure_rate=$(awk -v f="$failed" -v t="$total" 'BEGIN { printf "%.2f", (f/t)*100 }')
 fi
 
-doc_drift_check="./scripts/doc-drift-check.sh"
+doc_drift_check="./scripts/governance/doc-drift-check.sh"
 doc_drift_status="${check_status[$doc_drift_check]:-fail}"
 if [[ "$doc_drift_status" == "pass" ]]; then
   doc_drift_failure_rate="0.00"
