@@ -236,7 +236,7 @@ func (scan restoreScanFunc) Scan(ctx context.Context, path string, content io.Re
 	if _, err := io.Copy(io.Discard, content); err != nil {
 		return ports.MalwareScanResult{}, err
 	}
-	return scan(ctx, path
+	return scan(ctx, path)
 }
 
 func startPausedRestore(t *testing.T, svc *UploadService, seed UploadMetadata) func() error {
