@@ -41,6 +41,8 @@ func TestRecoveryOperationsPostgres(t *testing.T) {
 	t.Run("exclusive owner and replay", f.ownership)
 	recoveryExec(t, ctx, pool, string(migration))
 	t.Run("competing actions", f.competing)
+	t.Run("resolve versus retry", f.resolveRace)
+	t.Run("published predecessor", f.predecessor)
 	t.Run("resolution and attempt history", f.attempts)
 	t.Run("non-retryable verdicts", f.terminal)
 	t.Run("replacement and tombstones", f.replacement)
@@ -345,5 +347,56 @@ func (f operationFixture) competing(t *testing.T) {
 		if !errors.Is(x, ports.ErrRecoveryConflict) || y != nil {
 			t.Fatalf("%s: expected one winner, got %v and %v", action, x, y)
 		}
+	}
+}
+
+func (f operationFixture) resolveRace(t *testing.T) {
+	t.Helper()
+	e := f.track(t, "resolve-race")
+	start := make(chan struct{})
+	resolution := make(chan error, 1)
+	go func() {
+		<-start
+		resolution <- f.store.Resolve(f.ctx, "acme", e.ID, "manual")
+	}()
+	close(start)
+	retry, claimErr := f.b.Claim(f.ctx, recoveryRequest(e, "retry"))
+	resolveErr := <-resolution
+	got, err := f.store.Lookup(f.ctx, "acme", e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimErr == nil {
+		if !retry.Acquired || !errors.Is(resolveErr, ports.ErrRecoveryConflict) || got.ResolvedAt != nil {
+			t.Fatalf("retry won but resolution was not excluded: %v %+v", resolveErr, got)
+		}
+		return
+	}
+	if !errors.Is(claimErr, ports.ErrRecoveryConflict) || resolveErr != nil || got.ResolvedBy != "manual" {
+		t.Fatalf("expected one winner: %v %v %+v", claimErr, resolveErr, got)
+	}
+}
+
+func (f operationFixture) predecessor(t *testing.T) {
+	t.Helper()
+	first := f.track(t, "predecessor")
+	// Seed a protected reference to exercise the exclusion independently of publication.
+	recoveryExec(t, f.ctx, f.pool, `UPDATE recovery_paths SET published_version=$1::text::uuid
+		WHERE tenant_id='acme' AND destination=$2`, first.Version.VersionID, first.Version.Destination)
+	next := f.stage(t, "predecessor", "next-candidate")
+	for _, coordinator := range []*uploadrecovery.Coordinator{f.a, f.b} {
+		if n, err := coordinator.TrackCandidate(f.ctx, "acme", next.Version.VersionID, 1, f.policy); err != nil || n != 2 {
+			t.Fatalf("track or replay: %d %v", n, err)
+		}
+	}
+	f.deny(t, first, "cancel", "expire", "cleanup")
+	req := recoveryRequest(next, "cancel")
+	req.Generation = 2
+	if _, err := f.b.Claim(f.ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	path, err := f.a.PathState(f.ctx, "acme", first.Version.Destination)
+	if err != nil || path.Tombstone || path.Generation != 3 || path.PublishedVersion != first.Version.VersionID {
+		t.Fatalf("lost published reference: %+v %v", path, err)
 	}
 }

@@ -38,8 +38,9 @@ func (c *Coordinator) transaction(ctx context.Context, fn func(pgx.Tx) error) er
 	return nil
 }
 
-// The path row serializes generation changes. No transaction spans scanner or
-// storage calls. An intent without a recorded scanner failure is ineligible.
+// TrackCandidate serializes generation changes on the path row. No transaction
+// spans scanner or storage calls. An intent without a recorded scanner
+// failure is ineligible.
 func (c *Coordinator) TrackCandidate(ctx context.Context, tenant, version string, expected int64, policy ports.CandidatePolicy) (int64, error) {
 	if tenant == "" || !validUUID.MatchString(version) || expected < 0 || policy.RetainUntil.IsZero() || policy.ExpiresAt.IsZero() {
 		return 0, ports.ErrRecoveryInvalid
@@ -388,7 +389,8 @@ func validateFinish(ctx context.Context, tx pgx.Tx, op ports.RecoveryOperation, 
 	return nil
 }
 
-// Missing paths are distinct from tombstones. New paths start at generation zero.
+// PathState distinguishes a missing path from a tombstone. A new path starts
+// at generation zero.
 func (c *Coordinator) PathState(ctx context.Context, tenant, destination string) (ports.RecoveryPath, error) {
 	var path ports.RecoveryPath
 	err := c.pool.QueryRow(ctx, `SELECT p.generation,p.epoch,p.tombstone,
