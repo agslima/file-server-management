@@ -2,7 +2,6 @@ package gcs
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -54,12 +53,6 @@ func normalizePath(p string) string {
 	return p
 }
 
-func randHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 func (g *GCSStorage) CreateFolder(ctx context.Context, path string) error {
 	// Create a zero-byte placeholder object ending with "/"
 	key := g.key(strings.TrimSuffix(path, "/") + "/")
@@ -71,29 +64,17 @@ func (g *GCSStorage) CreateFolder(ctx context.Context, path string) error {
 }
 
 func (g *GCSStorage) AtomicWrite(ctx context.Context, path string, r io.Reader) error {
-	finalKey := g.key(path)
-	tmpKey := finalKey + ".tmp-" + randHex(8)
-
-	// upload tmp
-	tw := g.client.Bucket(g.bucket).Object(tmpKey).NewWriter(ctx)
-	if _, err := io.Copy(tw, r); err != nil {
-		_ = tw.Close()
+	// A successful writer Close commits the complete object. Cancel rather
+	// than finalize a partial upload if reading the source fails.
+	writeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := g.client.Bucket(g.bucket).Object(g.key(path)).NewWriter(writeCtx)
+	if _, err := io.Copy(w, r); err != nil {
+		cancel()
+		_ = w.Close()
 		return err
 	}
-	if err := tw.Close(); err != nil {
-		return err
-	}
-
-	// copy to final
-	src := g.client.Bucket(g.bucket).Object(tmpKey)
-	dst := g.client.Bucket(g.bucket).Object(finalKey)
-	if _, err := dst.CopierFrom(src).Run(ctx); err != nil {
-		return err
-	}
-
-	// best-effort delete tmp
-	_ = src.Delete(ctx)
-	return nil
+	return w.Close()
 }
 
 func (g *GCSStorage) Move(ctx context.Context, src, dst string) error {

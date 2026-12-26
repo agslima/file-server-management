@@ -3,6 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,10 @@ type staticScanner struct {
 	result ports.MalwareScanResult
 }
 
-func (s staticScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (s staticScanner) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	return s.result, nil
 }
 

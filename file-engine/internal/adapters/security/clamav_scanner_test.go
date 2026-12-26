@@ -1,8 +1,9 @@
 package security
 
 import (
-	"context"
+	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -122,20 +123,21 @@ func TestClamAVScannerReturnsCleanAndInfected(t *testing.T) {
 			}
 			go func(c net.Conn) {
 				defer func() { _ = c.Close() }()
-				buf := make([]byte, 1024)
-				n, _ := c.Read(buf)
-				req := string(buf[:n])
-				if strings.Contains(req, "eicar") {
-					_, _ = c.Write([]byte("/quarantine/acme/eicar.txt: Eicar-Test-Signature FOUND\x00"))
+				content, err := readTestScanStream(c)
+				if err != nil {
 					return
 				}
-				_, _ = c.Write([]byte("/quarantine/acme/clean.txt: OK\x00"))
+				if string(content) == "bad" {
+					_, _ = c.Write([]byte("stream: Test-Signature FOUND\x00"))
+					return
+				}
+				_, _ = c.Write([]byte("stream: OK\x00"))
 			}(conn)
 		}
 	}()
 
 	scanner := NewClamAVScanner(ln.Addr().String(), 500*time.Millisecond)
-	clean, err := scanner.Scan(context.Background(), "/quarantine/acme/clean.txt")
+	clean, err := scanner.Scan(t.Context(), "/quarantine/acme/eicar.txt", strings.NewReader("ok"))
 	if err != nil {
 		t.Fatalf("clean scan error: %v", err)
 	}
@@ -143,11 +145,67 @@ func TestClamAVScannerReturnsCleanAndInfected(t *testing.T) {
 		t.Fatalf("expected clean status, got %+v", clean)
 	}
 
-	dirty, err := scanner.Scan(context.Background(), "/quarantine/acme/eicar.txt")
+	dirty, err := scanner.Scan(t.Context(), "/quarantine/acme/ordinary.txt", strings.NewReader("bad"))
 	if err != nil {
 		t.Fatalf("dirty scan error: %v", err)
 	}
 	if dirty.Status != ports.MalwareStatusInfected {
 		t.Fatalf("expected infected status, got %+v", dirty)
+	}
+}
+
+func readTestScanStream(r io.Reader) ([]byte, error) {
+	command := make([]byte, len("zINSTREAM\x00"))
+	if _, err := io.ReadFull(r, command); err != nil {
+		return nil, err
+	}
+	if string(command) != "zINSTREAM\x00" {
+		return nil, io.ErrUnexpectedEOF
+	}
+	var content []byte
+	for {
+		var header [4]byte
+		if _, err := io.ReadFull(r, header[:]); err != nil {
+			return nil, err
+		}
+		n := binary.BigEndian.Uint32(header[:])
+		if n == 0 {
+			return content, nil
+		}
+		if n > 32*1024 {
+			return nil, io.ErrUnexpectedEOF
+		}
+		buf := make([]byte, n)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		content = append(content, buf...)
+	}
+}
+
+func TestClamAVRejectsMalformedStreamVerdicts(t *testing.T) {
+	for _, response := range []string{"stream: OK", "other: OK\x00", "stream: NOT OK\x00", "INSTREAM size limit exceeded. ERROR\x00"} {
+		t.Run(response, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ln.Close() }()
+			go func() {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer func() { _ = c.Close() }()
+				if _, err := readTestScanStream(c); err == nil {
+					_, _ = c.Write([]byte(response))
+				}
+			}()
+			scanner := NewClamAVScanner(ln.Addr().String(), time.Second)
+			result, err := scanner.Scan(t.Context(), "/ignored", strings.NewReader("payload"))
+			if err == nil || result.Status == ports.MalwareStatusClean {
+				t.Fatalf("unexpected clean verdict: %+v, %v", result, err)
+			}
+		})
 	}
 }

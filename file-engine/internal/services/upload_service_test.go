@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,13 +17,19 @@ import (
 
 type scannerStub struct{ result ports.MalwareScanResult }
 
-func (s scannerStub) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (s scannerStub) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	return s.result, nil
 }
 
 type flakyScanner struct{ calls int }
 
-func (s *flakyScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (s *flakyScanner) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	s.calls++
 	if s.calls < 3 {
 		return ports.MalwareScanResult{}, errors.New("scanner unavailable")
@@ -32,14 +39,20 @@ func (s *flakyScanner) Scan(context.Context, string) (ports.MalwareScanResult, e
 
 type alwaysFailScanner struct{}
 
-func (alwaysFailScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (alwaysFailScanner) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	return ports.MalwareScanResult{}, errors.New("scanner down")
 }
 
-type failMoveStorage struct{ *localstorage.LocalStorage }
+type failPublishStorage struct{ *localstorage.LocalStorage }
 
-func (f failMoveStorage) Move(context.Context, string, string) error {
-	return errors.New("move failed")
+func (f failPublishStorage) AtomicWrite(ctx context.Context, path string, r io.Reader) error {
+	if strings.HasPrefix(path, "/tenants/") {
+		return errors.New("publication failed")
+	}
+	return f.LocalStorage.AtomicWrite(ctx, path, r)
 }
 
 func TestUploadServiceStagesScansAndCommits(t *testing.T) {
@@ -83,7 +96,10 @@ type restoreVerdictScanner struct {
 	path   string
 }
 
-func (s *restoreVerdictScanner) Scan(_ context.Context, path string) (ports.MalwareScanResult, error) {
+func (s *restoreVerdictScanner) Scan(_ context.Context, path string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	s.calls++
 	s.path = path
 	return s.result, s.err
@@ -216,7 +232,10 @@ func assertRestoreEvent(t *testing.T, svc *UploadService, path string, tc restor
 
 type restoreScanFunc func(context.Context, string) (ports.MalwareScanResult, error)
 
-func (scan restoreScanFunc) Scan(ctx context.Context, path string) (ports.MalwareScanResult, error) {
+func (scan restoreScanFunc) Scan(ctx context.Context, path string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	return scan(ctx, path)
 }
 
@@ -303,19 +322,21 @@ func checkStaleRestore(t *testing.T, change string) {
 	assertRestoreStorage(t, svc, seed.Path, seed.StagePath, false)
 }
 
-type pausedMoveStorage struct {
+type pausedPublishStorage struct {
 	*localstorage.LocalStorage
 	resume chan struct{}
 }
 
-func (st pausedMoveStorage) Move(ctx context.Context, src, dst string) error {
-	<-st.resume
-	return st.LocalStorage.Move(ctx, src, dst)
+func (st pausedPublishStorage) AtomicWrite(ctx context.Context, path string, r io.Reader) error {
+	if strings.HasPrefix(path, "/tenants/") {
+		<-st.resume
+	}
+	return st.LocalStorage.AtomicWrite(ctx, path, r)
 }
 
 func TestDeleteWaitsForRestoreCommit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		st := pausedMoveStorage{localstorage.New(t.TempDir()), make(chan struct{})}
+		st := pausedPublishStorage{localstorage.New(t.TempDir()), make(chan struct{})}
 		svc := NewUploadService(st, scannerStub{}, UploadPolicy{RequireCleanScan: true})
 		seed := quarantineForRestore(t, svc, "payload")
 		svc.scanner = scannerStub{result: ports.MalwareScanResult{Status: ports.MalwareStatusClean}}
@@ -357,12 +378,12 @@ func TestUploadServiceQuotaLimit(t *testing.T) {
 	}
 }
 
-func TestUploadServiceAtomicCommitOnMoveError(t *testing.T) {
+func TestUploadServiceAtomicCommitOnPublishError(t *testing.T) {
 	base := localstorage.New(t.TempDir())
-	svc := NewUploadService(failMoveStorage{base}, scannerStub{result: ports.MalwareScanResult{Status: ports.MalwareStatusClean}}, UploadPolicy{MaxObjectSizeBytes: 20, TenantQuotaBytes: 100, RequestTimeout: time.Second})
+	svc := NewUploadService(failPublishStorage{base}, scannerStub{result: ports.MalwareScanResult{Status: ports.MalwareStatusClean}}, UploadPolicy{MaxObjectSizeBytes: 20, TenantQuotaBytes: 100, RequestTimeout: time.Second})
 	_, err := svc.Upload(context.Background(), "/tenants/acme/docs/a.txt", []byte("abc"))
 	if err == nil {
-		t.Fatalf("expected move failure")
+		t.Fatalf("expected publication failure")
 	}
 }
 
@@ -675,4 +696,125 @@ func TestUploadServiceGovernanceDriftDetection(t *testing.T) {
 	if !effective.DriftDetected || effective.SourceVersion != "source-v1" {
 		t.Fatalf("expected effective policy drift metadata, got %+v", effective)
 	}
+}
+
+type contentScanFunc func(context.Context, string, io.Reader) (ports.MalwareScanResult, error)
+
+func (f contentScanFunc) Scan(ctx context.Context, path string, content io.Reader) (ports.MalwareScanResult, error) {
+	return f(ctx, path, content)
+}
+
+type tamperedStageStorage struct{ *localstorage.LocalStorage }
+
+func (st tamperedStageStorage) AtomicWrite(ctx context.Context, path string, r io.Reader) error {
+	if err := st.LocalStorage.AtomicWrite(ctx, path, r); err != nil {
+		return err
+	}
+	if strings.HasPrefix(path, "/quarantine/") {
+		return st.LocalStorage.AtomicWrite(ctx, path, strings.NewReader("tampered"))
+	}
+	return nil
+}
+
+func TestContentIdentityBindingRejectsChangedStage(t *testing.T) {
+	for _, operation := range []string{"upload", "restore", "retry"} {
+		t.Run(operation, func(t *testing.T) {
+			ctx := t.Context()
+			st := localstorage.New(t.TempDir())
+			calls := 0
+			scanner := contentScanFunc(func(context.Context, string, io.Reader) (ports.MalwareScanResult, error) {
+				calls++
+				return ports.MalwareScanResult{Status: ports.MalwareStatusClean}, nil
+			})
+			policy := UploadPolicy{RequireCleanScan: true, ScanRetryAttempts: 1}
+			var svc *UploadService
+			var meta UploadMetadata
+			var err error
+			if operation == "upload" {
+				svc = NewUploadService(tamperedStageStorage{st}, scanner, policy)
+				meta, err = svc.Upload(ctx, "/tenants/acme/docs/restore.txt", []byte("original"))
+			} else {
+				svc = NewUploadService(st, alwaysFailScanner{}, policy)
+				meta = quarantineForRestore(t, svc, "original")
+				if err = st.AtomicWrite(ctx, meta.StagePath, strings.NewReader("tampered")); err != nil {
+					t.Fatal(err)
+				}
+				svc.scanner = scanner
+				if operation == "restore" {
+					_, err = svc.RestoreQuarantinedObject(ctx, "operator", meta.Path, false)
+				} else {
+					_, err = svc.RetryScanDLQ(ctx, svc.ListScanDLQ(false)[0].ID)
+				}
+			}
+			if err == nil || calls != 0 {
+				t.Fatalf("changed stage was eligible for scan/publication: calls=%d err=%v", calls, err)
+			}
+			assertRestoreStorage(t, svc, meta.Path, meta.StagePath, false)
+		})
+	}
+}
+
+func TestContentIdentityBindingPublishesOnlyScannedSnapshot(t *testing.T) {
+	for _, operation := range []string{"upload", "restore", "retry"} {
+		t.Run(operation, func(t *testing.T) {
+			ctx := t.Context()
+			st := localstorage.New(t.TempDir())
+			policy := UploadPolicy{RequireCleanScan: true, ScanRetryAttempts: 1}
+			scanner := contentScanFunc(func(ctx context.Context, path string, content io.Reader) (ports.MalwareScanResult, error) {
+				b, err := io.ReadAll(content)
+				if err != nil || string(b) != "original" {
+					return ports.MalwareScanResult{}, errors.New("scanner did not receive original content")
+				}
+				// Simulate replacement after the scanner received the verified bytes.
+				if err := st.AtomicWrite(ctx, path, strings.NewReader("tampered")); err != nil {
+					return ports.MalwareScanResult{}, err
+				}
+				return ports.MalwareScanResult{Status: ports.MalwareStatusClean}, nil
+			})
+			svc := NewUploadService(st, alwaysFailScanner{}, policy)
+			const target = "/tenants/acme/docs/restore.txt"
+			var meta UploadMetadata
+			var err error
+			if operation == "upload" {
+				svc.scanner = scanner
+				meta, err = svc.Upload(ctx, target, []byte("original"))
+			} else {
+				seed := quarantineForRestore(t, svc, "original")
+				svc.scanner = scanner
+				if operation == "restore" {
+					meta, err = svc.RestoreQuarantinedObject(ctx, "operator", seed.Path, false)
+				} else {
+					meta, err = svc.RetryScanDLQ(ctx, svc.ListScanDLQ(false)[0].ID)
+				}
+			}
+			if err != nil || meta.ScanStatus != ports.MalwareStatusClean {
+				t.Fatalf("publication failed: %+v %v", meta, err)
+			}
+			r, err := st.Open(ctx, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = r.Close() }()
+			b, err := io.ReadAll(r)
+			if err != nil || string(b) != "original" {
+				t.Fatalf("published bytes differ from scanned bytes: %q, %v", b, err)
+			}
+			if err := svc.VerifyIntegrity(target, b); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestContentIdentityBindingRejectsIncompleteScan(t *testing.T) {
+	st := localstorage.New(t.TempDir())
+	scanner := contentScanFunc(func(context.Context, string, io.Reader) (ports.MalwareScanResult, error) {
+		return ports.MalwareScanResult{Status: ports.MalwareStatusClean}, nil
+	})
+	svc := NewUploadService(st, scanner, UploadPolicy{RequireCleanScan: true, ScanRetryAttempts: 1})
+	meta, err := svc.Upload(t.Context(), "/tenants/acme/docs/restore.txt", []byte("original"))
+	if err == nil || meta.ScanStatus != ports.MalwareStatusQuarantined {
+		t.Fatalf("incomplete scan not denied: %+v %v", meta, err)
+	}
+	assertRestoreStorage(t, svc, meta.Path, meta.StagePath, false)
 }

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +21,10 @@ import (
 
 type failScanner struct{}
 
-func (failScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (failScanner) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	return ports.MalwareScanResult{}, context.DeadlineExceeded
 }
 
@@ -227,7 +231,10 @@ type quarantineRestoreScanner struct {
 	clean bool
 }
 
-func (s *quarantineRestoreScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (s *quarantineRestoreScanner) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	s.calls++
 	if s.calls > 1 && s.clean {
 		return ports.MalwareScanResult{Status: ports.MalwareStatusClean, Engine: "rescan"}, nil

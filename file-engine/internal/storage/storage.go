@@ -11,7 +11,7 @@ import (
 // Semantics:
 // - Paths are always POSIX-like ("/a/b/c") even if backend is object storage.
 // - CreateFolder creates a logical folder (for object storage, it may create a placeholder prefix object).
-// - AtomicWrite writes content atomically: either full object exists at target, or it doesn't.
+// - AtomicWrite writes content atomically: a full object is published, and a source read failure must not replace an existing object.
 // - Move performs an atomic/consistent move when possible; for object storage it typically becomes Copy+Delete.
 // - List returns best-effort metadata (timestamps/ownership may be partial depending on backend).
 type Storage interface {
