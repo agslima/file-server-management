@@ -60,6 +60,7 @@ Legend:
 - **Roadmap (staged milestones):** [`docs/roadmap.md`](docs/roadmap.md)
 - **Setup/onboarding guide:** [`docs/setup.md`](docs/setup.md)
 - **Decisions and rationale:** [`docs/adr`](docs/adr)
+- **Proposed upload recovery:** [PostgreSQL records](docs/adr/0009-upload-recovery.md) and [operation coordination](docs/adr/0010-recovery-operations.md). The running API still uses process-local recovery state.
 
 ### **Governance & Status:**
 

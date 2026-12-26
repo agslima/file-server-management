@@ -188,6 +188,10 @@ run_claim() {
     rm -f "$tmp"
     die "CL-081: missing PostgreSQL recovery test result"
   fi
+  if [[ "$claim" == "CL-082" ]] && ! grep -q '^--- PASS: TestRecoveryOperationsPostgres ' "$tmp"; then
+    rm -f "$tmp"
+    die "CL-082: missing PostgreSQL operations test result"
+  fi
   rm -f "$tmp"
   echo "[PASS] ${claim}"
 }
@@ -322,6 +326,9 @@ export FILEENGINE_TEST_POSTGRES_DSN="${FILEENGINE_TEST_POSTGRES_DSN:-postgres://
 
 log "=== CL-081: PostgreSQL upload recovery records ==="
 run_claim "CL-081" bash -lc 'cd file-engine && go test -race -count=1 ./tests/integration -run "^TestUploadRecoveryPostgres$" -v'
+
+log "=== CL-082: PostgreSQL recovery operations and cleanup claims ==="
+run_claim "CL-082" bash -lc 'cd file-engine && go test -race -count=1 ./tests/integration -run "^TestRecoveryOperationsPostgres$" -v'
 
 log "=== CL-003: Async create-folder integration ==="
 run_claim "CL-003" bash -lc 'cd file-engine && go test ./tests/integration -run TestAsyncCreateFolderFlow -v'
