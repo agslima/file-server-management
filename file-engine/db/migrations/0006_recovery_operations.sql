@@ -94,16 +94,24 @@ $migration$;
 
 -- The original Resolve method also locks this DLQ row through UPDATE.
 -- Claimants lock it before checking resolution and inserting their owner.
+-- Keep ownership reads inside the guard. The resolver needs no coordinator
+-- grants. Bind the lookup to the triggering table's schema, never the caller's.
 CREATE OR REPLACE FUNCTION reject_owned_resolution() RETURNS trigger
-LANGUAGE plpgsql AS $guard$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $guard$
+DECLARE
+    busy BOOLEAN;
 BEGIN
-    IF EXISTS (SELECT 1 FROM recovery_operations
-               WHERE version_id = OLD.version_id AND owns_version) THEN
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.recovery_operations
+                    WHERE version_id = $1 AND owns_version)', TG_TABLE_SCHEMA)
+        INTO busy USING OLD.version_id;
+    IF busy THEN
         RAISE lock_not_available USING MESSAGE = 'recovery version already claimed';
     END IF;
     RETURN NEW;
 END
 $guard$;
+REVOKE ALL ON FUNCTION reject_owned_resolution() FROM PUBLIC;
+REVOKE ALL ON recovery_paths, recovery_candidates, recovery_operations, recovery_attempts FROM PUBLIC;
 
 CREATE OR REPLACE TRIGGER recovery_resolution_owner BEFORE UPDATE ON scan_dlq_entries
     FOR EACH ROW EXECUTE FUNCTION reject_owned_resolution();

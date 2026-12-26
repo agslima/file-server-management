@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/uploadrecovery"
@@ -32,6 +33,9 @@ func TestRecoveryOperationsPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("restricted resolver upgrade", func(t *testing.T) {
+		checkResolverUpgrade(t, ctx, string(migration))
+	})
 	recoveryExec(t, ctx, pool, string(migration))
 	f := operationFixture{
 		ctx: ctx, pool: pool, connect: connect, store: uploadrecovery.New(pool),
@@ -136,8 +140,12 @@ func (f operationFixture) ownership(t *testing.T) {
 		t.Fatalf("resolved active owner: %v", err)
 	}
 	fresh := uploadrecovery.NewCoordinator(f.connect())
-	if replay, err := fresh.Claim(f.ctx, req); err != nil || replay.ID != x.op.ID || replay.Acquired {
+	replay, err := fresh.Claim(f.ctx, req)
+	if err != nil || replay.ID != x.op.ID || replay.Acquired {
 		t.Fatalf("reacquired after reconnect: %+v %v", replay, err)
+	}
+	if err := fresh.Finish(f.ctx, replay, "uncertain"); !errors.Is(err, ports.ErrRecoveryConflict) {
+		t.Fatalf("replay authorized completion: %v", err)
 	}
 	req.TenantID = "beta"
 	if _, err := fresh.Claim(f.ctx, req); !errors.Is(err, ports.ErrRecoveryMissing) {
@@ -430,4 +438,108 @@ func (f operationFixture) precision(t *testing.T) {
 	op := f.claim(t, e, "retry")
 	recoveryReject(t, f.ctx, f.pool, "23514",
 		"UPDATE recovery_operations SET outcome='removed' WHERE id=$1::text::uuid", op.ID)
+}
+
+// Each role is private to the fixture. Only the guard function belongs to
+// the guard role. The resolver keeps exactly its pre-upgrade privileges.
+func recoveryTestRole(t *testing.T, ctx context.Context, pool *pgxpool.Pool, suffix string) string {
+	t.Helper()
+	schema := pool.Config().ConnConfig.RuntimeParams["search_path"]
+	role := pgx.Identifier{schema + suffix}.Sanitize()
+	recoveryExec(t, ctx, pool, "CREATE ROLE "+role+" NOLOGIN NOINHERIT")
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		recoveryExec(t, cleanup, pool, "DROP OWNED BY "+role+"; DROP ROLE "+role)
+	})
+	recoveryExec(t, ctx, pool, "GRANT USAGE ON SCHEMA "+pgx.Identifier{schema}.Sanitize()+" TO "+role)
+	return role
+}
+
+func checkResolverUpgrade(t *testing.T, ctx context.Context, migration string) {
+	t.Helper()
+	connect, _ := recoveryFixture(t, ctx)
+	pool := connect()
+	f := operationFixture{
+		ctx: ctx, pool: pool, store: uploadrecovery.New(pool), a: uploadrecovery.NewCoordinator(pool),
+		policy: ports.CandidatePolicy{RetainUntil: time.Unix(1, 0), ExpiresAt: time.Unix(2, 0)},
+	}
+	role := recoveryTestRole(t, ctx, pool, "_resolver")
+	recoveryExec(t, ctx, pool, `GRANT SELECT ON upload_versions, scan_dlq_entries TO `+role+`;
+		GRANT UPDATE(resolved_at,resolved_by) ON scan_dlq_entries TO `+role+`;
+		GRANT INSERT ON audit_events TO `+role+`;
+		GRANT USAGE ON SEQUENCE audit_events_id_seq TO `+role)
+	cfg := pool.Config()
+	cfg.ConnConfig.RuntimeParams["role"] = strings.Trim(role, `"`)
+	restricted, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restricted.Close()
+	resolver := uploadrecovery.New(restricted)
+	before := f.stage(t, "before", "before")
+	if err := resolver.Resolve(ctx, "acme", before.ID, "ops"); err != nil {
+		t.Fatal(err)
+	}
+
+	recoveryExec(t, ctx, pool, migration)
+	guard := recoveryTestRole(t, ctx, pool, "_guard")
+	schema := pgx.Identifier{pool.Config().ConnConfig.RuntimeParams["search_path"]}.Sanitize()
+	recoveryExec(t, ctx, pool, "GRANT CREATE ON SCHEMA "+schema+" TO "+guard+`;
+		GRANT SELECT(version_id,owns_version) ON recovery_operations TO `+guard+`;
+		ALTER FUNCTION reject_owned_resolution() OWNER TO `+guard+`;
+		REVOKE CREATE ON SCHEMA `+schema+" FROM "+guard)
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		recoveryExec(t, cleanup, pool, "ALTER FUNCTION reject_owned_resolution() OWNER TO CURRENT_USER")
+	})
+	recoveryExec(t, ctx, pool, migration)
+	for _, sql := range []string{
+		"SELECT version_id FROM recovery_operations",
+		"UPDATE recovery_operations SET outcome='uncertain' WHERE false",
+		"DELETE FROM recovery_attempts WHERE false",
+		"UPDATE recovery_candidates SET state='removed' WHERE false",
+	} {
+		recoveryReject(t, ctx, restricted, "42501", sql)
+	}
+	var privileged bool
+	if err := restricted.QueryRow(ctx, `SELECT has_function_privilege('reject_owned_resolution()', 'EXECUTE')`).Scan(&privileged); err != nil || privileged {
+		t.Fatalf("resolver can invoke guard directly: %v, %v", privileged, err)
+	}
+	f.checkRestrictedResolution(t, resolver)
+}
+
+func (f operationFixture) checkRestrictedResolution(t *testing.T, resolver *uploadrecovery.Store) {
+	t.Helper()
+	free := f.track(t, "free")
+	for range 2 {
+		if err := resolver.Resolve(f.ctx, "acme", free.ID, "ops"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owned := f.track(t, "busy")
+	op := f.claim(t, owned, "retry")
+	f.checkResolutionDenied(t, resolver, owned.ID)
+	if err := f.a.Finish(f.ctx, op, "uncertain"); err != nil {
+		t.Fatal(err)
+	}
+	f.checkResolutionDenied(t, resolver, owned.ID)
+	var total, matching int
+	err := f.pool.QueryRow(f.ctx, `SELECT count(*),count(*) FILTER (WHERE metadata->>'dlq_id'=$1)
+		FROM audit_events WHERE event_type='upload.dlq_resolved' AND correlation_id IN ('free','busy')`, free.ID).Scan(&total, &matching)
+	if err != nil || total != 1 || matching != 1 {
+		t.Fatalf("resolution events: %d total, %d matching, %v", total, matching, err)
+	}
+}
+
+func (f operationFixture) checkResolutionDenied(t *testing.T, resolver *uploadrecovery.Store, id string) {
+	t.Helper()
+	if err := resolver.Resolve(f.ctx, "acme", id, "ops"); !errors.Is(err, ports.ErrRecoveryConflict) {
+		t.Fatalf("resolution with outstanding owner: %v", err)
+	}
+	entry, err := resolver.Lookup(f.ctx, "acme", id)
+	if err != nil || entry.ResolvedAt != nil {
+		t.Fatalf("unexpected resolution: %+v, %v", entry, err)
+	}
 }

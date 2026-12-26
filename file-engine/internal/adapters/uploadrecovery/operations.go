@@ -1,18 +1,17 @@
 package uploadrecovery
 
 import (
-import (
-    "context"
-    "errors"
-    "fmt"
-    "strings"
-    "time"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
 
-    "github.com/jackc/pgx/v5"
-    "github.com/jackc/pgx/v5/pgconn"
-    "github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
-    "github.com/agslima/file-server-management/file-engine/internal/app/ports"
+	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 )
 
 type Coordinator struct {
@@ -152,13 +151,12 @@ func ensureIdle(ctx context.Context, tx pgx.Tx, version string) error {
 	}
 	return nil
 }
+
 func (c *Coordinator) Claim(ctx context.Context, req ports.RecoveryRequest) (ports.RecoveryOperation, error) {
-    var op ports.RecoveryOperation
-    if req.TenantID == "" || strings.TrimSpace(req.ActorID) == "" || strings.TrimSpace(req.ReplayKey) == "" ||
-        !validUUID.MatchString(req.VersionID) || req.Generation < 1 ||
-        (req.Action != "retry" && req.Action != "restore" && req.Action != "cancel" && req.Action != "expire" && req.Action != "cleanup") {
-        return op, ports.ErrRecoveryInvalid
-    }
+	var op ports.RecoveryOperation
+	if req.TenantID == "" || strings.TrimSpace(req.ActorID) == "" || strings.TrimSpace(req.ReplayKey) == "" ||
+		!validUUID.MatchString(req.VersionID) || req.Generation < 1 {
+		return op, ports.ErrRecoveryInvalid
 	}
 	switch req.Action {
 	case "retry", "restore", "cancel", "expire", "cleanup":

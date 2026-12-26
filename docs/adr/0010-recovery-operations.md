@@ -21,6 +21,13 @@ and known policy. Keep all scanner, network and storage calls outside locks.
 Authorize every action and replay at the service boundary. The coordinator
 assumes participating writers and restricted database roles.
 
+The history trigger protects receipt identity and permitted outcome changes.
+Only the coordinator checks the clean attempt, updates candidate state and
+writes the primary completion audit in one transaction. Give operation and
+candidate writes only to the trusted coordinator identity. Never share its
+credentials with resolvers, independent sweepers or reporting jobs. A replay
+receipt cannot authorize Finish. Never reconstruct Acquired from client input.
+
 1. Track only a sealed scanner failure. Use the expected generation recorded
    by the caller before its work began. Never refresh a stale expectation to
    force an installation. Lock the tenant and path row before changing the
@@ -77,6 +84,37 @@ TestRecoveryOperationsPostgres exercises these boundaries with separate
 pools, reconnect, replay, competing actions, forged epochs, protected states,
 audit failure and an unrelated locked path. The ledger requires an actual
 race-enabled pass. This is a bounded argument, with no model-checking claim.
+
+## Restricted database roles
+
+Use a trusted schema without runtime CREATE access. Provision a fresh
+dedicated owner once, for example `CREATE ROLE recovery_guard NOLOGIN NOINHERIT;`.
+Give no runtime role membership in it. Check effective grants, including
+inherited roles and default privileges. Only trusted migration administrators
+may assume the owner role, replace triggers or create objects in this schema.
+
+After 0005, run the following from the repository root against the intended
+database as the migration administrator. Substitute the deployed schema and
+owner names. The administrator must be able to transfer function ownership
+and replace the guard on replay.
+
+```sh
+psql -X -v recovery_schema=public -v guard_role=recovery_guard \
+  -f file-engine/db/install_recovery_operations.sql
+```
+
+The installer applies 0006 and transfers the security-definer guard in one
+transaction. It grants schema usage and SELECT on version_id and owns_version
+only, with temporary CREATE for ownership transfer. Running the migration
+alone as a privileged account leaves that account as the initial function
+owner. Use the installer for production upgrades and replays. Verify the
+owner and the resolver's effective privileges before enabling writers.
+The resolver retains its 0005 grants and needs no access to the four new
+tables. Revoke any direct or inherited grants outside this contract.
+
+The CL-082 restricted-role test requires an isolated PostgreSQL 16 test
+administrator able to create temporary roles, assume them and transfer
+function ownership. Never grant these privileges to application users.
 
 ## Deployment and remaining risks
 
