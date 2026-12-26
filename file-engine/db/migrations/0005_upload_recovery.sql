@@ -1,10 +1,13 @@
 -- Replayed by cmd/migrate. Refuse unrelated pre-existing tables instead of
 -- silently accepting them via CREATE TABLE IF NOT EXISTS.
 DO $migration$
+DECLARE
+    versions_table CONSTANT REGCLASS := to_regclass('upload_versions');
+    dlq_table CONSTANT REGCLASS := to_regclass('scan_dlq_entries');
 BEGIN
-    IF to_regclass('upload_versions') IS NOT NULL OR to_regclass('scan_dlq_entries') IS NOT NULL THEN
-        IF obj_description(to_regclass('upload_versions'), 'pg_class') IS DISTINCT FROM 'fsm.upload_versions.0005'
-           OR obj_description(to_regclass('scan_dlq_entries'), 'pg_class') IS DISTINCT FROM 'fsm.scan_dlq_entries.0005' THEN
+    IF versions_table IS NOT NULL OR dlq_table IS NOT NULL THEN
+        IF obj_description(versions_table, 'pg_class') IS DISTINCT FROM 'fsm.upload_versions.0005'
+           OR obj_description(dlq_table, 'pg_class') IS DISTINCT FROM 'fsm.scan_dlq_entries.0005' THEN
             RAISE EXCEPTION 'unexpected or incomplete upload recovery schema';
         END IF;
         RETURN;
@@ -64,7 +67,7 @@ CREATE OR REPLACE FUNCTION guard_upload_recovery() RETURNS trigger
 LANGUAGE plpgsql AS $guard$
 BEGIN
     IF TG_OP = 'UPDATE' THEN
-        IF TG_TABLE_NAME = 'upload_versions' THEN
+        IF TG_ARGV[0] = 'seal' THEN
             IF OLD.sealed_at IS NULL AND NEW.sealed_at IS NOT NULL
                AND ROW(OLD.version_id, OLD.tenant_id, OLD.operation_id, OLD.actor_id, OLD.destination,
                        OLD.storage_namespace, OLD.policy_revision, OLD.created_at)
@@ -73,7 +76,7 @@ BEGIN
                        NEW.storage_namespace, NEW.policy_revision, NEW.created_at) THEN
                 RETURN NEW;
             END IF;
-        ELSIF TG_TABLE_NAME = 'scan_dlq_entries' THEN
+        ELSIF TG_ARGV[0] = 'resolve' THEN
             IF OLD.resolved_at IS NULL AND NEW.resolved_at IS NOT NULL
                AND ROW(OLD.id, OLD.tenant_id, OLD.version_id, OLD.sha256, OLD.attempts, OLD.error_code, OLD.created_at)
                  IS NOT DISTINCT FROM
@@ -82,20 +85,21 @@ BEGIN
             END IF;
         END IF;
     END IF;
-    RAISE EXCEPTION 'invalid upload recovery transition' USING ERRCODE = '23514';
+    RAISE check_violation USING MESSAGE = 'invalid upload recovery transition';
 END
 $guard$;
 
 CREATE OR REPLACE TRIGGER upload_version_immutable BEFORE UPDATE OR DELETE ON upload_versions
-    FOR EACH ROW EXECUTE FUNCTION guard_upload_recovery();
+    FOR EACH ROW EXECUTE FUNCTION guard_upload_recovery('seal');
 CREATE OR REPLACE TRIGGER scan_dlq_immutable BEFORE UPDATE OR DELETE ON scan_dlq_entries
-    FOR EACH ROW EXECUTE FUNCTION guard_upload_recovery();
+    FOR EACH ROW EXECUTE FUNCTION guard_upload_recovery('resolve');
 
 -- Keep the primary event in the statement transaction, including when the
 -- client disconnects. No event is emitted for an idempotent no-op.
 CREATE OR REPLACE FUNCTION audit_upload_recovery() RETURNS trigger
 LANGUAGE plpgsql AS $audit$
 DECLARE
+    is_insert CONSTANT BOOLEAN := TG_OP = 'INSERT';
     v upload_versions%ROWTYPE;
     event_name TEXT;
     principal TEXT;
@@ -103,18 +107,18 @@ DECLARE
 BEGIN
     IF TG_TABLE_NAME = 'upload_versions' THEN
         v := NEW;
-        IF TG_OP = 'INSERT' AND v.sealed_at IS NOT NULL THEN
-            RAISE EXCEPTION 'upload intent must precede sealing' USING ERRCODE = '23514';
+        IF is_insert AND v.sealed_at IS NOT NULL THEN
+            RAISE check_violation USING MESSAGE = 'upload intent must precede sealing';
         END IF;
-        event_name := CASE WHEN TG_OP = 'INSERT' THEN 'upload.intent' ELSE 'upload.sealed' END;
+        event_name := CASE WHEN is_insert THEN 'upload.intent' ELSE 'upload.sealed' END;
         principal := v.actor_id;
     ELSE
-        IF TG_OP = 'INSERT' AND NEW.resolved_at IS NOT NULL THEN
-            RAISE EXCEPTION 'new scan failure must be unresolved' USING ERRCODE = '23514';
+        IF is_insert AND NEW.resolved_at IS NOT NULL THEN
+            RAISE check_violation USING MESSAGE = 'new scan failure must be unresolved';
         END IF;
         SELECT * INTO STRICT v FROM upload_versions
             WHERE tenant_id = NEW.tenant_id AND version_id = NEW.version_id AND sha256 = NEW.sha256;
-        event_name := CASE WHEN TG_OP = 'INSERT' THEN 'upload.quarantined' ELSE 'upload.dlq_resolved' END;
+        event_name := CASE WHEN is_insert THEN 'upload.quarantined' ELSE 'upload.dlq_resolved' END;
         principal := coalesce(NEW.resolved_by, v.actor_id);
         details := jsonb_build_object('dlq_id', 'scan-dlq-' || NEW.id::text,
             'attempts', NEW.attempts, 'error_code', NEW.error_code);

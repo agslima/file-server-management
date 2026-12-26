@@ -16,6 +16,7 @@ import (
 
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/uploadrecovery"
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
+	"github.com/agslima/file-server-management/file-engine/internal/identity"
 )
 
 // A private schema lets independent sessions see the same rows without touching
@@ -119,42 +120,11 @@ func TestUploadRecoveryPostgres(t *testing.T) {
 	}
 
 	t.Run("identity", func(t *testing.T) {
-		other := intent
-		other.Destination = "/tenants/acme/other/test.bin"
-		if _, err := a.BeginUpload(ctx, other); !errors.Is(err, ports.ErrRecoveryConflict) {
-			t.Fatalf("retargeted operation: %v", err)
-		}
-		for _, target := range []string{"/tenants/beta/x", "/tenants/acme/../x", "/tenants/acme//x"} {
-			other.Destination = target
-			if _, err := a.BeginUpload(ctx, other); !errors.Is(err, ports.ErrRecoveryInvalid) {
-				t.Fatalf("accepted target %q: %v", target, err)
-			}
-		}
-		if err := a.Seal(ctx, "acme", v.VersionID, 42, digest); err != nil {
-			t.Fatal(err)
-		}
-		if err := a.Seal(ctx, "acme", v.VersionID, 43, digest); !errors.Is(err, ports.ErrRecoveryConflict) {
-			t.Fatalf("replaced seal: %v", err)
-		}
-		if _, err := a.Quarantine(ctx, "acme", v.VersionID, strings.Repeat("b", 64), failure); !errors.Is(err, ports.ErrRecoveryMissing) {
-			t.Fatalf("wrong checksum: %v", err)
-		}
-		recoveryReject(t, ctx, first, "23514", "UPDATE upload_versions SET destination='/tenants/acme/other'")
-		recoveryReject(t, ctx, first, "23503", `INSERT INTO scan_dlq_entries
-			(tenant_id, version_id, sha256, attempts, error_code)
-			SELECT 'beta', version_id, sha256, 1, 'timeout' FROM upload_versions`)
+		checkRecoveryIdentity(t, ctx, first, v, digest, failure)
 	})
 
 	t.Run("audit rollback", func(t *testing.T) {
-		recoveryExec(t, ctx, first, "ALTER TABLE audit_events ADD CONSTRAINT inject_failure CHECK (event_type <> 'upload.quarantined')")
-		if _, err := a.Quarantine(ctx, "acme", v.VersionID, digest, failure); err == nil {
-			t.Fatal("acknowledged unaudited quarantine")
-		}
-		recoveryExec(t, ctx, first, "ALTER TABLE audit_events DROP CONSTRAINT inject_failure")
-		entries, err := a.ListOpen(ctx, "acme", 10)
-		if err != nil || len(entries) != 0 {
-			t.Fatalf("partial DLQ after rollback: %+v, %v", entries, err)
-		}
+		checkQuarantineRollback(t, ctx, first, v.VersionID, digest, failure)
 	})
 
 	second := connect()
@@ -170,88 +140,209 @@ func TestUploadRecoveryPostgres(t *testing.T) {
 	second.Close()
 	third := connect()
 	recoveryExec(t, ctx, third, migration)
-	c := uploadrecovery.New(third)
 
 	t.Run("reconnect and tenant isolation", func(t *testing.T) {
-		replay, err := c.BeginUpload(ctx, intent)
-		if err != nil || !reflect.DeepEqual(replay, original.Version) {
-			t.Fatalf("reopened intent: %+v, %v", replay, err)
-		}
-		conflict := failure
-		conflict.Attempts++
-		if _, err := c.Quarantine(ctx, "acme", v.VersionID, digest, conflict); !errors.Is(err, ports.ErrRecoveryConflict) {
-			t.Fatalf("conflicting failure replay: %v", err)
-		}
-		got, err := c.Lookup(ctx, "acme", original.ID)
-		if err != nil || !reflect.DeepEqual(got, original) {
-			t.Fatalf("reopened entry: %+v, %v", got, err)
-		}
-		if _, err := c.Lookup(ctx, "beta", original.ID); !errors.Is(err, ports.ErrRecoveryMissing) {
-			t.Fatalf("foreign lookup: %v", err)
-		}
-		if err := c.Resolve(ctx, "beta", original.ID, "other"); !errors.Is(err, ports.ErrRecoveryMissing) {
-			t.Fatalf("foreign resolution: %v", err)
-		}
-		if _, err := c.Lookup(ctx, "acme", "scan-dlq-1"); !errors.Is(err, ports.ErrRecoveryInvalid) {
-			t.Fatalf("accepted numeric ID: %v", err)
-		}
-		other := intent
-		other.TenantID, other.Destination = "beta", "/tenants/beta/other/test.bin"
-		newVersion, err := c.BeginUpload(ctx, other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := c.Seal(ctx, "beta", newVersion.VersionID, 42, digest); err != nil {
-			t.Fatal(err)
-		}
-		next, err := c.Quarantine(ctx, "beta", newVersion.VersionID, digest, failure)
-		if err != nil || next.ID == original.ID || next.Version.StagePath == v.StagePath {
-			t.Fatalf("ID reused: %+v, %v", next, err)
-		}
-		entries, err := c.ListOpen(ctx, "acme", 10)
-		if err != nil || len(entries) != 1 || entries[0].ID != original.ID {
-			t.Fatalf("tenant list: %+v, %v", entries, err)
-		}
-		recoveryReject(t, ctx, third, "23514", "UPDATE scan_dlq_entries SET id=gen_random_uuid()")
-		recoveryReject(t, ctx, third, "23514", "DELETE FROM scan_dlq_entries")
+		checkRecoveryReplay(t, ctx, third, original)
+		checkRecoveryIsolation(t, ctx, third, original)
 	})
 
 	t.Run("resolution survives replay", func(t *testing.T) {
-		recoveryExec(t, ctx, third, "ALTER TABLE audit_events ADD CONSTRAINT fail_resolve CHECK (event_type <> 'upload.dlq_resolved')")
-		if err := c.Resolve(ctx, "acme", original.ID, "ops"); err == nil {
-			t.Fatal("acknowledged unaudited resolution")
-		}
-		recoveryExec(t, ctx, third, "ALTER TABLE audit_events DROP CONSTRAINT fail_resolve")
-		if entry, err := c.Lookup(ctx, "acme", original.ID); err != nil || entry.ResolvedAt != nil {
-			t.Fatalf("partial resolution: %+v, %v", entry, err)
-		}
-		if err := c.Resolve(ctx, "acme", original.ID, "ops"); err != nil {
-			t.Fatal(err)
-		}
+		checkResolutionCommit(t, ctx, third, original.ID)
 		third.Close()
-		fourth := connect()
-		d := uploadrecovery.New(fourth)
-		if err := d.Resolve(ctx, "acme", original.ID, "ops"); err != nil {
-			t.Fatal(err)
+		checkResolutionReplay(t, ctx, connect(), original)
+	})
+}
+
+func checkRecoveryIdentity(t *testing.T, ctx context.Context, pool *pgxpool.Pool, v ports.UploadVersion, digest string, failure ports.ScanFailure) {
+	t.Helper()
+	wrongDigest := strings.Repeat("b", 64)
+	store := uploadrecovery.New(pool)
+	other := v.UploadIntent
+	other.Destination = "/tenants/acme/other/test.bin"
+	if _, err := store.BeginUpload(ctx, other); !errors.Is(err, ports.ErrRecoveryConflict) {
+		t.Fatalf("retargeted operation: %v", err)
+	}
+	for _, target := range []string{"/tenants/beta/x", "/tenants/acme/../x", "/tenants/acme//x"} {
+		other.Destination = target
+		if _, err := store.BeginUpload(ctx, other); !errors.Is(err, ports.ErrRecoveryInvalid) {
+			t.Fatalf("accepted target %q: %v", target, err)
 		}
-		got, err := d.Quarantine(ctx, "acme", v.VersionID, digest, failure)
-		if err != nil || got.ID != original.ID || got.ResolvedAt == nil || got.ResolvedBy != "ops" {
-			t.Fatalf("replayed resolution: %+v, %v", got, err)
-		}
-		entries, err := d.ListOpen(ctx, "acme", 10)
-		if err != nil || len(entries) != 0 {
-			t.Fatalf("resolved entry still open: %+v, %v", entries, err)
-		}
-		var count int
-		err = fourth.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE correlation_id = $1
+	}
+	if err := store.Seal(ctx, "acme", v.VersionID, 42, digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Seal(ctx, "acme", v.VersionID, 43, digest); !errors.Is(err, ports.ErrRecoveryConflict) {
+		t.Fatalf("replaced seal: %v", err)
+	}
+	if _, err := store.Quarantine(ctx, "acme", v.VersionID, wrongDigest, failure); !errors.Is(err, ports.ErrRecoveryConflict) {
+		t.Fatalf("wrong checksum before quarantine: %v", err)
+	}
+	if _, err := store.Quarantine(ctx, "beta", v.VersionID, wrongDigest, failure); !errors.Is(err, ports.ErrRecoveryMissing) {
+		t.Fatalf("other tenant's sealed version: %v", err)
+	}
+	if _, err := store.Quarantine(ctx, "acme", "00000000-0000-0000-0000-000000000000", wrongDigest, failure); !errors.Is(err, ports.ErrRecoveryMissing) {
+		t.Fatalf("absent version: %v", err)
+	}
+	recoveryReject(t, ctx, pool, "23514", "UPDATE upload_versions SET destination='/tenants/acme/other'")
+	recoveryReject(t, ctx, pool, "23503", `INSERT INTO scan_dlq_entries
+			(tenant_id, version_id, sha256, attempts, error_code)
+			SELECT 'beta', version_id, sha256, 1, 'timeout' FROM upload_versions`)
+}
+
+func checkQuarantineRollback(t *testing.T, ctx context.Context, pool *pgxpool.Pool, versionID, digest string, failure ports.ScanFailure) {
+	t.Helper()
+	store := uploadrecovery.New(pool)
+	recoveryExec(t, ctx, pool, "ALTER TABLE audit_events ADD CONSTRAINT inject_failure CHECK (event_type <> 'upload.quarantined')")
+	if _, err := store.Quarantine(ctx, "acme", versionID, digest, failure); err == nil {
+		t.Fatal("acknowledged unaudited quarantine")
+	}
+	recoveryExec(t, ctx, pool, "ALTER TABLE audit_events DROP CONSTRAINT inject_failure")
+	entries, err := store.ListOpen(ctx, "acme", 10)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("partial DLQ after rollback: %+v, %v", entries, err)
+	}
+}
+
+func checkRecoveryReplay(t *testing.T, ctx context.Context, pool *pgxpool.Pool, original ports.RecoveryEntry) {
+	t.Helper()
+	wrongDigest := strings.Repeat("b", 64)
+	v := original.Version
+	store := uploadrecovery.New(pool)
+	replay, err := store.BeginUpload(ctx, v.UploadIntent)
+	if err != nil || !reflect.DeepEqual(replay, original.Version) {
+		t.Fatalf("reopened intent: %+v, %v", replay, err)
+	}
+	if _, err := store.Quarantine(ctx, "acme", v.VersionID, wrongDigest, original.ScanFailure); !errors.Is(err, ports.ErrRecoveryConflict) {
+		t.Fatalf("wrong checksum after quarantine: %v", err)
+	}
+	conflict := original.ScanFailure
+	conflict.Attempts++
+	if _, err := store.Quarantine(ctx, "acme", v.VersionID, v.SHA256, conflict); !errors.Is(err, ports.ErrRecoveryConflict) {
+		t.Fatalf("conflicting failure replay: %v", err)
+	}
+	got, err := store.Lookup(ctx, "acme", original.ID)
+	if err != nil || !reflect.DeepEqual(got, original) {
+		t.Fatalf("reopened entry: %+v, %v", got, err)
+	}
+}
+
+func checkRecoveryIsolation(t *testing.T, ctx context.Context, pool *pgxpool.Pool, original ports.RecoveryEntry) {
+	t.Helper()
+	digest := original.Version.SHA256
+	store := uploadrecovery.New(pool)
+	if _, err := store.Lookup(ctx, "beta", original.ID); !errors.Is(err, ports.ErrRecoveryMissing) {
+		t.Fatalf("foreign lookup: %v", err)
+	}
+	if err := store.Resolve(ctx, "beta", original.ID, "other"); !errors.Is(err, ports.ErrRecoveryMissing) {
+		t.Fatalf("foreign resolution: %v", err)
+	}
+	if _, err := store.Lookup(ctx, "acme", "scan-dlq-1"); !errors.Is(err, ports.ErrRecoveryInvalid) {
+		t.Fatalf("accepted numeric ID: %v", err)
+	}
+	other := original.Version.UploadIntent
+	other.TenantID, other.Destination = "beta", "/tenants/beta/other/test.bin"
+	newVersion, err := store.BeginUpload(ctx, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Seal(ctx, "beta", newVersion.VersionID, 42, digest); err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.Quarantine(ctx, "beta", newVersion.VersionID, digest, original.ScanFailure)
+	if err != nil || next.ID == original.ID || next.Version.StagePath == original.Version.StagePath {
+		t.Fatalf("ID reused: %+v, %v", next, err)
+	}
+	entries, err := store.ListOpen(ctx, "acme", 10)
+	if err != nil || len(entries) != 1 || entries[0].ID != original.ID {
+		t.Fatalf("tenant list: %+v, %v", entries, err)
+	}
+	recoveryReject(t, ctx, pool, "23514", "UPDATE scan_dlq_entries SET id=gen_random_uuid()")
+	recoveryReject(t, ctx, pool, "23514", "DELETE FROM scan_dlq_entries")
+}
+
+func checkResolutionCommit(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id string) {
+	t.Helper()
+	store := uploadrecovery.New(pool)
+	recoveryExec(t, ctx, pool, "ALTER TABLE audit_events ADD CONSTRAINT fail_resolve CHECK (event_type <> 'upload.dlq_resolved')")
+	if err := store.Resolve(ctx, "acme", id, "ops"); err == nil {
+		t.Fatal("acknowledged unaudited resolution")
+	}
+	recoveryExec(t, ctx, pool, "ALTER TABLE audit_events DROP CONSTRAINT fail_resolve")
+	if entry, err := store.Lookup(ctx, "acme", id); err != nil || entry.ResolvedAt != nil {
+		t.Fatalf("partial resolution: %+v, %v", entry, err)
+	}
+	if err := store.Resolve(ctx, "acme", id, "ops"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkResolutionReplay(t *testing.T, ctx context.Context, pool *pgxpool.Pool, original ports.RecoveryEntry) {
+	t.Helper()
+	store := uploadrecovery.New(pool)
+	if err := store.Resolve(ctx, "acme", original.ID, "ops"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Quarantine(ctx, "acme", original.Version.VersionID, original.Version.SHA256, original.ScanFailure)
+	if err != nil || got.ID != original.ID || got.ResolvedAt == nil || got.ResolvedBy != "ops" {
+		t.Fatalf("replayed resolution: %+v, %v", got, err)
+	}
+	entries, err := store.ListOpen(ctx, "acme", 10)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("resolved entry still open: %+v, %v", entries, err)
+	}
+	var count int
+	err = pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE correlation_id = $1
 			AND metadata->>'tenant_id' = 'acme' AND metadata->>'dlq_id' = $2
 			AND ((event_type = 'upload.quarantined' AND metadata->>'actor_id' = 'uploader')
 			OR (event_type = 'upload.dlq_resolved' AND metadata->>'actor_id' = 'ops'))`,
-			intent.OperationID, original.ID).Scan(&count)
-		if err != nil || count != 2 {
-			t.Fatalf("expected two attributed DLQ events, got %d: %v", count, err)
-		}
+		original.Version.OperationID, original.ID).Scan(&count)
+	if err != nil || count != 2 {
+		t.Fatalf("expected two attributed DLQ events, got %d: %v", count, err)
+	}
+	t.Run("access review", func(t *testing.T) {
+		checkRecoveryAccessReview(t, ctx, pool, *got.ResolvedAt)
 	})
+}
+
+func checkRecoveryAccessReview(t *testing.T, ctx context.Context, pool *pgxpool.Pool, resolvedAt time.Time) {
+	t.Helper()
+	recoveryExec(t, ctx, pool, `INSERT INTO users (id) VALUES ('ops'), ('uploader');
+		INSERT INTO user_tenants (user_id, tenant_id) VALUES
+		('ops', 'acme'), ('uploader', 'acme'), ('ops', 'beta')`)
+	store := identity.NewStore(pool)
+	checkRecoveryMemberships(t, ctx, store, "acme", 2, resolvedAt)
+	checkRecoveryMemberships(t, ctx, store, "", 3, resolvedAt)
+
+	// Backdate a real write so the later resolution must not supersede it.
+	writtenAt := resolvedAt.Add(-time.Hour)
+	recoveryExec(t, ctx, pool, `INSERT INTO audit_events (event_type, metadata, created_at)
+		VALUES ('upload.completed', '{"tenant_id":"acme","actor_id":"ops"}', $1)`, writtenAt)
+	rows, err := store.AccessReview(ctx, "acme")
+	if err != nil || len(rows) != 2 || rows[0].UserID != "ops" {
+		t.Fatalf("resolver membership: %+v, %v", rows, err)
+	}
+	if rows[0].LastWriteAt == nil || !rows[0].LastWriteAt.Equal(writtenAt) {
+		t.Errorf("expected prior upload at %v, got %v", writtenAt, rows[0].LastWriteAt)
+	}
+}
+
+func checkRecoveryMemberships(t *testing.T, ctx context.Context, store *identity.Store, filter string, want int, resolvedAt time.Time) {
+	t.Helper()
+	rows, err := store.AccessReview(ctx, filter)
+	if err != nil || len(rows) != want {
+		t.Fatalf("filter %q: memberships %+v, %v", filter, rows, err)
+	}
+	for _, row := range rows {
+		if row.LastWriteAt != nil || row.LastReadAt != nil {
+			t.Errorf("recovery counted as object activity: %+v", row)
+		}
+		if (row.TenantID == "acme") != (row.LastAccess != nil) {
+			t.Errorf("incorrect tenant activity: %+v", row)
+		}
+		if row.TenantID == "acme" && row.UserID == "ops" && (row.LastAccess == nil || !row.LastAccess.Equal(resolvedAt)) {
+			t.Errorf("resolution missing from last access: %+v", row)
+		}
+	}
 }
 
 func recordConcurrentFailure(t *testing.T, ctx context.Context, a, b *uploadrecovery.Store, version, digest string, failure ports.ScanFailure) ports.RecoveryEntry {

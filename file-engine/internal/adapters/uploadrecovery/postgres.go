@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
@@ -31,8 +32,14 @@ var (
 	validDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
+type recoveryDB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
 type Store struct {
-	pool *pgxpool.Pool
+	pool recoveryDB
 }
 
 var _ ports.UploadRecoveryStore = (*Store)(nil)
@@ -137,6 +144,20 @@ func (s *Store) Quarantine(ctx context.Context, tenant, version, digest string, 
 		return empty, fmt.Errorf("record scanner failure: %w", err)
 	}
 	e, err := readEntry(s.pool.QueryRow(ctx, entryQuery+` AND d.version_id = $2::text::uuid`, tenant, version))
+	if errors.Is(err, ports.ErrRecoveryMissing) {
+		// The insert also skips sealed versions with a different digest.
+		var mismatch bool
+		if checkErr := s.pool.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM upload_versions
+			WHERE tenant_id = $1 AND version_id = $2::text::uuid
+			  AND sealed_at IS NOT NULL AND sha256 <> $3
+		)`, tenant, version, digest).Scan(&mismatch); checkErr != nil {
+			return empty, fmt.Errorf("check sealed upload digest: %w", checkErr)
+		}
+		if mismatch {
+			return empty, ports.ErrRecoveryConflict
+		}
+	}
 	if err != nil {
 		return empty, err
 	}
