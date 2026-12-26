@@ -3,6 +3,8 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -32,14 +34,15 @@ func TestUploadRealScannerIntegrationEmitsMetricsAndLogs(t *testing.T) {
 			}
 			go func(c net.Conn) {
 				defer func() { _ = c.Close() }()
-				buf := make([]byte, 1024)
-				n, _ := c.Read(buf)
-				req := string(buf[:n])
-				if strings.Contains(strings.ToLower(req), "eicar") {
-					_, _ = c.Write([]byte("/quarantine/acme/eicar.txt: Eicar-Test-Signature FOUND\x00"))
+				content, err := readTestScanStream(c)
+				if err != nil {
 					return
 				}
-				_, _ = c.Write([]byte("/quarantine/acme/clean.txt: OK\x00"))
+				if string(content) == "bad" {
+					_, _ = c.Write([]byte("stream: Test-Signature FOUND\x00"))
+					return
+				}
+				_, _ = c.Write([]byte("stream: OK\x00"))
 			}(conn)
 		}
 	}()
@@ -82,5 +85,34 @@ func TestUploadRealScannerIntegrationEmitsMetricsAndLogs(t *testing.T) {
 	out := logs.String()
 	if !strings.Contains(out, "upload.scan.completed") || !strings.Contains(out, `"scan_verdict":"clean"`) || !strings.Contains(out, `"scan_verdict":"infected"`) {
 		t.Fatalf("expected scan logs for clean and infected verdicts, got %s", out)
+	}
+}
+
+func readTestScanStream(r io.Reader) ([]byte, error) {
+	command := make([]byte, len("zINSTREAM\x00"))
+	if _, err := io.ReadFull(r, command); err != nil {
+		return nil, err
+	}
+	if string(command) != "zINSTREAM\x00" {
+		return nil, io.ErrUnexpectedEOF
+	}
+	var content []byte
+	for {
+		var header [4]byte
+		if _, err := io.ReadFull(r, header[:]); err != nil {
+			return nil, err
+		}
+		n := binary.BigEndian.Uint32(header[:])
+		if n == 0 {
+			return content, nil
+		}
+		if n > 32*1024 {
+			return nil, io.ErrUnexpectedEOF
+		}
+		buf := make([]byte, n)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		content = append(content, buf...)
 	}
 }

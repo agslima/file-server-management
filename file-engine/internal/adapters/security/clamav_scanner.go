@@ -3,7 +3,10 @@ package security
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strconv"
@@ -90,31 +93,74 @@ func BuildMalwareScannerFromEnv() (ports.MalwareScanner, error) {
 	}
 }
 
-func (s *ClamAVScanner) Scan(ctx context.Context, stagedPath string) (ports.MalwareScanResult, error) {
+func (s *ClamAVScanner) Scan(ctx context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
 	d := net.Dialer{Timeout: s.timeout}
 	conn, err := d.DialContext(ctx, "tcp", s.address)
 	if err != nil {
 		return ports.MalwareScanResult{}, fmt.Errorf("clamav dial: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(s.timeout))
-
-	cmd := fmt.Sprintf("zSCAN %s\x00", stagedPath)
-	if _, err := conn.Write([]byte(cmd)); err != nil {
-		return ports.MalwareScanResult{}, fmt.Errorf("clamav write: %w", err)
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	deadline := time.Now().Add(s.timeout)
+	if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
+		deadline = end
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		return ports.MalwareScanResult{}, fmt.Errorf("clamav deadline: %w", err)
+	}
+	if err := writeScanStream(conn, content); err != nil {
+		return ports.MalwareScanResult{}, fmt.Errorf("clamav stream: %w", err)
 	}
 
-	reader := bufio.NewReader(conn)
-	line, err := reader.ReadString('\x00')
-	if err != nil && strings.TrimSpace(line) == "" {
+	// ReadSlice bounds the response and requires a complete NUL-terminated record.
+	line, err := bufio.NewReader(conn).ReadSlice(0)
+	if err != nil {
 		return ports.MalwareScanResult{}, fmt.Errorf("clamav read: %w", err)
 	}
-	response := strings.TrimSpace(strings.TrimSuffix(line, "\x00"))
-	if strings.HasSuffix(response, "OK") {
+	if err := ctx.Err(); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
+	response := string(line[:len(line)-1])
+	if response == "stream: OK" {
 		return ports.MalwareScanResult{Status: ports.MalwareStatusClean, Engine: "clamav", Detail: response}, nil
 	}
-	if strings.Contains(response, "FOUND") {
+	if signature, ok := strings.CutPrefix(response, "stream: "); ok && strings.HasSuffix(signature, " FOUND") && len(signature) > len(" FOUND") {
 		return ports.MalwareScanResult{Status: ports.MalwareStatusInfected, Engine: "clamav", Detail: response}, nil
 	}
-	return ports.MalwareScanResult{Status: ports.MalwareStatusUnknown, Engine: "clamav", Detail: response}, nil
+	return ports.MalwareScanResult{}, errors.New("clamav returned an unexpected scan response")
+}
+
+func writeScanStream(w io.Writer, content io.Reader) error {
+	if err := writeScanBytes(w, []byte("zINSTREAM\x00")); err != nil {
+		return err
+	}
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := io.ReadFull(content, buf)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return err
+		}
+		if n > 0 {
+			var length [4]byte
+			binary.BigEndian.PutUint32(length[:], uint32(n)) // #nosec G115 -- n is bounded by buf length
+			if err := writeScanBytes(w, length[:]); err != nil {
+				return err
+			}
+			if err := writeScanBytes(w, buf[:n]); err != nil {
+				return err
+			}
+		}
+		if err != nil {
+			return writeScanBytes(w, []byte{0, 0, 0, 0})
+		}
+	}
+}
+
+func writeScanBytes(w io.Writer, b []byte) error {
+	n, err := w.Write(b)
+	if err == nil && n != len(b) {
+		return io.ErrShortWrite
+	}
+	return err
 }

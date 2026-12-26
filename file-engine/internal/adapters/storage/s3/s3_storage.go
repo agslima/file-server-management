@@ -2,8 +2,6 @@ package s3
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"io"
 	"path"
@@ -80,12 +78,6 @@ func normalizePath(p string) string {
 	return p
 }
 
-func randHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 func (s *S3Storage) CreateFolder(ctx context.Context, path string) error {
 	// In S3, folders are prefixes; optionally create a zero-byte placeholder "<prefix>/"
 	key := s.key(strings.TrimSuffix(path, "/") + "/")
@@ -98,37 +90,14 @@ func (s *S3Storage) CreateFolder(ctx context.Context, path string) error {
 }
 
 func (s *S3Storage) AtomicWrite(ctx context.Context, path string, r io.Reader) error {
-	// Emulate atomic write: upload to temp key then copy to final and delete temp.
-	finalKey := s.key(path)
-	tmpKey := finalKey + ".tmp-" + randHex(8)
-
+	// PutObject commits a complete object directly. Do not copy a mutable
+	// temporary key into the final namespace after verifying content.
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(s.bucket),
-		Key:    aws.String(tmpKey),
+		Key:    aws.String(s.key(path)),
 		Body:   r,
 	})
-	if err != nil {
-		return err
-	}
-
-	// Copy tmp -> final
-	copySource := urlPathEscape(s.bucket + "/" + tmpKey)
-	_, err = s.client.CopyObject(ctx, &s3.CopyObjectInput{
-		Bucket:            aws.String(s.bucket),
-		Key:               aws.String(finalKey),
-		CopySource:        aws.String(copySource),
-		MetadataDirective: s3types.MetadataDirectiveCopy,
-	})
-	if err != nil {
-		return err
-	}
-
-	// Best-effort delete tmp
-	_, _ = s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
-		Bucket: aws.String(s.bucket),
-		Key:    aws.String(tmpKey),
-	})
-	return nil
+	return err
 }
 
 func (s *S3Storage) Move(ctx context.Context, src, dst string) error {
