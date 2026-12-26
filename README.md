@@ -67,7 +67,6 @@ Legend:
 - **Governance (merge gates):** [`docs/governance.md`](docs/governance.md)
 - **Verification architecture:** [`docs/verification/README.md`](docs/verification/README.md)
 
-  
 <!--
 - **Auth Model (RBAC/JWT):** [`docs/auth.md`](docs/auth.md)
 - **Architecture Boundaries:** [`docs/architecture_boundaries.md`](docs/architecture_boundaries.md de pro)
@@ -75,6 +74,7 @@ Legend:
 - **API Reference:** [`docs/api-reference.md`](docs/api-reference.md)
 - **API Versioning Policy:** [`docs/api-versioning-policy.md`](docs/api-versioning-policy.md)
 - **Client SDKs (thin):** [`docs/client-sdks.md`](docs/client-sdks.md)
+- **Proposed upload recovery:** [PostgreSQL records](docs/adr/0009-upload-recovery.md) and [operation coordination](docs/adr/0010-recovery-operations.md). The running API still uses process-local recovery state.
 
 > [!Warning]
 > If guidance conflicts, use the canonical source for that domain: capability status -> capability ledger; local setup -> setup guide; subsystem behavior -> nearest scoped AGENTS; architecture -> README and deep-dives.
