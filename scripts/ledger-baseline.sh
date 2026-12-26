@@ -316,6 +316,9 @@ wait_for_postgres 90
 # Integration tests use FILEENGINE_TEST_POSTGRES_DSN when present.
 export FILEENGINE_TEST_POSTGRES_DSN="${FILEENGINE_TEST_POSTGRES_DSN:-postgres://fileengine:fileengine@127.0.0.1:${POSTGRES_HOST_PORT}/fileengine?sslmode=disable}"
 
+log "=== CL-081: PostgreSQL upload recovery records ==="
+run_claim "CL-081" bash -lc 'cd file-engine && go test -race -count=1 ./tests/integration -run "^TestUploadRecoveryPostgres$" -v'
+
 log "=== CL-003: Async create-folder integration ==="
 run_claim "CL-003" bash -lc 'cd file-engine && go test ./tests/integration -run TestAsyncCreateFolderFlow -v'
 

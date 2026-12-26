@@ -60,6 +60,7 @@ Legend:
 - **Roadmap (staged milestones):** [`docs/roadmap.md`](docs/roadmap.md)
 - **Setup/onboarding guide:** [`docs/setup.md`](docs/setup.md)
 - **Decisions and rationale:** [`docs/adr`](docs/adr)
+- [Proposed upload recovery repository](docs/adr/0009-upload-recovery.md) — API recovery remains process-local.
 
 ### **Governance & Status:**
 
