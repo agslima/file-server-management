@@ -184,6 +184,10 @@ run_claim() {
   fi
 
   assert_no_skip_markers "$claim" "$tmp"
+  if [[ "$claim" == "CL-081" ]] && ! grep -q '^--- PASS: TestUploadRecoveryPostgres ' "$tmp"; then
+    rm -f "$tmp"
+    die "CL-081: missing PostgreSQL recovery test result"
+  fi
   rm -f "$tmp"
   echo "[PASS] ${claim}"
 }

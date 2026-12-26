@@ -42,8 +42,10 @@ func New(pool *pgxpool.Pool) *Store {
 }
 
 func versionFields(v *ports.UploadVersion) []any {
-	return []any{&v.TenantID, &v.OperationID, &v.ActorID, &v.Destination, &v.StorageNamespace,
-		&v.PolicyRevision, &v.VersionID, &v.StagePath, &v.CreatedAt, &v.SizeBytes, &v.SHA256, &v.SealedAt}
+	return []any{
+		&v.TenantID, &v.OperationID, &v.ActorID, &v.Destination, &v.StorageNamespace,
+		&v.PolicyRevision, &v.VersionID, &v.StagePath, &v.CreatedAt, &v.SizeBytes, &v.SHA256, &v.SealedAt,
+	}
 }
 
 func readEntry(row pgx.Row) (ports.RecoveryEntry, error) {

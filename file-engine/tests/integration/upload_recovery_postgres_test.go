@@ -173,6 +173,15 @@ func TestUploadRecoveryPostgres(t *testing.T) {
 	c := uploadrecovery.New(third)
 
 	t.Run("reconnect and tenant isolation", func(t *testing.T) {
+		replay, err := c.BeginUpload(ctx, intent)
+		if err != nil || !reflect.DeepEqual(replay, original.Version) {
+			t.Fatalf("reopened intent: %+v, %v", replay, err)
+		}
+		conflict := failure
+		conflict.Attempts++
+		if _, err := c.Quarantine(ctx, "acme", v.VersionID, digest, conflict); !errors.Is(err, ports.ErrRecoveryConflict) {
+			t.Fatalf("conflicting failure replay: %v", err)
+		}
 		got, err := c.Lookup(ctx, "acme", original.ID)
 		if err != nil || !reflect.DeepEqual(got, original) {
 			t.Fatalf("reopened entry: %+v, %v", got, err)
