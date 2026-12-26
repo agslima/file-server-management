@@ -40,6 +40,7 @@ func TestRecoveryOperationsPostgres(t *testing.T) {
 	}
 	t.Run("exclusive owner and replay", f.ownership)
 	recoveryExec(t, ctx, pool, string(migration))
+	t.Run("deadline precision and invalid actions", f.precision)
 	t.Run("competing actions", f.competing)
 	t.Run("resolve versus retry", f.resolveRace)
 	t.Run("published predecessor", f.predecessor)
@@ -399,4 +400,34 @@ func (f operationFixture) predecessor(t *testing.T) {
 	if err != nil || path.Tombstone || path.Generation != 3 || path.PublishedVersion != first.Version.VersionID {
 		t.Fatalf("lost published reference: %+v %v", path, err)
 	}
+}
+
+func (f operationFixture) precision(t *testing.T) {
+	t.Helper()
+	offset := time.FixedZone("offset", -3*60*60)
+	f.policy.RetainUntil = time.Unix(10, 1).In(offset)
+	f.policy.ExpiresAt = time.Unix(20, 999).In(offset)
+	e := f.track(t, "precision")
+	version := e.Version.VersionID
+	var retain, expire time.Time
+	if err := f.pool.QueryRow(f.ctx, `SELECT retain_until,expires_at FROM recovery_candidates
+		WHERE version_id=$1::text::uuid`, version).Scan(&retain, &expire); err != nil {
+		t.Fatal(err)
+	}
+	if !retain.Equal(time.Unix(10, 1000)) || !expire.Equal(time.Unix(20, 1000)) {
+		t.Fatalf("unsafe deadlines: %v %v", retain, expire)
+	}
+	f.policy.RetainUntil = f.policy.RetainUntil.UTC()
+	f.policy.ExpiresAt = f.policy.ExpiresAt.UTC()
+	if n, err := f.b.TrackCandidate(f.ctx, "acme", version, 0, f.policy); err != nil || n != 1 {
+		t.Fatalf("replay after timezone change: %d %v", n, err)
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	if _, err := f.a.Claim(ctx, recoveryRequest(e, "promote")); !errors.Is(err, ports.ErrRecoveryInvalid) {
+		t.Fatalf("invalid action reached database: %v", err)
+	}
+	op := f.claim(t, e, "retry")
+	recoveryReject(t, f.ctx, f.pool, "23514",
+		"UPDATE recovery_operations SET outcome='removed' WHERE id=$1::text::uuid", op.ID)
 }

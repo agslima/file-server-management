@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -38,6 +39,16 @@ func (c *Coordinator) transaction(ctx context.Context, fn func(pgx.Tx) error) er
 	return nil
 }
 
+// Round toward later eligibility. Truncation could shorten retention.
+func policyDeadline(t time.Time) time.Time {
+	utc := t.UTC()
+	rounded := utc.Truncate(time.Microsecond)
+	if rounded.Before(utc) {
+		return rounded.Add(time.Microsecond)
+	}
+	return rounded
+}
+
 // TrackCandidate serializes generation changes on the path row. No transaction
 // spans scanner or storage calls. An intent without a recorded scanner
 // failure is ineligible.
@@ -45,6 +56,8 @@ func (c *Coordinator) TrackCandidate(ctx context.Context, tenant, version string
 	if tenant == "" || !validUUID.MatchString(version) || expected < 0 || policy.RetainUntil.IsZero() || policy.ExpiresAt.IsZero() {
 		return 0, ports.ErrRecoveryInvalid
 	}
+	policy.RetainUntil = policyDeadline(policy.RetainUntil)
+	policy.ExpiresAt = policyDeadline(policy.ExpiresAt)
 	var generation int64
 	err := c.transaction(ctx, func(tx pgx.Tx) error {
 		var path, actor, operation string
@@ -130,7 +143,7 @@ func closeRetry(ctx context.Context, tx pgx.Tx, tenant, version, actor string) e
 func ensureIdle(ctx context.Context, tx pgx.Tx, version string) error {
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM recovery_operations
-		WHERE version_id=$1::text::uuid AND outcome IN ('claimed','uncertain'))`, version).Scan(&busy); err != nil {
+		WHERE version_id=$1::text::uuid AND owns_version)`, version).Scan(&busy); err != nil {
 		return err
 	}
 	if busy {
@@ -143,6 +156,11 @@ func (c *Coordinator) Claim(ctx context.Context, req ports.RecoveryRequest) (por
 	var op ports.RecoveryOperation
 	if req.TenantID == "" || strings.TrimSpace(req.ActorID) == "" || strings.TrimSpace(req.ReplayKey) == "" ||
 		!validUUID.MatchString(req.VersionID) || req.Generation < 1 {
+		return op, ports.ErrRecoveryInvalid
+	}
+	switch req.Action {
+	case "retry", "restore", "cancel", "expire", "cleanup":
+	default:
 		return op, ports.ErrRecoveryInvalid
 	}
 	op.RecoveryRequest = req
@@ -205,6 +223,15 @@ type eligibility struct {
 	expired   bool
 }
 
+// Both sweepers must acquire the same exclusive claim for the exact version.
+func (e eligibility) canClean() bool {
+	return e.resolved && !e.protected && (e.state == "cancelled" || e.state == "expired")
+}
+
+func (e eligibility) canRetire(active bool, action string) bool {
+	return !e.protected && (active || e.state == "superseded") && (action != "expire" || e.expired)
+}
+
 func decide(ctx context.Context, tx pgx.Tx, op *ports.RecoveryOperation, current int64) error {
 	var e eligibility
 	err := tx.QueryRow(ctx, `SELECT c.state,d.resolved_at IS NOT NULL,
@@ -227,13 +254,12 @@ func decide(ctx context.Context, tx pgx.Tx, op *ports.RecoveryOperation, current
 			return ports.ErrRecoveryConflict
 		}
 	case "cancel", "expire":
-		if e.protected || (!active && e.state != "superseded") || (op.Action == "expire" && !e.expired) {
+		if !e.canRetire(active, op.Action) {
 			return ports.ErrRecoveryConflict
 		}
 		return retire(ctx, tx, op, active)
 	case "cleanup":
-		// Direct TTL and lifecycle cleanup share this exact-version predicate.
-		if e.protected || !e.resolved || (e.state != "cancelled" && e.state != "expired") {
+		if !e.canClean() {
 			return ports.ErrRecoveryConflict
 		}
 	default:
@@ -308,15 +334,7 @@ func (c *Coordinator) RecordAttempt(ctx context.Context, op ports.RecoveryOperat
 			return err
 		}
 		if ordinal <= last {
-			var prior string
-			if err := tx.QueryRow(ctx, `SELECT verdict FROM recovery_attempts
-				WHERE operation_id=$1::text::uuid AND ordinal=$2`, op.ID, ordinal).Scan(&prior); err != nil {
-				return err
-			}
-			if prior != verdict {
-				return ports.ErrRecoveryConflict
-			}
-			return nil
+			return replayAttempt(ctx, tx, op.ID, ordinal, verdict)
 		}
 		if state != "claimed" || ordinal-1 != last || !retryable {
 			return ports.ErrRecoveryConflict
@@ -325,6 +343,18 @@ func (c *Coordinator) RecordAttempt(ctx context.Context, op ports.RecoveryOperat
 			VALUES ($1::text::uuid,$2,$3)`, op.ID, ordinal, verdict)
 		return err
 	})
+}
+
+func replayAttempt(ctx context.Context, tx pgx.Tx, id string, ordinal int32, verdict string) error {
+	var prior string
+	if err := tx.QueryRow(ctx, `SELECT verdict FROM recovery_attempts
+		WHERE operation_id=$1::text::uuid AND ordinal=$2`, id, ordinal).Scan(&prior); err != nil {
+		return err
+	}
+	if prior != verdict {
+		return ports.ErrRecoveryConflict
+	}
+	return nil
 }
 
 // Finish records a scanner observation or confirmed private cleanup only.

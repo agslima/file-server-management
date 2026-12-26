@@ -42,7 +42,8 @@ assumes participating writers and restricted database roles.
    same operation. The scanned result needs a recorded clean observation.
    It gives no permission to promote, resolve or delete anything.
 4. Cancel or policy expiry explicitly retires an idle version and closes its
-   retry. Expiry also needs its deadline. Retiring the current candidate
+   retry. Expiry also needs its deadline. Round policy deadlines up to UTC
+   microseconds to avoid early release. Retiring the current candidate
    advances the generation and leaves a tombstone if there is no published
    head. Retiring a superseded version leaves the current binding intact.
    Claim cleanup by exact version through the same action for direct TTL
