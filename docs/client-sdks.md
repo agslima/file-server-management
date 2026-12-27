@@ -55,6 +55,18 @@ Existing upload clients can keep using the same initiate, chunk and complete
 requests. Continue using the same `X-Idempotency-Key` when retrying a request
 that supplied one.
 
+For resumable completion, check `UploadCompleteResponse.Status` in Go even
+when `CompleteUpload` returns a nil error. HTTP 200 with `completed` confirms
+both publication and staging cleanup. HTTP 202 with
+`published_cleanup_pending` means the destination is already available.
+Save `OperationID` (JSON `operation_id`) for reconciliation and do not
+upload the bytes again. Direct upload can return the same 202 response
+instead of its usual 201.
+
+When replaying a keyed completion, keep the original actor, upload ID and
+key. Follow the [cleanup procedure](runbooks/malware-gate-operations.md#published-uploads-awaiting-cleanup)
+if the operation remains pending.
+
 For `POST /objects/restore` through the backend, supply a File Engine admin
 bearer token and the object's `path`. You can omit the legacy `forceReprocess`
 field (`force_reprocess` on the File Engine admin endpoint). If a fresh scan

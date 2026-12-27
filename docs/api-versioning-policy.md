@@ -15,6 +15,19 @@ This policy defines compatibility guarantees for external consumers of File Engi
   - changing stable error envelope fields (`error.code`, `error.reason`, `error.request_id`, `error.correlation_id`) for authz-deny paths.
 - Any breaking behavior requires a new API version namespace (for example `/v2`).
 
+### Upload completion responses
+
+Direct upload (`/v1/objects:upload`) retains HTTP 201 and resumable completion
+(`/v1/uploads/{id}:complete`) retains HTTP 200 with `status: completed` when
+publication and staging cleanup both succeed.
+
+If publication succeeds but staging cleanup cannot be confirmed, both routes
+return HTTP 202 with `status: published_cleanup_pending` and a stable
+`operation_id`. Resumable completion keeps its existing response fields.
+The scan verdict describes the content independently of cleanup. Clients
+that check for a single success code must also handle this outcome before
+rollout. See [upload client guidance](client-sdks.md#upload-and-quarantine-restore-compatibility).
+
 ## Proto/gRPC evolution rules
 
 - Proto changes must preserve backward compatibility for existing field numbers and service method contracts.
@@ -46,10 +59,8 @@ CI enforcement adds a policy guard for pull requests: when `/v1` surface files c
 - `docs/api-versioning-policy.md`
 - At least one consumer-facing compatibility doc (`README.md`, `docs/client-sdks.md`, `docs/route-maturity-matrix.md`, or `docs/generated/endpoint-inventory.md`).
 
-The gate checks file paths, so it also covers internal refactors. For example,
-extracting constants in `upload_http.go` preserves the `/v1/uploads/` path
-prefix, `X-Idempotency-Key` header, JSON content type and error messages.
-Upload clients require no migration.
+The gate checks file paths, so it also covers internal refactors. Document
+the consumer impact even when request paths and payloads stay unchanged.
 
 The separate admin endpoint `POST /admin/v1/quarantine:restore` still accepts
 `force_reprocess` for compatibility. Restoration now requires a fresh clean
