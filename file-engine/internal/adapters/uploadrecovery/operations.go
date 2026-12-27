@@ -14,8 +14,13 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 )
 
+type coordinatorDB interface {
+	Begin(context.Context) (pgx.Tx, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 type Coordinator struct {
-	pool *pgxpool.Pool
+	pool coordinatorDB
 }
 
 var _ ports.RecoveryCoordinator = (*Coordinator)(nil)
@@ -389,9 +394,17 @@ func validateFinish(ctx context.Context, tx pgx.Tx, op ports.RecoveryOperation, 
 		if outcome != "removed" {
 			return ports.ErrRecoveryInvalid
 		}
-		tag, err := tx.Exec(ctx, `UPDATE recovery_candidates SET state='removed'
-			WHERE tenant_id=$1 AND version_id=$2::text::uuid AND generation=$3
-			AND state IN ('cancelled','expired') AND NOT legal_hold AND retain_until <= now()`,
+		// Lock the path even when the head is empty or points to another version.
+		// The candidate's foreign key guarantees the path exists.
+		tag, err := tx.Exec(ctx, `UPDATE recovery_candidates AS c SET state='removed'
+			WHERE c.tenant_id=$1 AND c.version_id=$2::text::uuid AND c.generation=$3
+			AND c.state IN ('cancelled','expired') AND NOT c.legal_hold AND c.retain_until <= now()
+			AND NOT EXISTS (
+				SELECT 1 FROM (
+					SELECT published_version FROM recovery_paths
+					WHERE tenant_id=c.tenant_id AND destination=c.destination FOR UPDATE
+				) AS head WHERE head.published_version=c.version_id
+			)`,
 			op.TenantID, op.VersionID, op.Generation)
 		if err != nil {
 			return err

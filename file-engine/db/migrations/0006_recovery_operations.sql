@@ -101,8 +101,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $guar
 DECLARE
     busy BOOLEAN;
 BEGIN
-    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.recovery_operations
-                    WHERE version_id = $1 AND owns_version)', TG_TABLE_SCHEMA)
+    EXECUTE format(
+        'SELECT EXISTS (SELECT 1 FROM %I.recovery_operations WHERE version_id = $1 AND owns_version)',
+        TG_TABLE_SCHEMA)
         INTO busy USING OLD.version_id;
     IF busy THEN
         RAISE lock_not_available USING MESSAGE = 'recovery version already claimed';

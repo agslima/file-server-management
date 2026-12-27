@@ -52,6 +52,7 @@ func TestRecoveryOperationsPostgres(t *testing.T) {
 	t.Run("non-retryable verdicts", f.terminal)
 	t.Run("replacement and tombstones", f.replacement)
 	t.Run("cleanup requires a decision", f.cleanup)
+	t.Run("publication after cleanup claim", f.publishedDuringCleanup)
 	t.Run("protected and uncertain versions", f.protected)
 	t.Run("audit rollback", f.rollback)
 	t.Run("unrelated paths progress", f.independent)
@@ -245,6 +246,27 @@ func (f operationFixture) cleanup(t *testing.T) {
 	req.ReplayKey = op.ReplayKey
 	if _, err := f.a.Claim(f.ctx, req); !errors.Is(err, ports.ErrRecoveryConflict) {
 		t.Fatalf("accepted key reuse across destinations: %v", err)
+	}
+}
+
+func (f operationFixture) publishedDuringCleanup(t *testing.T) {
+	t.Helper()
+	e := f.track(t, "published-during-cleanup")
+	f.claim(t, e, "expire")
+	op := f.claim(t, e, "cleanup")
+	recoveryExec(t, f.ctx, f.pool, `UPDATE recovery_paths SET published_version=$1::text::uuid, tombstone=false
+		WHERE tenant_id=$2 AND destination=$3`, op.VersionID, op.TenantID, e.Version.Destination)
+	if err := f.b.Finish(f.ctx, op, "removed"); !errors.Is(err, ports.ErrRecoveryConflict) {
+		t.Fatalf("expected conflict for published version, got %v", err)
+	}
+	var unchanged bool
+	err := f.pool.QueryRow(f.ctx, `SELECT c.state='expired' AND o.outcome='claimed' AND o.owns_version
+		AND p.published_version=c.version_id
+		FROM recovery_operations o JOIN recovery_candidates c USING (tenant_id,version_id)
+		JOIN recovery_paths p ON p.tenant_id=c.tenant_id AND p.destination=c.destination
+		WHERE o.id=$1::text::uuid`, op.ID).Scan(&unchanged)
+	if err != nil || !unchanged {
+		t.Fatalf("publication or cleanup state changed after conflict: %v", err)
 	}
 }
 
