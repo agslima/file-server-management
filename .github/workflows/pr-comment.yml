@@ -105,13 +105,10 @@ jobs:
           lines.extend(
               [
                   "",
-                  "<details>",
-                  "<summary>### Planned verification activities</summary>",
-                  "<br/>",
+                  "## Planned verification activities",
                   "",
                   "| Activity | Availability | Source / limitation |",
                   "|---|---|---|",
-                  "</details>",
               ]
           )
           for check in plan["planned_verification"]:
@@ -128,7 +125,7 @@ jobs:
           lines.extend(
               [
                   "",
-                  "### Changed paths",
+                  "## Changed paths",
                   "",
                   "| Status | Path | Risk | Invariants | Mapping rules |",
                   "|---|---|---|---|---|",
