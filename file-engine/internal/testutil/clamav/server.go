@@ -11,13 +11,13 @@ import (
 
 // StartServer reports the payload "bad" as infected and all others as clean.
 // The listener closes automatically when the test finishes.
-func StartServer(t testing.TB) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+func StartServer(tb testing.TB) string {
+	tb.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(tb.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("listen scanner: %v", err)
+		tb.Fatalf("listen scanner: %v", err)
 	}
-	t.Cleanup(func() { _ = ln.Close() })
+	tb.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		for {
 			conn, err := ln.Accept()

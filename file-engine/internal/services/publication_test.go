@@ -15,8 +15,10 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
-const receiptPath = "/tenants/acme/docs/receipt.txt"
-const replayKey = "test-retirement-key"
+const (
+	receiptPath = "/tenants/acme/docs/receipt.txt"
+	replayKey   = "test-retirement-key"
+)
 
 type retirementFault struct {
 	*local.LocalStorage
@@ -36,6 +38,7 @@ func (f *retirementFault) WriteGeneration(ctx context.Context, name string, src 
 	}
 	return err
 }
+
 func (f *retirementFault) RetireGeneration(ctx context.Context, id storage.PublicationIdentity) error {
 	f.removals.Add(1)
 	if err := f.LocalStorage.RetireGeneration(ctx, id); err != nil {
@@ -59,6 +62,7 @@ func (j *failingReceipts) Replace(k string, v []byte) error {
 	}
 	return j.Receipts.Replace(k, v)
 }
+
 func (f *retirementFault) WithReceipts(ctx context.Context, fn func(storage.Receipts) error) error {
 	return f.LocalStorage.WithReceipts(ctx, func(j storage.Receipts) error {
 		return fn(&failingReceipts{j, f.failSave})
@@ -71,7 +75,10 @@ func recordingService(st storage.Storage) *UploadService {
 	return svc
 }
 
-func actorContext(t *testing.T) context.Context { return WithPublicationActor(t.Context(), "alice") }
+func actorContext(t *testing.T) context.Context {
+	t.Helper()
+	return WithPublicationActor(t.Context(), "alice")
+}
 
 // Advance only the persisted retry deadline. The tests never wait on a clock.
 func allowRetry(t *testing.T, st storage.PublicationStore) {

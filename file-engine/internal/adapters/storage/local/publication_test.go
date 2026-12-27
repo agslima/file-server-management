@@ -38,7 +38,7 @@ func TestLocalScratchIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	private := filepath.Join(root, scratchDir)
-	link := filepath.Join(root, "tenants/acme/docs/alias")
+	link := filepath.Join(root, "tenants", "acme", "docs", "alias")
 	if err := os.Symlink(private, link); err != nil {
 		t.Fatal(err)
 	}

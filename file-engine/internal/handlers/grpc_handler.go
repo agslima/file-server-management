@@ -281,7 +281,9 @@ func (h *GRPCHandler) UploadObject(ctx context.Context, req *pb.UploadObjectRequ
 		}
 		if meta.CleanupPending {
 			// The existing unary response only has a publication success bit.
-			grpc.SetTrailer(ctx, metadata.Pairs("upload-status", services.PublishedCleanupPending, "operation-id", meta.OperationID))
+			if trailerErr := grpc.SetTrailer(ctx, metadata.Pairs("upload-status", services.PublishedCleanupPending, "operation-id", meta.OperationID)); trailerErr != nil && h.log != nil {
+				h.log.Warnf("upload retirement trailer unavailable operation_id=%s: %v", meta.OperationID, trailerErr)
+			}
 			if !meta.Replayed {
 				h.auditor.EmitTaskEvent(ctx, "upload.published_cleanup_pending", "", correlationIDFromContext(ctx), normalizedPath, map[string]string{"operation_id": meta.OperationID, "tenant_id": meta.TenantID})
 			}

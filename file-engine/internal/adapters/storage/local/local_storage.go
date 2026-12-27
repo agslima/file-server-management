@@ -55,7 +55,7 @@ func (l *LocalStorage) WriteGeneration(ctx context.Context, path string, r io.Re
 	if err != nil {
 		return err
 	}
-	defer private.Close()
+	defer closeReadHandle(private)
 	tmpName := rand.Text()
 	tmp, err := openChild(private, tmpName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL, 0o600)
 	if err != nil {
@@ -68,8 +68,7 @@ func (l *LocalStorage) WriteGeneration(ctx context.Context, path string, r io.Re
 	}
 	if generation != "" {
 		if err := stampGeneration(tmp, generation); err != nil {
-			tmp.Close()
-			return fmt.Errorf("stamp generation: %w", err)
+			return fmt.Errorf("stamp generation: %w", errors.Join(err, tmp.Close()))
 		}
 	}
 	if err := tmp.Close(); err != nil {
@@ -87,7 +86,7 @@ func (l *LocalStorage) WriteGeneration(ctx context.Context, path string, r io.Re
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer closeReadHandle(dir)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -105,17 +104,17 @@ func (l *LocalStorage) Move(ctx context.Context, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer closeReadHandle(lock)
 	from, source, err := l.parent(src, false)
 	if err != nil {
 		return err
 	}
-	defer from.Close()
+	defer closeReadHandle(from)
 	to, target, err := l.parent(dst, true)
 	if err != nil {
 		return err
 	}
-	defer to.Close()
+	defer closeReadHandle(to)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -128,7 +127,7 @@ func (l *LocalStorage) Delete(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer closeReadHandle(lock)
 	dir, name, err := l.parent(path, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -136,13 +135,13 @@ func (l *LocalStorage) Delete(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer closeReadHandle(dir)
 	// RemoveAll is rooted at the verified parent, even during a concurrent move.
 	root, err := os.OpenRoot(dir.Name())
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer closeReadHandle(root)
 	expected, err := dir.Stat()
 	if err != nil {
 		return err
@@ -169,7 +168,7 @@ func (l *LocalStorage) Exists(_ context.Context, path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer dir.Close()
+	defer closeReadHandle(dir)
 	var info unix.Stat_t
 	err = unix.Fstatat(int(dir.Fd()), filepath.Base(p), &info, unix.AT_SYMLINK_NOFOLLOW)
 	if errors.Is(err, os.ErrNotExist) {
@@ -190,7 +189,7 @@ func (l *LocalStorage) List(_ context.Context, prefix string) ([]storage.ObjectI
 	if err != nil {
 		return nil, err
 	}
-	defer dir.Close()
+	defer closeReadHandle(dir)
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
 		return nil, err
@@ -218,7 +217,7 @@ func (l *LocalStorage) Open(_ context.Context, path string) (io.ReadCloser, erro
 	if err != nil {
 		return nil, err
 	}
-	defer dir.Close()
+	defer closeReadHandle(dir)
 	return openChild(dir, name, unix.O_RDONLY, 0)
 }
 
@@ -228,7 +227,7 @@ func listedObject(dir *os.File, prefix, name string) (storage.ObjectInfo, error)
 	if err != nil {
 		return storage.ObjectInfo{}, err
 	}
-	defer f.Close()
+	defer closeReadHandle(f)
 	info, err := f.Stat()
 	if err != nil {
 		return storage.ObjectInfo{}, err

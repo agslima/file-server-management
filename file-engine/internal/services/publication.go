@@ -20,8 +20,10 @@ func (s *UploadService) ConfigurePublicationRecovery() {
 	s.publications, _ = s.st.(storage.PublicationStore)
 }
 
-type publicationActorKey struct{}
-type publicationSessionKey struct{}
+type (
+	publicationActorKey   struct{}
+	publicationSessionKey struct{}
+)
 
 func WithPublicationActor(ctx context.Context, actor string) context.Context {
 	return context.WithValue(ctx, publicationActorKey{}, actor)
@@ -36,8 +38,10 @@ type publicationReceipt struct {
 	NextAttempt                        time.Time
 }
 
-var ErrPublicationUncertain = errors.New("publication requires reconciliation; do not republish")
-var errReceiptMismatch = errors.New("publication identity mismatch")
+var (
+	ErrPublicationUncertain = errors.New("publication requires reconciliation; do not republish")
+	errReceiptMismatch      = errors.New("publication identity mismatch")
+)
 
 func receiptKey(key, operation string) string {
 	if key != "" {
@@ -220,7 +224,7 @@ func (s *UploadService) refreshRetirementLocked(m UploadMetadata) {
 	}
 }
 
-// Backlog includes uncertain intents. Age and counts never grant deletion.
+// RetirementBacklog includes uncertain intents. Age and counts never grant deletion.
 type RetirementBacklog struct {
 	Count         int   `json:"count"`
 	Bytes         int64 `json:"bytes"`

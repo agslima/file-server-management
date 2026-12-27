@@ -9,8 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agslima/file-server-management/file-engine/internal/storage"
 	"golang.org/x/sys/unix"
+
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 // Separate directory locks let a journal owner publish and retire while
@@ -39,8 +40,7 @@ func (l *LocalStorage) lockNamespace(ctx context.Context) (*os.File, error) {
 		return nil, err
 	}
 	if err := lockDirectory(ctx, dir); err != nil {
-		dir.Close()
-		return nil, err
+		return nil, errors.Join(err, dir.Close())
 	}
 	return dir, nil
 }
@@ -52,12 +52,12 @@ func (l *LocalStorage) WithReceipts(ctx context.Context, fn func(storage.Receipt
 	if err != nil {
 		return err
 	}
-	defer private.Close()
+	defer closeReadHandle(private)
 	dir, err := childDir(private, "receipts", true, 0o700)
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer closeReadHandle(dir)
 	if err := private.Sync(); err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func (r receipts) Read(key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer closeReadHandle(f)
 	return io.ReadAll(f)
 }
 
@@ -94,12 +94,12 @@ func (r receipts) Replace(key string, data []byte) error {
 		return err
 	}
 	fd := int(r.dir.Fd())
-	defer unix.Unlinkat(fd, name, 0)
+	defer func() { _ = unix.Unlinkat(fd, name, 0) }()
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
 	}
-	if err = errors.Join(err, f.Close()); err != nil {
+	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
 	if err := unix.Renameat(fd, name, fd, key); err != nil {

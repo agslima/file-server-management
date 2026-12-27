@@ -1,6 +1,6 @@
 # Upload publication and staging retirement fix plan
 
-Proposed work, based on code review. No runtime change or capability promotion.
+Sections 1 and 2 describe the original findings and planned work. The verification sections record the local recovery checks without promoting a capability.
 Treat the combined change as R3 / L4. Review INV-AUTHZ, INV-TENANT, INV-PATH,
 INV-LIFECYCLE, INV-MUTATION and INV-AUDIT. Use the [ledger](../capability-ledger.md)
 for CL-012, CL-015, CL-025, CL-033, CL-043, CL-047 and CL-080 validation.
@@ -98,10 +98,35 @@ go test -race ./internal/services -run 'TestConcurrentRetirement|TestRetirement|
 go test -race ./internal/server -run TestAdminRetirementRequiresCurrentAuthorization
 ```
 
-These checks cover local process restart through a new service on the same
-volume. Raw storage writers, power loss, policy distribution, receipt
-retention and cloud adapter fencing require separate deployment evidence.
-No capability promotion or independent review is implied.
+## Phase 6 interruption and audit checks
+
+Run `make go-lint-test` at the repository root. For focused checks, run
+these commands in `file-engine`.
+
+```sh
+go test -race ./internal/services -run 'TestPublicationProcessRestart|TestRecordedRetirementAfterRescan' -count=1
+go test -race ./internal/server -run TestRetirementReplayAfterAuditSinkFailure -count=1
+```
+
+The child process exits without running deferred cleanup. The parent opens
+the same volume and replays twice with the original key and actor. These
+expectations cover INV-LIFECYCLE, INV-MUTATION and INV-AUDIT.
+
+| Last completed step before exit | Expected replay |
+| --- | --- |
+| Intent persisted | Preserve the stage and leave the destination absent. Require reconciliation. |
+| Destination renamed | Preserve both copies. Require reconciliation because publication evidence is missing. |
+| Publication recorded | Retire the exact stage once. |
+| Attempt recorded | Respect the retry deadline and recover the outstanding attempt. |
+| Stage unlinked | Verify absence and persist completion. |
+| Retirement recorded | Return completion without another cleanup attempt. |
+
+The test advances persisted retry deadlines explicitly. No replay can
+rescan or publish. The HTTP test fails the immutable file sink, checks the
+dead-letter event identity, and verifies one byte charge across pending
+and completed replays. This does not demonstrate delivery to an external
+audit system. Power loss, raw storage writers, distributed policy changes
+and cloud adapter fencing still require separate evidence.
 
 ## Release gates and boundaries
 

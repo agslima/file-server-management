@@ -9,8 +9,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/agslima/file-server-management/file-engine/internal/storage"
 	"golang.org/x/sys/unix"
+
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 const generationAttr = "user.fsm.generation"
@@ -29,7 +30,7 @@ func checkGeneration(dir *os.File, name, tag string, id storage.PublicationIdent
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer closeReadHandle(f)
 	info, err := f.Stat()
 	if err != nil {
 		return err
@@ -78,12 +79,12 @@ func (l *LocalStorage) RetireGeneration(ctx context.Context, id storage.Publicat
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer closeReadHandle(lock)
 	head, name, err := l.parent(dst, false)
 	if err != nil {
 		return err
 	}
-	defer head.Close()
+	defer closeReadHandle(head)
 	if err := checkGeneration(head, name, "head:"+id.Operation, id); err != nil {
 		return err
 	}
@@ -95,7 +96,7 @@ func (l *LocalStorage) unlinkStage(ctx context.Context, stage string, id storage
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer closeReadHandle(dir)
 	err = checkGeneration(dir, name, "stage:"+id.Operation, id)
 	if errors.Is(err, os.ErrNotExist) {
 		return dir.Sync()

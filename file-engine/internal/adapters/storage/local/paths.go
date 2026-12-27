@@ -2,6 +2,7 @@ package local
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,11 +33,11 @@ func (l *LocalStorage) directory(path string, create bool) (*os.File, error) {
 		return nil, os.ErrInvalid
 	}
 	if create {
-		if err := os.MkdirAll(base, 0o750); err != nil {
+		if err := os.MkdirAll(base, 0o750); err != nil { // #nosec G703 -- only the operator-configured volume root, before object path traversal
 			return nil, err
 		}
 	}
-	dir, err := os.OpenFile(base, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	dir, err := os.OpenFile(base, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0) // #nosec G304 G703 -- trusted volume root only, final symlinks rejected
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +92,7 @@ func (l *LocalStorage) scratch() (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer base.Close()
+	defer closeReadHandle(base)
 	dir, err := childDir(base, scratchDir, true, 0o700)
 	if err != nil {
 		return nil, err
@@ -108,3 +109,7 @@ func (l *LocalStorage) scratch() (*os.File, error) {
 	}
 	return dir, nil
 }
+
+// Read-only handles have no pending writes. Closing one must not turn a
+// committed rename into an apparent publication failure.
+func closeReadHandle(handle io.Closer) { _ = handle.Close() }

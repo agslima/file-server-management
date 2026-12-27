@@ -23,7 +23,11 @@ func TestExistsDistinguishesDenialFromAbsence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	st := GCSStorage{client: client, bucket: "bucket"}
 	if found, err := st.Exists(t.Context(), "missing"); found || err != nil {
 		t.Fatalf("missing: %v %v", found, err)

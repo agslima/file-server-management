@@ -27,7 +27,7 @@ func scannerTLSConfig(host string) (*tls.Config, error) {
 	if ca == "" || cert == "" || key == "" {
 		return nil, fmt.Errorf("scanner mTLS requires %s, %s and %s", envScannerCA, envScannerCert, envScannerKey)
 	}
-	pem, err := os.ReadFile(ca)
+	pem, err := os.ReadFile(ca) // #nosec G304 G703 -- deployment CA file from MALWARE_SCANNER_TLS_CA_FILE, independent of upload data
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", envScannerCA, err)
 	}

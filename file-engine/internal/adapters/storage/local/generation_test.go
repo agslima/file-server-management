@@ -9,8 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agslima/file-server-management/file-engine/internal/storage"
 	"golang.org/x/sys/unix"
+
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 func seededPublication(t *testing.T, root string) storage.PublicationIdentity {
@@ -28,7 +29,7 @@ func TestRetirementRejectsPublishedLink(t *testing.T) {
 	root := t.TempDir()
 	id := seededPublication(t, root)
 	st := New(root)
-	alias := filepath.Join(root, "tenants/acme/alias")
+	alias := filepath.Join(root, "tenants", "acme", "alias")
 	if err := os.Link(filepath.Join(root, id.Stage), alias); err != nil {
 		t.Fatal(err)
 	}
@@ -69,12 +70,12 @@ func TestRetirementUsesCrossInstanceMutationLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lock.Close()
+	defer closeReadHandle(lock)
 	other, err := New(root).scratch()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer other.Close()
+	defer closeReadHandle(other)
 	if err := unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB); !errors.Is(err, unix.EWOULDBLOCK) {
 		t.Fatalf("mutation was not fenced: %v", err)
 	}
