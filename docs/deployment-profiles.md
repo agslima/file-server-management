@@ -83,6 +83,11 @@ Type, profile and enforcement values are trimmed and case-insensitive. Blank val
 
 ### Scanner transport (TB5)
 
+Before changing the listener or removing a shared mount, rehearse the
+[scanner rollback gate](runbooks/malware-gate-operations.md#scanner-rollback-gate)
+with the exact fallback image and proposed storage layout. Defer cutover if
+the fallback cannot scan safely.
+
 Every DNS name (including `localhost`) and non-loopback IP requires all three TLS files. Only a trusted process on literal loopback (for example `127.0.0.1:3310` or `[::1]:3310`) may use plaintext. Supplying any TLS setting enables mandatory mTLS even there. Never forward a plaintext loopback connection over the network. A private subnet alone is insufficient.
 
 Before upgrading a remote deployment, provision an mTLS listener alongside clamd. The stage and production examples use port 3311. Bind the raw clamd port to loopback in the scanner's network namespace and expose only the TLS listener. Require and verify File Engine client certificates, restrict allowed identities, and issue a server certificate whose DNS or IP SAN matches the configured address. Mount the three files read-only, restrict the key to the service identity and restart after rotation. The client requires TLS 1.3 and checks the server against the configured CA. Verify a scan succeeds with the approved identity and fails with an untrusted client or mismatched server name. There is no plaintext retry.
