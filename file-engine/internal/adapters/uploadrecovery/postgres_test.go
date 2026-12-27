@@ -238,6 +238,23 @@ func TestListOpenResults(t *testing.T) {
 	}
 }
 
+func TestResolveDatabaseErrors(t *testing.T) {
+	denied := &pgconn.PgError{Code: "42501"}
+	for _, tc := range []struct {
+		name  string
+		dbErr error
+		want  error
+	}{
+		{"outstanding owner", &pgconn.PgError{Code: "55P03"}, ports.ErrRecoveryConflict},
+		{"permission denied", denied, denied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Store{pool: &scriptedDB{execErr: tc.dbErr}}
+			requireError(t, s.Resolve(t.Context(), "acme", dlqID, "ops"), tc.want)
+		})
+	}
+}
+
 func TestResolveReplay(t *testing.T) {
 	failure := errors.New("update failed")
 	db := &scriptedDB{execErr: failure}

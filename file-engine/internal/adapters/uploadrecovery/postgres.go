@@ -214,6 +214,10 @@ func (s *Store) Resolve(ctx context.Context, tenant, id, actor string) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE scan_dlq_entries SET resolved_at = now(), resolved_by = $3
 		WHERE tenant_id = $1 AND id = $2::text::uuid AND resolved_at IS NULL`, tenant, key, actor)
 	if err != nil {
+		var dbErr *pgconn.PgError
+		if errors.As(err, &dbErr) && dbErr.Code == "55P03" {
+			return ports.ErrRecoveryConflict
+		}
 		return fmt.Errorf("resolve recovery entry: %w", err)
 	}
 	if tag.RowsAffected() == 1 {
