@@ -25,3 +25,9 @@ type Receipts interface {
 	Replace(string, []byte) error
 	Keys() ([]string, error)
 }
+
+// UnpublishedStageStore can verify and remove a terminal generation without
+// requiring a published head. The caller owns the stage and receipt lock.
+type UnpublishedStageStore interface {
+	DiscardUnpublished(context.Context, PublicationIdentity) error
+}

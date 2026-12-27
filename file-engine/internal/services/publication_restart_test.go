@@ -131,14 +131,7 @@ func verifyRestart(t *testing.T, ctx context.Context, root, point string) {
 	}
 	ambiguous := point == "intent" || point == "renamed"
 	for range 2 {
-		m, err := svc.UploadStream(ctx, receiptPath, strings.NewReader("replacement"), replayKey)
-		if ambiguous {
-			if !errors.Is(err, ErrPublicationUncertain) {
-				t.Fatalf("uncertain outcome returned %+v, %v", m, err)
-			}
-		} else if err != nil || !m.Replayed || m.CleanupPending || m.OperationID != saved.Meta.OperationID {
-			t.Fatalf("replay: %+v, %v", m, err)
-		}
+		assertRestartReplay(t, ctx, svc, saved.Meta.OperationID, ambiguous)
 	}
 	wantRemovals := int32(1)
 	if ambiguous || point == "retired" {
@@ -149,6 +142,20 @@ func verifyRestart(t *testing.T, ctx context.Context, root, point string) {
 	}
 	assertRestartCopy(t, st, receiptPath, point != "intent")
 	assertRestartCopy(t, st, saved.Meta.StagePath, ambiguous)
+}
+
+func assertRestartReplay(t *testing.T, ctx context.Context, svc *UploadService, operationID string, ambiguous bool) {
+	t.Helper()
+	m, err := svc.UploadStream(ctx, receiptPath, strings.NewReader("replacement"), replayKey)
+	if ambiguous {
+		if !errors.Is(err, ErrPublicationUncertain) {
+			t.Fatalf("uncertain outcome returned %+v, %v", m, err)
+		}
+		return
+	}
+	if err != nil || !m.Replayed || m.CleanupPending || m.OperationID != operationID {
+		t.Fatalf("replay: %+v, %v", m, err)
+	}
 }
 
 func assertRestartCopy(t *testing.T, st storage.Storage, name string, want bool) {

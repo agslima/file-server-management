@@ -29,6 +29,15 @@ import (
 	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
+const (
+	msgMissingAuthContext     = "missing auth context"
+	msgInvalidPath            = "invalid path"
+	msgTenantScopedPath       = "path must be tenant-scoped"
+	msgTenantResolutionFailed = "tenant resolution failed"
+	eventAuthDecisionDenied   = "auth.decision.denied"
+	msgTenantAccessDenied     = "tenant access denied"
+)
+
 type TaskQueue interface {
 	EnqueueCreateFolder(ctx context.Context, parentPath, folderName, requestedBy, correlationID string) (string, error)
 	GetStatus(ctx context.Context, id string) (*redisq.TaskStatus, error)
@@ -57,6 +66,7 @@ type AuditEmitter interface {
 type noopAuditEmitter struct{}
 
 func (noopAuditEmitter) EmitTaskEvent(context.Context, string, string, string, string, ...map[string]string) {
+	// Discard events when the handler was constructed without an audit emitter.
 }
 
 func NewGRPCHandler(q TaskQueue, obj *services.ObjectService, uploads *services.UploadService, acl auth.ACLStore, tenantResolver auth.TenantResolver, logg *logger.Logger, auditor AuditEmitter) *GRPCHandler {
@@ -76,24 +86,24 @@ func NewGRPCHandler(q TaskQueue, obj *services.ObjectService, uploads *services.
 func (h *GRPCHandler) CreateFolder(ctx context.Context, req *pb.CreateFolderRequest) (*pb.CreateFolderResponse, error) {
 	authCtx, ok := auth.FromContext(ctx)
 	if !ok {
-		return nil, status.Error(codes.Unauthenticated, "missing auth context")
+		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 
 	fullPath, err := authz.ExtractPath(req)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid path")
+		return nil, status.Error(codes.InvalidArgument, msgInvalidPath)
 	}
 	tenantID, err := authz.TenantFromPath(fullPath)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "path must be tenant-scoped")
+		return nil, status.Error(codes.InvalidArgument, msgTenantScopedPath)
 	}
 	allowed, err := h.tenantResolver.UserHasTenant(ctx, authCtx.UserID, tenantID)
 	if err != nil {
-		h.auditor.EmitTaskEvent(ctx, "auth.decision.error", "", correlationIDFromContext(ctx), "tenant resolution failed")
-		return nil, status.Error(codes.Internal, "tenant resolution failed")
+		h.auditor.EmitTaskEvent(ctx, "auth.decision.error", "", correlationIDFromContext(ctx), msgTenantResolutionFailed)
+		return nil, status.Error(codes.Internal, msgTenantResolutionFailed)
 	}
 	if !allowed {
-		h.auditor.EmitTaskEvent(ctx, "auth.decision.denied", "", correlationIDFromContext(ctx), "tenant access denied")
+		h.auditor.EmitTaskEvent(ctx, eventAuthDecisionDenied, "", correlationIDFromContext(ctx), msgTenantAccessDenied)
 		return nil, tenantMappingDeniedStatus(correlationIDFromContext(ctx), tenantID).Err()
 	}
 	h.auditor.EmitTaskEvent(ctx, "auth.decision.allowed", "", correlationIDFromContext(ctx), "tenant access allowed")
@@ -147,21 +157,21 @@ func (h *GRPCHandler) CreateFolder(ctx context.Context, req *pb.CreateFolderRequ
 
 func (h *GRPCHandler) InitiateUpload(ctx context.Context, _ *pb.InitiateUploadRequest) (*pb.InitiateUploadResponse, error) {
 	if _, ok := auth.FromContext(ctx); !ok {
-		return nil, status.Error(codes.Unauthenticated, "missing auth context")
+		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 	return nil, status.Error(codes.Unimplemented, "upload initiation not implemented")
 }
 
 func (h *GRPCHandler) CompleteUpload(ctx context.Context, _ *pb.CompleteUploadRequest) (*pb.CompleteUploadResponse, error) {
 	if _, ok := auth.FromContext(ctx); !ok {
-		return nil, status.Error(codes.Unauthenticated, "missing auth context")
+		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 	return nil, status.Error(codes.Unimplemented, "upload completion not implemented")
 }
 
 func (h *GRPCHandler) GetTaskStatus(ctx context.Context, req *pb.TaskStatusRequest) (*pb.TaskStatusResponse, error) {
 	if _, ok := auth.FromContext(ctx); !ok {
-		return nil, status.Error(codes.Unauthenticated, "missing auth context")
+		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 
 	requestCorrelationID := correlationIDFromContext(ctx)
@@ -199,7 +209,7 @@ func (h *GRPCHandler) GetTaskStatus(ctx context.Context, req *pb.TaskStatusReque
 
 func (h *GRPCHandler) GetTask(ctx context.Context, _ *pb.GetTaskRequest) (*pb.GetTaskResponse, error) {
 	if _, ok := auth.FromContext(ctx); !ok {
-		return nil, status.Error(codes.Unauthenticated, "missing auth context")
+		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 	return nil, status.Error(codes.Unimplemented, "GetTask not implemented")
 }
@@ -207,19 +217,19 @@ func (h *GRPCHandler) GetTask(ctx context.Context, _ *pb.GetTaskRequest) (*pb.Ge
 func (h *GRPCHandler) ListObjects(ctx context.Context, req *pb.ListObjectsRequest) (*pb.ListObjectsResponse, error) {
 	authCtx, ok := auth.FromContext(ctx)
 	if !ok {
-		return nil, status.Error(codes.Unauthenticated, "missing auth context")
+		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 
 	prefix, err := authz.NormalizePath(req.Prefix)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid path")
+		return nil, status.Error(codes.InvalidArgument, msgInvalidPath)
 	}
 	if err := h.ensureTenantAccess(ctx, authCtx, prefix, auth.PermList); err != nil {
 		return nil, err
 	}
 	tenantID, err := authz.TenantFromPath(prefix)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "path must be tenant-scoped")
+		return nil, status.Error(codes.InvalidArgument, msgTenantScopedPath)
 	}
 
 	items, err := h.objects.List(ctx, prefix)
@@ -253,12 +263,12 @@ func (h *GRPCHandler) ListObjects(ctx context.Context, req *pb.ListObjectsReques
 func (h *GRPCHandler) UploadObject(ctx context.Context, req *pb.UploadObjectRequest) (*pb.UploadObjectResponse, error) {
 	authCtx, ok := auth.FromContext(ctx)
 	if !ok {
-		return nil, status.Error(codes.Unauthenticated, "missing auth context")
+		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 
 	normalizedPath, err := authz.NormalizePath(req.Path)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid path")
+		return nil, status.Error(codes.InvalidArgument, msgInvalidPath)
 	}
 	if err := h.ensureTenantAccess(ctx, authCtx, normalizedPath, auth.PermWrite); err != nil {
 		return nil, err
@@ -269,24 +279,13 @@ func (h *GRPCHandler) UploadObject(ctx context.Context, req *pb.UploadObjectRequ
 			return nil, err
 		}
 	} else {
-		idempotencyKey := ""
-		if md, ok := metadata.FromIncomingContext(ctx); ok {
-			if vals := md.Get("x-idempotency-key"); len(vals) > 0 {
-				idempotencyKey = vals[0]
-			}
-		}
+		idempotencyKey := uploadIdempotencyKey(ctx)
 		meta, err := h.uploads.UploadStream(services.WithPublicationActor(ctx, authCtx.EffectiveActorID()), normalizedPath, bytes.NewReader(req.Content), idempotencyKey)
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
 		if meta.CleanupPending {
-			// The existing unary response only has a publication success bit.
-			if trailerErr := grpc.SetTrailer(ctx, metadata.Pairs("upload-status", services.PublishedCleanupPending, "operation-id", meta.OperationID)); trailerErr != nil && h.log != nil {
-				h.log.Warnf("upload retirement trailer unavailable operation_id=%s: %v", meta.OperationID, trailerErr)
-			}
-			if !meta.Replayed {
-				h.auditor.EmitTaskEvent(ctx, "upload.published_cleanup_pending", "", correlationIDFromContext(ctx), normalizedPath, map[string]string{"operation_id": meta.OperationID, "tenant_id": meta.TenantID})
-			}
+			h.reportPendingCleanup(ctx, normalizedPath, meta)
 			return &pb.UploadObjectResponse{Success: true}, nil
 		}
 		if meta.Replayed {
@@ -297,10 +296,28 @@ func (h *GRPCHandler) UploadObject(ctx context.Context, req *pb.UploadObjectRequ
 	return &pb.UploadObjectResponse{Success: true}, nil
 }
 
+func uploadIdempotencyKey(ctx context.Context) string {
+	values := metadata.ValueFromIncomingContext(ctx, "x-idempotency-key")
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}
+
+func (h *GRPCHandler) reportPendingCleanup(ctx context.Context, normalizedPath string, meta services.UploadMetadata) {
+	// The existing unary response only has a publication success bit.
+	if trailerErr := grpc.SetTrailer(ctx, metadata.Pairs("upload-status", services.PublishedCleanupPending, "operation-id", meta.OperationID)); trailerErr != nil && h.log != nil {
+		h.log.Warnf("upload retirement trailer unavailable operation_id=%s: %v", meta.OperationID, trailerErr)
+	}
+	if !meta.Replayed {
+		h.auditor.EmitTaskEvent(ctx, "upload.published_cleanup_pending", "", correlationIDFromContext(ctx), normalizedPath, map[string]string{"operation_id": meta.OperationID, "tenant_id": meta.TenantID})
+	}
+}
+
 func (h *GRPCHandler) DownloadObject(req *pb.DownloadObjectRequest, stream pb.FileEngine_DownloadObjectServer) error {
 	authCtx, ok := auth.FromContext(stream.Context())
 	if !ok {
-		return status.Error(codes.Unauthenticated, "missing auth context")
+		return status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 	objectPath, err := authz.ExtractPath(req)
 	if err != nil {
@@ -311,7 +328,7 @@ func (h *GRPCHandler) DownloadObject(req *pb.DownloadObjectRequest, stream pb.Fi
 	}
 	tenantID, err := authz.TenantFromPath(objectPath)
 	if err != nil {
-		return status.Error(codes.InvalidArgument, "path must be tenant-scoped")
+		return status.Error(codes.InvalidArgument, msgTenantScopedPath)
 	}
 	h.emitReadAudit(stream.Context(), "object.read", tenantID, authCtx, "success", objectPath)
 
@@ -321,25 +338,12 @@ func (h *GRPCHandler) DownloadObject(req *pb.DownloadObjectRequest, stream pb.Fi
 	}
 	defer func() { _ = r.Close() }()
 
-	buf := make([]byte, 64*1024)
-	hashr := sha256.New()
-	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			_, _ = hashr.Write(buf[:n])
-			if err2 := stream.Send(&pb.DownloadChunk{Data: buf[:n]}); err2 != nil {
-				return err2
-			}
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
+	digest, err := sendDownloadChunks(r, stream)
+	if err != nil {
+		return err
 	}
 	if h.uploads != nil {
-		if err := h.uploads.VerifyIntegrityHash(objectPath, hex.EncodeToString(hashr.Sum(nil))); err != nil {
+		if err := h.uploads.VerifyIntegrityHash(objectPath, digest); err != nil {
 			return status.Error(codes.DataLoss, "integrity validation failed")
 		}
 	}
@@ -347,24 +351,44 @@ func (h *GRPCHandler) DownloadObject(req *pb.DownloadObjectRequest, stream pb.Fi
 	return nil
 }
 
+func sendDownloadChunks(r io.Reader, stream pb.FileEngine_DownloadObjectServer) (string, error) {
+	buf := make([]byte, 64*1024)
+	hashr := sha256.New()
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			_, _ = hashr.Write(buf[:n])
+			if err2 := stream.Send(&pb.DownloadChunk{Data: buf[:n]}); err2 != nil {
+				return "", err2
+			}
+		}
+		if err == io.EOF {
+			return hex.EncodeToString(hashr.Sum(nil)), nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}
+
 func (h *GRPCHandler) ensureTenantAccess(ctx context.Context, authCtx auth.AuthContext, p string, perm auth.Permission) error {
 	tenantID, err := authz.TenantFromPath(p)
 	if err != nil {
-		return status.Error(codes.InvalidArgument, "path must be tenant-scoped")
+		return status.Error(codes.InvalidArgument, msgTenantScopedPath)
 	}
 	allowed, err := h.tenantResolver.UserHasTenant(ctx, authCtx.UserID, tenantID)
 	if err != nil {
-		h.auditor.EmitTaskEvent(ctx, "auth.decision.error", "", correlationIDFromContext(ctx), "tenant resolution failed")
+		h.auditor.EmitTaskEvent(ctx, "auth.decision.error", "", correlationIDFromContext(ctx), msgTenantResolutionFailed)
 		observability.DefaultMetrics.ObserveAuthzDecision(false, "tenant_resolver_error")
-		return status.Error(codes.Internal, "tenant resolution failed")
+		return status.Error(codes.Internal, msgTenantResolutionFailed)
 	}
 	if !allowed {
-		h.auditor.EmitTaskEvent(ctx, "auth.decision.denied", "", correlationIDFromContext(ctx), "tenant access denied")
+		h.auditor.EmitTaskEvent(ctx, eventAuthDecisionDenied, "", correlationIDFromContext(ctx), msgTenantAccessDenied)
 		observability.DefaultMetrics.ObserveAuthzDecision(false, "tenant_membership")
 		return tenantMappingDeniedStatus(correlationIDFromContext(ctx), tenantID).Err()
 	}
 	if !auth.CanAccess(ctx, authCtx, p, perm, h.acl) {
-		h.auditor.EmitTaskEvent(ctx, "auth.decision.denied", "", correlationIDFromContext(ctx), "access denied")
+		h.auditor.EmitTaskEvent(ctx, eventAuthDecisionDenied, "", correlationIDFromContext(ctx), "access denied")
 		observability.DefaultMetrics.ObserveAuthzDecision(false, "acl")
 		return status.Error(codes.PermissionDenied, "access denied")
 	}
@@ -374,7 +398,7 @@ func (h *GRPCHandler) ensureTenantAccess(ctx context.Context, authCtx auth.AuthC
 }
 
 func tenantMappingDeniedStatus(correlationID, tenantID string) *status.Status {
-	st := status.New(codes.PermissionDenied, "tenant access denied")
+	st := status.New(codes.PermissionDenied, msgTenantAccessDenied)
 	withDetails, err := st.WithDetails(&errdetails.ErrorInfo{
 		Reason: "tenant_mapping_denied",
 		Domain: "file-engine.authz",

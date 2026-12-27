@@ -163,33 +163,48 @@ func TestAdminRecoveryPendingCleanup(t *testing.T) {
 
 func TestAdminScanQueueDecisions(t *testing.T) {
 	admin := signAdminToken(t, pendingSecret)
-	for _, method := range []string{http.MethodPost, http.MethodDelete} {
-		t.Run(method, func(t *testing.T) {
+	for _, tc := range []struct {
+		method    string
+		status    int
+		published bool
+	}{
+		{http.MethodPost, http.StatusOK, true},
+		{http.MethodDelete, http.StatusNoContent, false},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
 			h, st, _ := pendingUploadServer(t)
 			meta, body := seedScanFailure(t, h, st.Storage)
-			want := http.StatusNoContent
-			retry := method == http.MethodPost
-			if retry {
-				want = http.StatusOK
+			w := checkAdminRequest(t, h.handleScanDLQ, tc.method, scanQueueURL, admin, body, tc.status)
+			if tc.method == http.MethodPost {
+				assertScanRetryResponse(t, w, meta.Path)
 			}
-			w := checkAdminRequest(t, h.handleScanDLQ, method, scanQueueURL, admin, body, want)
-			if retry {
-				var result map[string]string
-				if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result["status"] != "retried" || result["path"] != meta.Path || result["scan_status"] != "clean" {
-					t.Fatalf("retry: %s %v", w.Body, err)
-				}
-			}
-			if found, err := st.Exists(t.Context(), meta.Path); err != nil || found != retry {
-				t.Fatalf("published=%v err=%v", found, err)
-			}
-			if found, err := st.Exists(t.Context(), meta.StagePath); err != nil || found == retry {
-				t.Fatalf("staged=%v err=%v", found, err)
-			}
+			assertScanQueueStorage(t, st, meta, tc.published)
 			if len(h.Uploads.ListScanDLQ(false)) != 0 {
 				t.Fatal("entry remains open")
 			}
 			checkAdminRequest(t, h.handleScanDLQ, http.MethodPost, scanQueueURL, admin, body, http.StatusFailedDependency)
 			checkAdminRequest(t, h.handleScanDLQ, http.MethodDelete, scanQueueURL, admin, `{"id":"unknown"}`, http.StatusNotFound)
 		})
+	}
+}
+
+func assertScanRetryResponse(t *testing.T, w *httptest.ResponseRecorder, path string) {
+	t.Helper()
+	var result map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode retry response: %v", err)
+	}
+	if result["status"] != "retried" || result["path"] != path || result["scan_status"] != "clean" {
+		t.Fatalf("unexpected retry response: %s", w.Body)
+	}
+}
+
+func assertScanQueueStorage(t *testing.T, st storage.Storage, meta services.UploadMetadata, published bool) {
+	t.Helper()
+	if found, err := st.Exists(t.Context(), meta.Path); err != nil || found != published {
+		t.Fatalf("published=%v err=%v", found, err)
+	}
+	if found, err := st.Exists(t.Context(), meta.StagePath); err != nil || found == published {
+		t.Fatalf("staged=%v err=%v", found, err)
 	}
 }

@@ -85,7 +85,10 @@ func (s *UploadService) publishRecorded(ctx context.Context, m *UploadMetadata, 
 		return errReceiptMismatch
 	}
 	key := receiptKey(requestKey, m.OperationID)
-	return s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
+	r := publicationReceipt{Key: key, Meta: *m, Actor: actor, LastActor: actor, Session: session, PreparedAt: time.Now().UTC()}
+	r.Meta.CleanupPending = true
+	// An intent prevents a second publisher even while the volume journal is unlocked.
+	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
 		prior, err := readReceipt(j, key)
 		if err != nil {
 			return err
@@ -93,26 +96,38 @@ func (s *UploadService) publishRecorded(ctx context.Context, m *UploadMetadata, 
 		if prior != nil {
 			return ErrPublicationUncertain
 		}
-		r := publicationReceipt{Key: key, Meta: *m, Actor: actor, LastActor: actor, Session: session, PreparedAt: time.Now().UTC()}
-		r.Meta.CleanupPending = true
-		if err := r.save(j, key); err != nil {
-			return fmt.Errorf("persist publication intent: %w", err)
+		return r.save(j, key)
+	})
+	if err != nil {
+		return fmt.Errorf("persist publication intent: %w", err)
+	}
+	if err := s.publications.WriteGeneration(ctx, m.Path, body, "head:"+m.OperationID); err != nil {
+		return fmt.Errorf("%w: %w", ErrPublicationUncertain, err)
+	}
+	// Do not report a committed write as retryable if the request was canceled.
+	m.CleanupPending = true
+	evidence, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.policy.RequestTimeout)
+	defer cancel()
+	err = s.publications.WithReceipts(evidence, func(j storage.Receipts) error {
+		saved, err := readReceipt(j, key)
+		if err != nil {
+			return err
 		}
-		if err := s.publications.WriteGeneration(ctx, m.Path, body, "head:"+m.OperationID); err != nil {
-			return fmt.Errorf("%w: %w", ErrPublicationUncertain, err)
+		if saved == nil || *saved != r {
+			return errReceiptMismatch
 		}
-		// A failed evidence write leaves the intent blocking all future writes.
-		// Even cancellation after rename must not return a retryable upload failure.
-		m.CleanupPending = true
 		r.PublishedAt = time.Now().UTC()
 		if err := r.save(j, key); err != nil {
-			s.warnRetirement(&r, err)
-			return nil
+			return err
 		}
 		s.attemptRetirement(ctx, j, key, &r)
 		m.CleanupPending = r.Meta.CleanupPending
 		return nil
 	})
+	if err != nil {
+		s.warnRetirement(&r, err)
+	}
+	return nil
 }
 
 const retirementLimit = 5
@@ -123,7 +138,13 @@ func (s *UploadService) warnRetirement(r *publicationReceipt, err error) {
 	}
 }
 
-// Caller holds the governance read lock (or stronger) and receipt lock.
+// Caller holds the receipt lock. Policy writers cannot change eligibility
+// between the check and the conditional unlink.
+func (s *UploadService) retirementBlocked(m UploadMetadata, now time.Time) bool {
+	p := s.tenantGovernancePolicy(m.TenantID)
+	return s.driftDetected || m.LegalHold || p.LegalHold || s.pathUnderLegalHold(m.Path) || now.Before(m.RetainUntil) || now.Before(m.CreatedAt.Add(time.Duration(p.RetentionSeconds)*time.Second))
+}
+
 // Persist the attempt before unlink so a crash cannot reset the retry budget.
 func (s *UploadService) attemptRetirement(ctx context.Context, j storage.Receipts, key string, r *publicationReceipt) {
 	now := time.Now().UTC()
@@ -131,8 +152,9 @@ func (s *UploadService) attemptRetirement(ctx context.Context, j storage.Receipt
 		return
 	}
 	m := r.Meta
-	p := s.tenantGovernancePolicy(m.TenantID)
-	if s.driftDetected || m.LegalHold || p.LegalHold || s.pathUnderLegalHold(m.Path) || now.Before(m.RetainUntil) || now.Before(m.CreatedAt.Add(time.Duration(p.RetentionSeconds)*time.Second)) {
+	s.policyGate.RLock()
+	defer s.policyGate.RUnlock()
+	if s.retirementBlocked(m, now) {
 		return
 	}
 	r.Attempts++
@@ -184,8 +206,6 @@ func (s *UploadService) replayRecorded(ctx context.Context, target, requestKey s
 	actor, _ := ctx.Value(publicationActorKey{}).(string)
 	session, _ := ctx.Value(publicationSessionKey{}).(string)
 	key := receiptKey(requestKey, "")
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var meta UploadMetadata
 	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
 		r, err := readReceipt(j, key)
@@ -202,16 +222,18 @@ func (s *UploadService) replayRecorded(ctx context.Context, target, requestKey s
 		s.attemptRetirement(ctx, j, key, r)
 		meta = r.Meta
 		meta.Replayed = true
-		s.refreshRetirementLocked(meta)
+		s.refreshRetirement(meta)
 		return nil
 	})
 	return meta, err != nil || meta.Replayed, err
 }
 
-func (s *UploadService) refreshRetirementLocked(m UploadMetadata) {
+func (s *UploadService) refreshRetirement(m UploadMetadata) {
 	if m.CleanupPending {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if current, ok := s.metadata[m.Path]; ok && current.OperationID == m.OperationID {
 		current.CleanupPending = false
 		s.metadata[m.Path] = current
@@ -286,8 +308,6 @@ func (s *UploadService) RetryRetirement(ctx context.Context, actor, target, oper
 	if s.publications == nil || actor == "" || operation == "" {
 		return UploadMetadata{}, errReceiptMismatch
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var meta UploadMetadata
 	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
 		return visitReceipts(ctx, j, func(key string, r *publicationReceipt) error {
@@ -300,7 +320,7 @@ func (s *UploadService) RetryRetirement(ctx context.Context, actor, target, oper
 			r.LastActor = actor
 			s.attemptRetirement(ctx, j, key, r)
 			meta = r.Meta
-			s.refreshRetirementLocked(meta)
+			s.refreshRetirement(meta)
 			return nil
 		})
 	})
@@ -310,7 +330,7 @@ func (s *UploadService) RetryRetirement(ctx context.Context, actor, target, oper
 	return meta, err
 }
 
-// Neither age-based sweep owns a generated stage, including after restart.
+// Generated stages must never reach the generic age-only delete path.
 func managedStage(name string) bool {
 	return strings.HasPrefix(name, quarantinePrefix+"/") && strings.HasPrefix(path.Base(name), "upl_")
 }

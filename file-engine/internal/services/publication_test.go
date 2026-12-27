@@ -26,6 +26,7 @@ type retirementFault struct {
 	afterWrite       func()
 	loseResponse     bool
 	failSave         int
+	saves            atomic.Int32
 }
 
 func (f *retirementFault) WriteGeneration(ctx context.Context, name string, src io.Reader, tag string) error {
@@ -52,12 +53,11 @@ func (f *retirementFault) RetireGeneration(ctx context.Context, id storage.Publi
 
 type failingReceipts struct {
 	storage.Receipts
-	remaining int
+	fault *retirementFault
 }
 
 func (j *failingReceipts) Replace(k string, v []byte) error {
-	j.remaining--
-	if j.remaining == 0 {
+	if int(j.fault.saves.Add(1)) == j.fault.failSave {
 		return errors.New("injected receipt persistence failure")
 	}
 	return j.Receipts.Replace(k, v)
@@ -65,7 +65,7 @@ func (j *failingReceipts) Replace(k string, v []byte) error {
 
 func (f *retirementFault) WithReceipts(ctx context.Context, fn func(storage.Receipts) error) error {
 	return f.LocalStorage.WithReceipts(ctx, func(j storage.Receipts) error {
-		return fn(&failingReceipts{j, f.failSave})
+		return fn(&failingReceipts{j, f})
 	})
 }
 
@@ -154,22 +154,27 @@ func TestRetirementPreservesReplacements(t *testing.T) {
 			if err := f.AtomicWrite(t.Context(), target, strings.NewReader("payload")); err != nil {
 				t.Fatal(err)
 			}
-			svc := recordingService(f)
-			for range retirementLimit {
-				allowRetry(t, f)
-				got, err := svc.UploadStream(actorContext(t), receiptPath, nil, replayKey)
-				if err != nil || !got.CleanupPending {
-					t.Fatalf("replacement: %+v %v", got, err)
-				}
-			}
-			b, err := svc.RetirementBacklog(t.Context())
-			if err != nil || b.Exhausted != 1 || b.Bytes != 7 || f.removals.Load() != retirementLimit {
-				t.Fatalf("backlog: %+v %v", b, err)
-			}
-			if ok, err := f.Exists(t.Context(), m.StagePath); err != nil || !ok {
-				t.Fatal("stage lost", err)
-			}
+			assertReplacementSurvivesRetries(t, f, m.StagePath)
 		})
+	}
+}
+
+func assertReplacementSurvivesRetries(t *testing.T, f *retirementFault, stagePath string) {
+	t.Helper()
+	svc := recordingService(f)
+	for range retirementLimit {
+		allowRetry(t, f)
+		got, err := svc.UploadStream(actorContext(t), receiptPath, nil, replayKey)
+		if err != nil || !got.CleanupPending {
+			t.Fatalf("replacement: %+v %v", got, err)
+		}
+	}
+	b, err := svc.RetirementBacklog(t.Context())
+	if err != nil || b.Exhausted != 1 || b.Bytes != 7 || f.removals.Load() != retirementLimit {
+		t.Fatalf("backlog: %+v %v", b, err)
+	}
+	if ok, err := f.Exists(t.Context(), stagePath); err != nil || !ok {
+		t.Fatal("stage lost", err)
 	}
 }
 
@@ -187,22 +192,27 @@ func TestReceiptPersistenceFailure(t *testing.T) {
 			if err != nil || !m.CleanupPending {
 				t.Fatalf("false completion: %+v %v", m, err)
 			}
-			f.failSave = 0
-			if step == 4 {
-				allowRetry(t, f)
-			}
-			replay, err := recordingService(f).UploadStream(actorContext(t), receiptPath, nil, replayKey)
-			if step == 2 {
-				if !errors.Is(err, ErrPublicationUncertain) || f.removals.Load() != 0 {
-					t.Fatal("ambiguous intent allowed deletion", err)
-				}
-			} else if err != nil || replay.CleanupPending {
-				t.Fatalf("replay: %+v %v", replay, err)
-			}
-			if f.writes.Load() != 1 {
-				t.Fatal("duplicate publication")
-			}
+			assertReplayAfterReceiptFailure(t, f, step)
 		})
+	}
+}
+
+func assertReplayAfterReceiptFailure(t *testing.T, f *retirementFault, step int) {
+	t.Helper()
+	f.failSave = 0
+	if step == 4 {
+		allowRetry(t, f)
+	}
+	replay, err := recordingService(f).UploadStream(actorContext(t), receiptPath, nil, replayKey)
+	if step == 2 {
+		if !errors.Is(err, ErrPublicationUncertain) || f.removals.Load() != 0 {
+			t.Fatal("ambiguous intent allowed deletion", err)
+		}
+	} else if err != nil || replay.CleanupPending {
+		t.Fatalf("replay: %+v %v", replay, err)
+	}
+	if f.writes.Load() != 1 {
+		t.Fatal("duplicate publication")
 	}
 }
 
@@ -267,35 +277,8 @@ func TestRecordedRetirementAfterRescan(t *testing.T) {
 		t.Run(flow, func(t *testing.T) {
 			f := &retirementFault{LocalStorage: local.New(t.TempDir())}
 			svc := recordingService(f)
-			clean := svc.scanner
-			svc.scanner = alwaysFailScanner{}
-			svc.policy.ScanRetryAttempts = 1
-			seed := quarantineForRestore(t, svc, "payload")
-			svc.scanner = clean
-			if err := svc.SetGovernancePolicy(GovernancePolicy{PathHolds: []string{seed.Path}}); err != nil {
-				t.Fatal(err)
-			}
-			var m UploadMetadata
-			var err error
-			if flow == "retry" {
-				m, err = svc.RetryScanDLQ(actorContext(t), svc.ListScanDLQ(false)[0].ID)
-			} else {
-				m, err = svc.RestoreQuarantinedObject(t.Context(), "alice", seed.Path, false)
-			}
-			if err != nil || m.ScanStatus != ports.MalwareStatusClean || !m.CleanupPending {
-				t.Fatalf("rescan: %+v %v", m, err)
-			}
-			if err := svc.SetGovernancePolicy(GovernancePolicy{}); err != nil {
-				t.Fatal(err)
-			}
-			svc.scanner = alwaysFailScanner{}
-			got, err := svc.RetryRetirement(t.Context(), "operator", seed.Path, m.OperationID)
-			if err != nil || got.CleanupPending || f.writes.Load() != 1 || f.removals.Load() != 1 {
-				t.Fatalf("retirement: %+v %v", got, err)
-			}
-			if bytes, count := svc.tenantUsage("acme"); bytes != 7 || count != 1 {
-				t.Fatalf("usage: %d bytes, %d objects", bytes, count)
-			}
+			seed, m := rescanUnderHold(t, svc, flow)
+			verifyRetirementAfterHold(t, svc, f, seed.Path, m.OperationID)
 			if flow == "retry" {
 				entry := svc.ListScanDLQ(true)[0]
 				if !entry.Resolved || entry.PendingCleanupID != "" {
@@ -304,4 +287,42 @@ func TestRecordedRetirementAfterRescan(t *testing.T) {
 			}
 		})
 	}
+}
+
+func verifyRetirementAfterHold(t *testing.T, svc *UploadService, f *retirementFault, path, operationID string) {
+	t.Helper()
+	if err := svc.SetGovernancePolicy(GovernancePolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	svc.scanner = alwaysFailScanner{}
+	got, err := svc.RetryRetirement(t.Context(), "operator", path, operationID)
+	if err != nil || got.CleanupPending || f.writes.Load() != 1 || f.removals.Load() != 1 {
+		t.Fatalf("retirement: %+v %v", got, err)
+	}
+	if bytes, count := svc.tenantUsage("acme"); bytes != 7 || count != 1 {
+		t.Fatalf("usage: %d bytes, %d objects", bytes, count)
+	}
+}
+
+func rescanUnderHold(t *testing.T, svc *UploadService, flow string) (UploadMetadata, UploadMetadata) {
+	t.Helper()
+	clean := svc.scanner
+	svc.scanner = alwaysFailScanner{}
+	svc.policy.ScanRetryAttempts = 1
+	seed := quarantineForRestore(t, svc, "payload")
+	svc.scanner = clean
+	if err := svc.SetGovernancePolicy(GovernancePolicy{PathHolds: []string{seed.Path}}); err != nil {
+		t.Fatal(err)
+	}
+	var m UploadMetadata
+	var err error
+	if flow == "retry" {
+		m, err = svc.RetryScanDLQ(actorContext(t), svc.ListScanDLQ(false)[0].ID)
+	} else {
+		m, err = svc.RestoreQuarantinedObject(t.Context(), "alice", seed.Path, false)
+	}
+	if err != nil || m.ScanStatus != ports.MalwareStatusClean || !m.CleanupPending {
+		t.Fatalf("rescan: %+v %v", m, err)
+	}
+	return seed, m
 }

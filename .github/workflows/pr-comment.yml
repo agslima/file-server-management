@@ -105,7 +105,7 @@ jobs:
           lines.extend(
               [
                   "",
-                  "## Planned verification activities",
+                  "### Planned verification activities",
                   "",
                   "| Activity | Availability | Source / limitation |",
                   "|---|---|---|",

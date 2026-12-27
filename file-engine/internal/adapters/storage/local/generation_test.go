@@ -1,6 +1,7 @@
 package local
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -78,5 +79,43 @@ func TestRetirementUsesCrossInstanceMutationLock(t *testing.T) {
 	defer closeReadHandle(other)
 	if err := unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB); !errors.Is(err, unix.EWOULDBLOCK) {
 		t.Fatalf("mutation was not fenced: %v", err)
+	}
+}
+
+func TestGenerationReaderStopsBetweenReads(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	src := strings.NewReader("payload")
+	r := generationReader(ctx, src)
+	buf := make([]byte, 3)
+	if n, err := r.Read(buf); err != nil || n != len(buf) {
+		t.Fatalf("initial read returned %d, %v", n, err)
+	}
+	cancel()
+	if n, err := r.Read(buf); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled read returned %d, %v", n, err)
+	}
+	if src.Len() != 4 {
+		t.Fatalf("canceled read consumed more data, %d bytes left", src.Len())
+	}
+}
+
+func TestCanceledStageVerificationPreservesStage(t *testing.T) {
+	root := t.TempDir()
+	id := seededPublication(t, root)
+	st := New(root)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	stage, _, err := generationPaths(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A bad digest would surface if verification ignored cancellation.
+	id.Digest = "invalid"
+	if err := st.unlinkStage(ctx, stage, id); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation before hashing, got %v", err)
+	}
+	if exists, err := st.Exists(t.Context(), id.Stage); err != nil || !exists {
+		t.Fatalf("stage lost: %v", err)
 	}
 }

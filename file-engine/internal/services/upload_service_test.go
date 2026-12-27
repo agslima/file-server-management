@@ -755,54 +755,63 @@ func TestContentIdentityBindingRejectsChangedStage(t *testing.T) {
 }
 
 func TestContentIdentityBindingPublishesOnlyScannedSnapshot(t *testing.T) {
+	const target = "/tenants/acme/docs/restore.txt"
 	for _, operation := range []string{"upload", "restore", "retry"} {
 		t.Run(operation, func(t *testing.T) {
-			ctx := t.Context()
 			st := localstorage.New(t.TempDir())
 			policy := UploadPolicy{RequireCleanScan: true, ScanRetryAttempts: 1}
-			scanner := contentScanFunc(func(ctx context.Context, path string, content io.Reader) (ports.MalwareScanResult, error) {
-				b, err := io.ReadAll(content)
-				if err != nil || string(b) != "original" {
-					return ports.MalwareScanResult{}, errors.New("scanner did not receive original content")
-				}
-				// Simulate replacement after the scanner received the verified bytes.
-				if err := st.AtomicWrite(ctx, path, strings.NewReader("tampered")); err != nil {
-					return ports.MalwareScanResult{}, err
-				}
-				return ports.MalwareScanResult{Status: ports.MalwareStatusClean}, nil
-			})
 			svc := NewUploadService(st, alwaysFailScanner{}, policy)
-			const target = "/tenants/acme/docs/restore.txt"
-			var meta UploadMetadata
-			var err error
-			if operation == "upload" {
-				svc.scanner = scanner
-				meta, err = svc.Upload(ctx, target, []byte("original"))
-			} else {
-				seed := quarantineForRestore(t, svc, "original")
-				svc.scanner = scanner
-				if operation == "restore" {
-					meta, err = svc.RestoreQuarantinedObject(ctx, "operator", seed.Path, false)
-				} else {
-					meta, err = svc.RetryScanDLQ(ctx, svc.ListScanDLQ(false)[0].ID)
-				}
-			}
+			meta, err := publishWithStageReplacement(t, svc, operation, target, stageReplacingScanner(st))
 			if err != nil || meta.ScanStatus != ports.MalwareStatusClean {
 				t.Fatalf("publication failed: %+v %v", meta, err)
 			}
-			r, err := st.Open(ctx, target)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = r.Close() }()
-			b, err := io.ReadAll(r)
-			if err != nil || string(b) != "original" {
-				t.Fatalf("published bytes differ from scanned bytes: %q, %v", b, err)
-			}
-			if err := svc.VerifyIntegrity(target, b); err != nil {
-				t.Fatal(err)
-			}
+			assertScannedSnapshotPublished(t, svc, target)
 		})
+	}
+}
+
+func stageReplacingScanner(st *localstorage.LocalStorage) contentScanFunc {
+	return func(ctx context.Context, path string, content io.Reader) (ports.MalwareScanResult, error) {
+		b, err := io.ReadAll(content)
+		if err != nil || string(b) != "original" {
+			return ports.MalwareScanResult{}, errors.New("scanner did not receive original content")
+		}
+		// Simulate replacement after the scanner received the verified bytes.
+		if err := st.AtomicWrite(ctx, path, strings.NewReader("tampered")); err != nil {
+			return ports.MalwareScanResult{}, err
+		}
+		return ports.MalwareScanResult{Status: ports.MalwareStatusClean}, nil
+	}
+}
+
+func publishWithStageReplacement(t *testing.T, svc *UploadService, operation, target string, scanner contentScanFunc) (UploadMetadata, error) {
+	t.Helper()
+	ctx := t.Context()
+	if operation == "upload" {
+		svc.scanner = scanner
+		return svc.Upload(ctx, target, []byte("original"))
+	}
+	seed := quarantineForRestore(t, svc, "original")
+	svc.scanner = scanner
+	if operation == "restore" {
+		return svc.RestoreQuarantinedObject(ctx, "operator", seed.Path, false)
+	}
+	return svc.RetryScanDLQ(ctx, svc.ListScanDLQ(false)[0].ID)
+}
+
+func assertScannedSnapshotPublished(t *testing.T, svc *UploadService, target string) {
+	t.Helper()
+	r, err := svc.st.Open(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	b, err := io.ReadAll(r)
+	if err != nil || string(b) != "original" {
+		t.Fatalf("published bytes differ from scanned bytes: %q, %v", b, err)
+	}
+	if err := svc.VerifyIntegrity(target, b); err != nil {
+		t.Fatal(err)
 	}
 }
 

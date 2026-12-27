@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -240,5 +241,105 @@ func TestUploadChunkAndCompleteRequireAuthorization(t *testing.T) {
 	h.handleUploadComplete(completeNoAuthRR, completeNoAuth)
 	if completeNoAuthRR.Code != http.StatusUnauthorized {
 		t.Fatalf("expected complete 401 got %d body=%s", completeNoAuthRR.Code, completeNoAuthRR.Body.String())
+	}
+}
+
+func TestUploadRequestRejections(t *testing.T) {
+	h, _, _ := pendingUploadServer(t)
+	id, err := h.Uploads.StartResumableUpload("/tenants/acme/docs/report", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := uploadPathPrefix + id + ":chunk?offset="
+	const direct = "/v1/upload?path=/tenants/acme/docs/report"
+	h.MaxUploadBytes = 3
+	for _, tc := range []struct {
+		name              string
+		handler           http.HandlerFunc
+		method, url, body string
+		status            int
+		reason            string
+	}{
+		{"invalid path", h.handleUpload, "POST", "/v1/upload", "", 400, "invalid_request"},
+		{"initiate method", h.handleUploadInitiate, "GET", "/v1/uploads", "", 405, "method_not_allowed"},
+		{"invalid json", h.handleUploadInitiate, "POST", "/v1/uploads", "{", 400, "invalid_request"},
+		{"chunk method", h.handleUploadChunk, "POST", chunk, "", 405, "method_not_allowed"},
+		{"missing id", h.handleUploadChunk, "PUT", uploadPathPrefix + ":chunk", "", 400, "invalid_request"},
+		{"unknown session", h.handleUploadChunk, "PUT", uploadPathPrefix + "unknown:chunk", "", 404, "not_found"},
+		{"negative offset", h.handleUploadChunk, "PUT", chunk + "-1", "abc", 400, "invalid_request"},
+		{"offset conflict", h.handleUploadChunk, "PUT", chunk + "1", "abc", 409, "chunk_failed"},
+		{"oversized chunk", h.handleUploadChunk, "PUT", chunk + "0", "abcd", 400, "invalid_request"},
+		{"complete method", h.handleUploadComplete, "GET", uploadPathPrefix + id + ":complete", "", 405, "method_not_allowed"},
+		{"missing completion id", h.handleUploadComplete, "POST", uploadPathPrefix + ":complete", "{}", 400, "invalid_request"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, tc.url, bytes.NewBufferString(tc.body))
+			r.Header.Set("Authorization", signedToken(t, pendingSecret))
+			assertUploadRejection(t, tc.handler, r, tc.status, tc.reason)
+		})
+	}
+	if err := h.Uploads.UploadChunk(id, 0, []byte("abc")); err != nil {
+		t.Fatalf("rejected chunk advanced session: %v", err)
+	}
+	r := httptest.NewRequest(http.MethodPost, direct, http.NoBody)
+	assertUploadRejection(t, h.handleUpload, r, 401, "unauthorized")
+	r.Header.Set("Authorization", signedToken(t, pendingSecret))
+	h.Tenants = nil
+	assertUploadRejection(t, h.handleUpload, r, 403, "tenant_mapping_denied")
+}
+
+func assertUploadRejection(t *testing.T, handler http.HandlerFunc, r *http.Request, status int, reason string) {
+	t.Helper()
+	r.Header.Set("X-Correlation-Id", "rejection-test")
+	w := httptest.NewRecorder()
+	handler(w, r)
+	var body struct {
+		Error struct {
+			Reason      string
+			Correlation string `json:"correlation_id"`
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != status || body.Error.Reason != reason || body.Error.Correlation != "rejection-test" {
+		t.Fatalf("expected %d %s with correlation, got %d %s", status, reason, w.Code, w.Body.String())
+	}
+}
+
+func TestUnavailableUploadHandlers(t *testing.T) {
+	h := &HTTPServer{}
+	for _, handler := range []http.HandlerFunc{h.handleUpload, h.handleUploadInitiate, h.handleUploadChunk, h.handleUploadComplete} {
+		assertUploadRejection(t, handler, httptest.NewRequest(http.MethodPost, "/v1/uploads", http.NoBody), 503, "upload_unavailable")
+	}
+}
+
+func TestUncertainPublicationReturnsConflict(t *testing.T) {
+	err := fmt.Errorf("persist intent: %w", services.ErrPublicationUncertain)
+	if got := mapUploadServiceErrorToStatus(err); got != http.StatusConflict {
+		t.Fatalf("expected conflict, got %d", got)
+	}
+}
+
+func TestUploadConcurrencyRejectionReleasesCapacity(t *testing.T) {
+	h, _, audit := pendingUploadServer(t)
+	h.sem = make(chan struct{}, 5)
+	for range 4 {
+		release, ok := h.acquireUploadConcurrency("acme", "alice")
+		if !ok {
+			t.Fatal("upload rejected within actor limit")
+		}
+		t.Cleanup(release)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/v1/upload?path=/tenants/acme/report", http.NoBody)
+	r.Header.Set("Authorization", signedToken(t, pendingSecret))
+	assertUploadRejection(t, h.handleUpload, r, http.StatusTooManyRequests, "concurrency_limited")
+	if len(audit.events) != 1 || audit.events[0] != "upload.throttled" {
+		t.Fatalf("unexpected audit events: %v", audit.events)
+	}
+	release, ok := h.acquireUploadConcurrency("acme", "bob")
+	if !ok {
+		t.Fatal("rejected request leaked the last global slot")
+	}
+	defer release()
+	if _, ok := h.acquireUploadConcurrency("acme", "carol"); ok {
+		t.Fatal("global concurrency limit exceeded")
 	}
 }

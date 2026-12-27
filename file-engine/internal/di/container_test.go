@@ -9,6 +9,9 @@ import (
 	adaptersecurity "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/config"
+	"github.com/agslima/file-server-management/file-engine/internal/logger"
+	"github.com/agslima/file-server-management/file-engine/internal/services"
 )
 
 func TestBuildTenantResolverUsesPostgresWhenPoolConfigured(t *testing.T) {
@@ -99,5 +102,41 @@ func assertUploadScannerType(t *testing.T, scanner ports.MalwareScanner, wantStu
 		}
 	} else if _, ok := scanner.(*adaptersecurity.ClamAVScanner); !ok {
 		t.Fatalf("expected ClamAV, got %T", scanner)
+	}
+}
+
+func TestLocalServersReplayPublishedUploadAfterRebuild(t *testing.T) {
+	for _, key := range []string{"GOVERNANCE_POLICY_FILE", "GOVERNANCE_POLICY_SOURCE", "AUDIT_IMMUTABLE_SINK_PATH", "UPLOAD_TENANT_QUOTA_BYTES", "UPLOAD_TENANT_OBJECT_LIMIT", "MALWARE_SCANNER_TLS_CA_FILE", "MALWARE_SCANNER_TLS_CERT_FILE", "MALWARE_SCANNER_TLS_KEY_FILE"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("ENV_PROFILE", "test")
+	t.Setenv("MALWARE_SCANNER_TYPE", "stub")
+	t.Setenv("UPLOAD_REQUIRE_CLEAN_SCAN", "true")
+	t.Setenv("UPLOAD_REQUEST_TIMEOUT_MS", "invalid")
+	t.Setenv("UPLOAD_MAX_OBJECT_SIZE_BYTES", "7")
+	t.Setenv("TENANT_MEMBERSHIPS", ";invalid;alice=acme")
+	cfg := &config.Config{StorageBackend: "local", FileBaseRoot: t.TempDir(), JWTSecret: "test-secret"}
+	container := BuildContainer(cfg, logger.New("error"))
+	first := container.Servers()
+	if first.GRPC.Handler == nil || first.HTTP.UploadAuditor == nil || first.HTTP.Identity == nil {
+		t.Fatal("missing server dependencies")
+	}
+	ctx := services.WithPublicationActor(t.Context(), "alice")
+	allowed, err := first.HTTP.Tenants.UserHasTenant(ctx, "alice", "acme")
+	if err != nil || !allowed {
+		t.Fatalf("configured membership: %v, %v", allowed, err)
+	}
+	const path = "/tenants/acme/docs/report"
+	m, err := first.HTTP.Uploads.UploadStream(ctx, path, strings.NewReader("payload"), "key")
+	if err != nil || m.OperationID == "" || m.Replayed || m.CleanupPending {
+		t.Fatalf("first publication: %+v, %v", m, err)
+	}
+	second := container.Servers()
+	replay, err := second.HTTP.Uploads.UploadStream(ctx, path, strings.NewReader("payload"), "key")
+	if err != nil || !replay.Replayed || replay.OperationID != m.OperationID {
+		t.Fatalf("expected durable replay of %s, got %+v, %v", m.OperationID, replay, err)
+	}
+	if _, err := second.HTTP.Uploads.Upload(ctx, path, []byte("too long")); err == nil {
+		t.Fatal("configured upload size limit was ignored")
 	}
 }

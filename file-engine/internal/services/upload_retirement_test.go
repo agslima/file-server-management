@@ -21,27 +21,40 @@ func TestStageDeleteFailureAfterPublication(t *testing.T) {
 			if meta.ScanStatus != ports.MalwareStatusClean || !meta.CleanupPending || meta.OperationID == "" || svc.metadata[meta.Path] != meta {
 				t.Fatalf("missing committed pending state: %+v", meta)
 			}
-			for _, path := range []string{meta.Path, meta.StagePath} {
-				r, err := st.Open(t.Context(), path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				b, err := io.ReadAll(r)
-				_ = r.Close()
-				if err != nil || string(b) != "payload" {
-					t.Fatalf("unexpected copy %q: %v", b, err)
-				}
-			}
+			assertRetirementPayload(t, st, meta.Path)
+			assertRetirementPayload(t, st, meta.StagePath)
 			if st.Publications != 1 || st.Retirements != 1 {
 				t.Fatalf("unexpected effects: %+v", st)
 			}
 			if flow == "retry" {
-				entry := svc.ListScanDLQ(true)[0]
-				if !entry.Resolved || entry.PendingCleanupID != meta.OperationID {
-					t.Fatalf("scan and cleanup conflated: %+v", entry)
-				}
+				assertRetryCleanupLink(t, svc, meta.OperationID)
 			}
 		})
+	}
+}
+
+func assertRetirementPayload(t *testing.T, st *staging.FailedDelete, path string) {
+	t.Helper()
+	r, err := st.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("open %q: %v", path, err)
+	}
+	b, err := io.ReadAll(r)
+	_ = r.Close()
+	if err != nil || string(b) != "payload" {
+		t.Fatalf("unexpected copy at %q: %q, %v", path, b, err)
+	}
+}
+
+func assertRetryCleanupLink(t *testing.T, svc *UploadService, operationID string) {
+	t.Helper()
+	entries := svc.ListScanDLQ(true)
+	if len(entries) == 0 {
+		t.Fatal("missing scan DLQ entry after retry")
+	}
+	entry := entries[0]
+	if !entry.Resolved || entry.PendingCleanupID != operationID {
+		t.Fatalf("scan and cleanup conflated: %+v", entry)
 	}
 }
 

@@ -168,45 +168,50 @@ func (s *S3Storage) List(ctx context.Context, prefix string) ([]storage.ObjectIn
 		if err != nil {
 			return nil, err
 		}
-		for _, cp := range page.CommonPrefixes {
-			if cp.Prefix == nil {
-				continue
-			}
-			p := strings.TrimPrefix(*cp.Prefix, s.prefix+"/")
-			out = append(out, storage.ObjectInfo{
-				Path:  "/" + strings.TrimSuffix(p, "/"),
-				IsDir: true,
-			})
-		}
-		for _, obj := range page.Contents {
-			if obj.Key == nil {
-				continue
-			}
-			k := *obj.Key
-			// skip folder placeholders
-			if strings.HasSuffix(k, "/") && obj.Size != nil && *obj.Size == 0 {
-				continue
-			}
-			p := strings.TrimPrefix(k, s.prefix+"/")
-			modifiedAt := aws.ToTime(obj.LastModified)
-			createdAt := modifiedAt
-			owner := ""
-			if obj.Owner != nil {
-				owner = aws.ToString(obj.Owner.DisplayName)
-			}
-			out = append(out, storage.ObjectInfo{
-				Path:       "/" + p,
-				Size:       aws.ToInt64(obj.Size),
-				IsDir:      false,
-				ModifiedAt: modifiedAt,
-				CreatedAt:  createdAt,
-				Owner:      owner,
-				Checksum:   strings.Trim(aws.ToString(obj.ETag), "\""),
-			})
-		}
+		out = s.appendListPage(out, page)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
+}
+
+func (s *S3Storage) appendListPage(out []storage.ObjectInfo, page *s3.ListObjectsV2Output) []storage.ObjectInfo {
+	for _, cp := range page.CommonPrefixes {
+		if cp.Prefix == nil {
+			continue
+		}
+		p := strings.TrimPrefix(*cp.Prefix, s.prefix+"/")
+		out = append(out, storage.ObjectInfo{
+			Path:  "/" + strings.TrimSuffix(p, "/"),
+			IsDir: true,
+		})
+	}
+	for _, obj := range page.Contents {
+		if obj.Key == nil {
+			continue
+		}
+		k := *obj.Key
+		// skip folder placeholders
+		if strings.HasSuffix(k, "/") && obj.Size != nil && *obj.Size == 0 {
+			continue
+		}
+		p := strings.TrimPrefix(k, s.prefix+"/")
+		modifiedAt := aws.ToTime(obj.LastModified)
+		createdAt := modifiedAt
+		owner := ""
+		if obj.Owner != nil {
+			owner = aws.ToString(obj.Owner.DisplayName)
+		}
+		out = append(out, storage.ObjectInfo{
+			Path:       "/" + p,
+			Size:       aws.ToInt64(obj.Size),
+			IsDir:      false,
+			ModifiedAt: modifiedAt,
+			CreatedAt:  createdAt,
+			Owner:      owner,
+			Checksum:   strings.Trim(aws.ToString(obj.ETag), "\""),
+		})
+	}
+	return out
 }
 
 // Minimal URL escaping for CopySource (space etc).
