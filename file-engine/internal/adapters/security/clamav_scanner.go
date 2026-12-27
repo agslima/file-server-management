@@ -3,6 +3,7 @@ package security
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -27,10 +28,13 @@ const (
 )
 
 type ClamAVScanner struct {
-	address string
-	timeout time.Duration
+	address   string
+	timeout   time.Duration
+	transport *tls.Config
 }
 
+// NewClamAVScanner accepts plaintext only on literal loopback addresses.
+// Use BuildMalwareScannerFromEnv for remote mTLS connections.
 func NewClamAVScanner(address string, timeout time.Duration) *ClamAVScanner {
 	addr := strings.TrimSpace(address)
 	if addr == "" {
@@ -57,45 +61,53 @@ func BuildMalwareScannerFromEnv() (ports.MalwareScanner, error) {
 		}
 		return NewMalwareScannerStub(), nil
 	case "clamav":
-		addr := strings.TrimSpace(os.Getenv(envScannerAddress))
-		if addr == "" {
-			addr = defaultClamAVAddress
-		}
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, fmt.Errorf("invalid %s address format: %w", envScannerAddress, err)
-		}
-		if host == "" || strings.ContainsAny(host, " \t\r\n/\\@?#") {
-			return nil, fmt.Errorf("invalid %s host: %q", envScannerAddress, host)
-		}
-		portNumber, portErr := strconv.ParseUint(port, 10, 16)
-		if portErr != nil {
-			return nil, fmt.Errorf("invalid %s port: %w", envScannerAddress, portErr)
-		}
-		if portNumber == 0 {
-			return nil, fmt.Errorf("%s port cannot be 0", envScannerAddress)
-		}
-
-		timeout := defaultClamAVTimeout
-		if raw := strings.TrimSpace(os.Getenv(envScannerTimeoutMs)); raw != "" {
-			parsed, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil {
-				return nil, fmt.Errorf("invalid %s: %w", envScannerTimeoutMs, err)
-			}
-			if parsed <= 0 || parsed > int64((1<<63-1)/time.Millisecond) {
-				return nil, fmt.Errorf("%s must be a positive integer number of milliseconds within time.Duration range", envScannerTimeoutMs)
-			}
-			timeout = time.Duration(parsed) * time.Millisecond
-		}
-		return NewClamAVScanner(addr, timeout), nil
+		return buildClamAVFromEnv()
 	default:
 		return nil, fmt.Errorf("%s must be clamav or stub", envScannerType)
 	}
 }
 
+func buildClamAVFromEnv() (ports.MalwareScanner, error) {
+	addr := strings.TrimSpace(os.Getenv(envScannerAddress))
+	if addr == "" {
+		addr = defaultClamAVAddress
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s address format: %w", envScannerAddress, err)
+	}
+	if host == "" || strings.ContainsAny(host, " \t\r\n/\\@?#") {
+		return nil, fmt.Errorf("invalid %s host: %q", envScannerAddress, host)
+	}
+	portNumber, portErr := strconv.ParseUint(port, 10, 16)
+	if portErr != nil {
+		return nil, fmt.Errorf("invalid %s port: %w", envScannerAddress, portErr)
+	}
+	if portNumber == 0 {
+		return nil, fmt.Errorf("%s port cannot be 0", envScannerAddress)
+	}
+
+	timeout := defaultClamAVTimeout
+	if raw := strings.TrimSpace(os.Getenv(envScannerTimeoutMs)); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %s: %w", envScannerTimeoutMs, err)
+		}
+		if parsed <= 0 || parsed > int64((1<<63-1)/time.Millisecond) {
+			return nil, fmt.Errorf("%s must be a positive integer number of milliseconds within time.Duration range", envScannerTimeoutMs)
+		}
+		timeout = time.Duration(parsed) * time.Millisecond
+	}
+	scanner := NewClamAVScanner(addr, timeout)
+	scanner.transport, err = scannerTLSConfig(host)
+	if err != nil {
+		return nil, err
+	}
+	return scanner, nil
+}
+
 func (s *ClamAVScanner) Scan(ctx context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
-	d := net.Dialer{Timeout: s.timeout}
-	conn, err := d.DialContext(ctx, "tcp", s.address)
+	conn, err := s.dial(ctx)
 	if err != nil {
 		return ports.MalwareScanResult{}, fmt.Errorf("clamav dial: %w", err)
 	}

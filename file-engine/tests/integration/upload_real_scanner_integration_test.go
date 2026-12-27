@@ -3,10 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
-	"io"
 	"log"
-	"net"
 	"os"
 	"strings"
 	"testing"
@@ -17,36 +14,11 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/observability"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
+	"github.com/agslima/file-server-management/file-engine/internal/testutil/clamav"
 )
 
 func TestUploadRealScannerIntegrationEmitsMetricsAndLogs(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen scanner: %v", err)
-	}
-	defer func() { _ = ln.Close() }()
-
-	go func() {
-		for {
-			conn, acceptErr := ln.Accept()
-			if acceptErr != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer func() { _ = c.Close() }()
-				content, err := readTestScanStream(c)
-				if err != nil {
-					return
-				}
-				if string(content) == "bad" {
-					_, _ = c.Write([]byte("stream: Test-Signature FOUND\x00"))
-					return
-				}
-				_, _ = c.Write([]byte("stream: OK\x00"))
-			}(conn)
-		}
-	}()
-
+	addr := clamav.StartServer(t)
 	origMetrics := observability.DefaultMetrics
 	observability.DefaultMetrics = observability.NewMetrics()
 	t.Cleanup(func() { observability.DefaultMetrics = origMetrics })
@@ -58,7 +30,7 @@ func TestUploadRealScannerIntegrationEmitsMetricsAndLogs(t *testing.T) {
 	st := localstorage.New(t.TempDir())
 	svc := services.NewUploadServiceWithLogger(
 		st,
-		adaptersecurity.NewClamAVScanner(ln.Addr().String(), time.Second),
+		adaptersecurity.NewClamAVScanner(addr, time.Second),
 		services.UploadPolicy{MaxObjectSizeBytes: 1024, TenantQuotaBytes: 10 * 1024, RequestTimeout: 2 * time.Second, RequireCleanScan: true},
 		logger.New("debug"),
 	)
@@ -85,34 +57,5 @@ func TestUploadRealScannerIntegrationEmitsMetricsAndLogs(t *testing.T) {
 	out := logs.String()
 	if !strings.Contains(out, "upload.scan.completed") || !strings.Contains(out, `"scan_verdict":"clean"`) || !strings.Contains(out, `"scan_verdict":"infected"`) {
 		t.Fatalf("expected scan logs for clean and infected verdicts, got %s", out)
-	}
-}
-
-func readTestScanStream(r io.Reader) ([]byte, error) {
-	command := make([]byte, len("zINSTREAM\x00"))
-	if _, err := io.ReadFull(r, command); err != nil {
-		return nil, err
-	}
-	if string(command) != "zINSTREAM\x00" {
-		return nil, io.ErrUnexpectedEOF
-	}
-	var content []byte
-	for {
-		var header [4]byte
-		if _, err := io.ReadFull(r, header[:]); err != nil {
-			return nil, err
-		}
-		n := binary.BigEndian.Uint32(header[:])
-		if n == 0 {
-			return content, nil
-		}
-		if n > 32*1024 {
-			return nil, io.ErrUnexpectedEOF
-		}
-		buf := make([]byte, n)
-		if _, err := io.ReadFull(r, buf); err != nil {
-			return nil, err
-		}
-		content = append(content, buf...)
 	}
 }

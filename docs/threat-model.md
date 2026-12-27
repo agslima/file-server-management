@@ -236,7 +236,7 @@ Trust boundaries are where data crosses between privilege levels, identities, or
 | TB2 API ↔ File Engine | mTLS (service identity), allowlist networks, mutual auth |
 | TB3 File Engine ↔ Redis ↔ Worker | Private network, auth on Redis, TLS where possible, rotate credentials |
 | TB4 Worker ↔ Storage | Private endpoints/VPC peering; IAM roles; deny public access |
-| TB5 Worker ↔ Scanner | mTLS, signed results, strict timeouts, isolation |
+| TB5 File Engine ↔ Scanner | [Mandatory remote mTLS](deployment-profiles.md#scanner-transport-tb5), trusted local loopback only for plaintext, strict timeouts, isolation. Independently signed results remain a design goal. |
 | TB6 Cloud ↔ File Server | VPN/Private Link; mTLS; jump host segmentation; least privilege |
 
 ### 5.4 Data Protection
@@ -281,7 +281,7 @@ Trust boundaries are where data crosses between privilege levels, identities, or
 - Structured audit logs for mutations
 
 ### Production additions (strongly recommended)
-- mTLS between API ↔ File Engine and Worker ↔ Scanner (service identity)
+- mTLS between API ↔ File Engine and File Engine ↔ remote scanner (service identity)
 - Quarantine upload + scan + promote workflow
 - Object versioning + retention policies
 - DLQ + idempotency keys for tasks

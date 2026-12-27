@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -274,8 +275,20 @@ func (h *GRPCHandler) UploadObject(ctx context.Context, req *pb.UploadObjectRequ
 				idempotencyKey = vals[0]
 			}
 		}
-		if _, err := h.uploads.UploadStream(ctx, normalizedPath, bytes.NewReader(req.Content), idempotencyKey); err != nil {
+		meta, err := h.uploads.UploadStream(ctx, normalizedPath, bytes.NewReader(req.Content), idempotencyKey)
+		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+		if meta.CleanupPending {
+			// The existing unary response only has a publication success bit.
+			grpc.SetTrailer(ctx, metadata.Pairs("upload-status", services.PublishedCleanupPending, "operation-id", meta.OperationID))
+			if !meta.Replayed {
+				h.auditor.EmitTaskEvent(ctx, "upload.published_cleanup_pending", "", correlationIDFromContext(ctx), normalizedPath, map[string]string{"operation_id": meta.OperationID, "tenant_id": meta.TenantID})
+			}
+			return &pb.UploadObjectResponse{Success: true}, nil
+		}
+		if meta.Replayed {
+			return &pb.UploadObjectResponse{Success: true}, nil
 		}
 	}
 	h.auditor.EmitTaskEvent(ctx, "upload.completed", "", correlationIDFromContext(ctx), normalizedPath)

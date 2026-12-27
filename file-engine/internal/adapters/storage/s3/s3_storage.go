@@ -3,6 +3,7 @@ package s3
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"sort"
@@ -139,9 +140,11 @@ func (s *S3Storage) Exists(ctx context.Context, path string) (bool, error) {
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 	})
-	if err != nil {
-		// AWS SDK returns error for 404; keep it simple here
+	if _, ok := errors.AsType[*s3types.NotFound](err); ok {
 		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check s3 object: %w", err)
 	}
 	return true, nil
 }

@@ -84,6 +84,7 @@ type UploadInitiateResponse struct {
 }
 
 type UploadCompleteResponse struct {
+	OperationID   string `json:"operation_id,omitempty"`
 	UploadID      string `json:"upload_id"`
 	Path          string `json:"path"`
 	StagePath     string `json:"stage_path"`

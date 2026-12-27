@@ -46,6 +46,9 @@ func TestBuildTenantResolverFallsBackToInMemoryWhenEnvConfigured(t *testing.T) {
 }
 
 func TestBuildRequiredUploadScanner(t *testing.T) {
+	t.Setenv("MALWARE_SCANNER_TLS_CA_FILE", "")
+	t.Setenv("MALWARE_SCANNER_TLS_CERT_FILE", "")
+	t.Setenv("MALWARE_SCANNER_TLS_KEY_FILE", "")
 	for _, tc := range []struct {
 		name        string
 		policy      string

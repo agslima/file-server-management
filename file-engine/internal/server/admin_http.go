@@ -59,6 +59,9 @@ func (h *HTTPServer) handleScanDLQ(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusFailedDependency)
 			return
 		}
+		if h.writePendingCleanup(w, r, meta, "", requestCorrelationID(r)) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "retried", "path": meta.Path, "scan_status": meta.ScanStatus})
 	case http.MethodDelete:
@@ -486,6 +489,9 @@ func (h *HTTPServer) handleQuarantineRestore(w http.ResponseWriter, r *http.Requ
 	meta, err := h.Uploads.RestoreQuarantinedObject(r.Context(), authCtx.EffectiveActorID(), req.Path, req.ForceReprocess)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if h.writePendingCleanup(w, r, meta, "", requestCorrelationID(r)) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

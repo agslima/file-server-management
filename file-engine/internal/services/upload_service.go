@@ -37,31 +37,37 @@ type UploadPolicy struct {
 	ScanRetryBackoff   time.Duration
 }
 
+const PublishedCleanupPending = "published_cleanup_pending"
+
 type UploadMetadata struct {
-	TenantID     string
-	Path         string
-	StagePath    string
-	Size         int64
-	Checksum     string
-	ScanStatus   ports.MalwareScanStatus
-	ScannedBy    string
-	StorageClass string
-	CreatedAt    time.Time
-	RetainUntil  time.Time
-	LegalHold    bool
-	ArchivedAt   time.Time
+	OperationID    string
+	CleanupPending bool
+	Replayed       bool `json:"-"`
+	TenantID       string
+	Path           string
+	StagePath      string
+	Size           int64
+	Checksum       string
+	ScanStatus     ports.MalwareScanStatus
+	ScannedBy      string
+	StorageClass   string
+	CreatedAt      time.Time
+	RetainUntil    time.Time
+	LegalHold      bool
+	ArchivedAt     time.Time
 }
 
 type ScanDLQEntry struct {
-	ID         string    `json:"id"`
-	Path       string    `json:"path"`
-	StagePath  string    `json:"stage_path"`
-	Reason     string    `json:"reason"`
-	Attempts   int       `json:"attempts"`
-	LastError  string    `json:"last_error,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
-	ResolvedAt time.Time `json:"resolved_at,omitempty"`
-	Resolved   bool      `json:"resolved"`
+	PendingCleanupID string    `json:"pending_cleanup_id,omitempty"`
+	ID               string    `json:"id"`
+	Path             string    `json:"path"`
+	StagePath        string    `json:"stage_path"`
+	Reason           string    `json:"reason"`
+	Attempts         int       `json:"attempts"`
+	LastError        string    `json:"last_error,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+	ResolvedAt       time.Time `json:"resolved_at,omitempty"`
+	Resolved         bool      `json:"resolved"`
 }
 
 type CleanupReport struct {
@@ -233,6 +239,7 @@ func (s *UploadService) FinalizeResumableUpload(ctx context.Context, sessionID, 
 				if existing.ErrMessage != "" {
 					return existing.Meta, errors.New(existing.ErrMessage)
 				}
+				existing.Meta.Replayed = true
 				return existing.Meta, nil
 			}
 		}
@@ -454,7 +461,7 @@ func (s *UploadService) UploadStream(ctx context.Context, targetPath string, con
 	defer release()
 
 	if !quarantine {
-		if err := s.publishSnapshot(tctx, meta, snapshot); err != nil {
+		if err := s.publishSnapshot(tctx, &meta, snapshot); err != nil {
 			return UploadMetadata{}, err
 		}
 	}
@@ -485,6 +492,7 @@ func (s *UploadService) replayUpload(normalized, key string) (UploadMetadata, bo
 	if r.ErrMessage != "" {
 		return r.Meta, true, errors.New(r.ErrMessage)
 	}
+	r.Meta.Replayed = true
 	return r.Meta, true, nil
 }
 
@@ -558,7 +566,7 @@ func (s *UploadService) stageUpload(ctx context.Context, tenantID, normalized st
 	}
 
 	return UploadMetadata{
-		TenantID: tenantID, Path: normalized, StagePath: stagePath,
+		OperationID: stageID, TenantID: tenantID, Path: normalized, StagePath: stagePath,
 		Size: cr.n, Checksum: hex.EncodeToString(h.Sum(nil)), StorageClass: "standard",
 		ScanStatus: ports.MalwareStatusUnknown,
 	}, nil
@@ -657,16 +665,33 @@ func closeScanSnapshot(snapshot *os.File) {
 }
 
 // publishSnapshot writes the same verified snapshot, never a second read of
-// the quarantine path. Once the final write succeeds, cleanup is best effort.
-func (s *UploadService) publishSnapshot(ctx context.Context, meta UploadMetadata, snapshot *os.File) error {
+// the quarantine path. After commit, never turn a retirement failure into a retryable write.
+func (s *UploadService) publishSnapshot(ctx context.Context, meta *UploadMetadata, snapshot *os.File) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := s.st.AtomicWrite(ctx, meta.Path, io.NewSectionReader(snapshot, 0, meta.Size)); err != nil {
 		return fmt.Errorf("publish verified content: %w", err)
 	}
-	if err := s.st.Delete(ctx, meta.StagePath); err != nil && s.log != nil {
-		s.log.Warnf("published object; quarantine cleanup failed: %v", err)
+	if err := s.retireStage(ctx, meta.StagePath); err != nil {
+		meta.CleanupPending = true
+		if s.log != nil {
+			s.log.Warnf("published_cleanup_pending tenant_id=%s operation_id=%s bytes=%d: %v", meta.TenantID, meta.OperationID, meta.Size, err)
+		}
+	}
+	return nil
+}
+
+func (s *UploadService) retireStage(ctx context.Context, stage string) error {
+	if err := s.st.Delete(ctx, stage); err != nil {
+		return fmt.Errorf("delete stage: %w", err)
+	}
+	exists, err := s.st.Exists(ctx, stage)
+	if err != nil {
+		return fmt.Errorf("verify stage retirement: %w", err)
+	}
+	if exists {
+		return errors.New("stage still present after delete")
 	}
 	return nil
 }
@@ -839,7 +864,7 @@ func (s *UploadService) RetryScanDLQ(ctx context.Context, id string) (UploadMeta
 	if !ok || entry.Resolved || meta.ScanStatus != ports.MalwareStatusQuarantined || meta.StagePath != e.StagePath || meta.Checksum != original.Checksum || meta.Size != original.Size {
 		return UploadMetadata{}, errors.New("quarantine entry changed during retry")
 	}
-	if err := s.publishSnapshot(tctx, original, snapshot); err != nil {
+	if err := s.publishSnapshot(tctx, &meta, snapshot); err != nil {
 		entry.LastError = err.Error()
 		s.dlq[id] = entry
 		s.updateOperationalMetricsLocked()
@@ -848,6 +873,9 @@ func (s *UploadService) RetryScanDLQ(ctx context.Context, id string) (UploadMeta
 	meta.ScanStatus = ports.MalwareStatusClean
 	meta.ScannedBy = result.Engine
 	s.metadata[e.Path] = meta
+	if meta.CleanupPending {
+		entry.PendingCleanupID = meta.OperationID
+	}
 	entry.Resolved = true
 	entry.ResolvedAt = time.Now().UTC()
 	entry.LastError = ""
@@ -1016,13 +1044,15 @@ func (s *UploadService) RestoreQuarantinedObject(ctx context.Context, actorID, o
 	if !ok || current.ScanStatus != ports.MalwareStatusQuarantined || current.StagePath != meta.StagePath || current.Checksum != meta.Checksum || current.Size != meta.Size {
 		return deny("metadata_changed", errors.New("quarantine metadata changed during scan"))
 	}
-	if err := s.publishSnapshot(tctx, meta, snapshot); err != nil {
+	if err := s.publishSnapshot(tctx, &meta, snapshot); err != nil {
 		return deny("promotion_failed", err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Preserve lifecycle changes (such as archival) made during the move.
-	meta = s.metadata[normalized]
+	current = s.metadata[normalized]
+	current.CleanupPending = meta.CleanupPending
+	meta = current
 	meta.ScanStatus = result.Status
 	meta.ScannedBy = result.Engine
 	s.metadata[normalized] = meta

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"sort"
@@ -98,8 +99,11 @@ func (g *GCSStorage) Delete(ctx context.Context, path string) error {
 func (g *GCSStorage) Exists(ctx context.Context, path string) (bool, error) {
 	key := g.key(path)
 	_, err := g.client.Bucket(g.bucket).Object(key).Attrs(ctx)
-	if err != nil {
+	if errors.Is(err, storage.ErrObjectNotExist) {
 		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check gcs object: %w", err)
 	}
 	return true, nil
 }

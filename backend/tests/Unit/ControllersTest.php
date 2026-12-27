@@ -84,6 +84,24 @@ final class ControllersTest extends TestCase
         self::assertSame('req-upload-test', $engine->lastRequestId);
     }
 
+    public function test_upload_completion_preserves_pending_cleanup(): void
+    {
+        $http = new HttpFactory;
+        $payload = [
+            'upload_id' => 'upl-1',
+            'status' => 'published_cleanup_pending',
+            'operation_id' => 'upl_1',
+            'scan_status' => 'clean',
+        ];
+        $http->fake(['*' => $http->response($payload, 202)]);
+        $engine = new FileEngineService($http, 'http://example.test/v1', 'http://example.test', '');
+        $request = Request::create('/uploads/upl-1/complete', 'POST');
+        $response = (new UploadController($engine))->complete($request, 'upl-1');
+
+        self::assertSame(202, $response->getStatusCode());
+        self::assertSame($payload, $response->getData(true));
+    }
+
     public function test_get_task_endpoint_returns_task_status(): void
     {
         $controller = new TaskController(new FakeFileEngineService);
