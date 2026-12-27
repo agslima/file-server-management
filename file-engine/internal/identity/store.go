@@ -92,7 +92,10 @@ SELECT ut.tenant_id, ut.user_id, COALESCE(u.email, ''), COALESCE(utr.role_id, ''
 	WHERE ae.metadata->>'tenant_id' = ut.tenant_id
 	  AND ae.metadata->>'actor_id' = ut.user_id
 	  AND (
-		ae.event_type LIKE 'upload.%'
+		-- Recovery records count toward last_access but do not publish objects.
+		(ae.event_type LIKE 'upload.%' AND ae.event_type NOT IN (
+			'upload.intent', 'upload.sealed', 'upload.quarantined', 'upload.dlq_resolved'
+		))
 		OR ae.event_type LIKE 'folder.mutation.%'
 		OR ae.event_type IN ('object.upload', 'object.delete', 'object.move', 'object.rename', 'object.restore')
 	  )
