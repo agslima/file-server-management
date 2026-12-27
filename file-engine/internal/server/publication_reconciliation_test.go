@@ -1,0 +1,109 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	scanner "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
+	local "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/services"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
+)
+
+type (
+	confirmationFailure struct{ *local.LocalStorage }
+	rejectConfirmation  struct{ storage.Receipts }
+)
+
+func (s confirmationFailure) WithReceipts(ctx context.Context, fn func(storage.Receipts) error) error {
+	return s.LocalStorage.WithReceipts(ctx, func(j storage.Receipts) error { return fn(rejectConfirmation{j}) })
+}
+
+func (j rejectConfirmation) Replace(key string, data []byte) error {
+	var r struct{ PublishedAt time.Time }
+	if err := json.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	if !r.PublishedAt.IsZero() {
+		return errors.New("confirmation unavailable")
+	}
+	return j.Receipts.Replace(key, data)
+}
+
+func TestAdminPublicationReconciliation(t *testing.T) {
+	h, _, audit := pendingUploadServer(t)
+	st := local.New(t.TempDir())
+	const target = "/tenants/acme/docs/report.txt"
+	build := func(store storage.Storage) *services.UploadService {
+		s := services.NewUploadService(store, scanner.NewMalwareScannerStub(), services.UploadPolicy{RequireCleanScan: true})
+		s.ConfigurePublicationRecovery()
+		return s
+	}
+	h.Uploads = build(confirmationFailure{st})
+	r := httptest.NewRequest(http.MethodPost, "/v1/upload?path="+target, strings.NewReader("payload"))
+	r.Header.Set("Authorization", signedToken(t, pendingSecret))
+	r.Header.Set(headerIdempotencyKey, "reconcile-test")
+	w := httptest.NewRecorder()
+	h.handleUpload(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("publication: %d %s", w.Code, w.Body)
+	}
+	h.Uploads = build(st)
+	admin := signAdminToken(t, pendingSecret)
+	call := func(token, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPatch, "/admin/v1/upload-retirements", strings.NewReader(body))
+		r.Header.Set("Authorization", token)
+		w := httptest.NewRecorder()
+		h.handleUploadRetirements(w, r)
+		if w.Code != want {
+			t.Fatalf("want %d got %d %s", want, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	inspect := fmt.Sprintf(`{"action":"inspect","path":%q}`, target)
+	call("", inspect, http.StatusUnauthorized)
+	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
+	call(admin, inspect+"{}", http.StatusBadRequest)
+	call(admin, `{"action":"confirm","path":"/tenants/acme/doc","operation_id":"x","stage":"other"}`, http.StatusBadRequest)
+	var list struct {
+		IDs []string `json:"operation_ids"`
+	}
+	if err := json.Unmarshal([]byte(call(admin, inspect, http.StatusOK)), &list); err != nil || len(list.IDs) != 1 {
+		t.Fatalf("inventory: %+v %v", list, err)
+	}
+	confirm := fmt.Sprintf(`{"path":%q,"operation_id":%q,"action":"confirm"}`, target, list.IDs[0])
+	resolver := h.Tenants
+	h.Tenants = auth.NewDenyAllTenantResolver()
+	call(admin, confirm, http.StatusForbidden)
+	h.Tenants = resolver
+	acl := auth.NewInMemoryACLStore()
+	if err := acl.SetACL(t.Context(), auth.ACL{Path: target, PrincipalID: "user:alice", Permissions: map[auth.Permission]bool{auth.PermWrite: false}}); err != nil {
+		t.Fatal(err)
+	}
+	original := h.ACLStore
+	h.ACLStore = acl
+	call(admin, confirm, http.StatusForbidden)
+	h.ACLStore = original
+	call(admin, strings.Replace(confirm, target, target+".other", 1), http.StatusConflict)
+	call(admin, strings.Replace(confirm, "confirm", "close_unpublished", 1), http.StatusConflict)
+	var result services.ReconciliationResult
+	if err := json.Unmarshal([]byte(call(admin, confirm, http.StatusOK)), &result); err != nil || result.Resolution != services.ConfirmedPublication || !result.CleanupPending {
+		t.Fatalf("confirmation: %+v %v", result, err)
+	}
+	if len(audit.events) == 0 || audit.events[len(audit.events)-1] != "upload.reconciliation" {
+		t.Fatalf("missing audit: %v", audit.events)
+	}
+	meta, err := h.Uploads.RetryRetirement(t.Context(), "alice", target, result.Operation)
+	if err != nil || meta.CleanupPending {
+		t.Fatalf("retirement: %+v %v", meta, err)
+	}
+}

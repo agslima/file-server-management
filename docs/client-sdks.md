@@ -67,6 +67,12 @@ When replaying a keyed completion, keep the original actor, upload ID and
 key. Follow the [cleanup procedure](runbooks/malware-gate-operations.md#published-uploads-awaiting-cleanup)
 if the operation remains pending.
 
+If a publication replay returns 409, retain the target, upload ID and
+operation ID when available. Stop automated retries and ask the operator
+to [reconcile the receipt](runbooks/malware-gate-operations.md#reconcile-an-uncertain-local-publication).
+Never rotate keys to force a new write. A closed receipt cannot be replayed
+as a successful upload.
+
 For `POST /objects/restore` through the backend, supply a File Engine admin
 bearer token and the object's `path`. You can omit the legacy `forceReprocess`
 field (`force_reprocess` on the File Engine admin endpoint). If a fresh scan

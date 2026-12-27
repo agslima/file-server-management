@@ -30,15 +30,19 @@ func WithPublicationActor(ctx context.Context, actor string) context.Context {
 }
 
 type publicationReceipt struct {
-	Key                                string
-	Meta                               UploadMetadata
-	Actor, Session, LastActor          string
-	PreparedAt, PublishedAt, RetiredAt time.Time
-	Attempts                           int
-	NextAttempt                        time.Time
+	AwaitingWrite                                 bool
+	Resolution, ResolvedBy, ResolutionCorrelation string
+	ResolvedAt                                    time.Time
+	Key                                           string
+	Meta                                          UploadMetadata
+	Actor, Session, LastActor                     string
+	PreparedAt, PublishedAt, RetiredAt            time.Time
+	Attempts                                      int
+	NextAttempt                                   time.Time
 }
 
 var (
+	ErrPublicationClosed    = errors.New("publication closed without a write")
 	ErrPublicationUncertain = errors.New("publication requires reconciliation; do not republish")
 	errReceiptMismatch      = errors.New("publication identity mismatch")
 )
@@ -60,7 +64,7 @@ func readReceipt(j storage.Receipts, key string) (*publicationReceipt, error) {
 		return nil, fmt.Errorf("decode publication: %w", err)
 	}
 	m := r.Meta
-	if r.Key != key || r.Attempts < 0 || r.Attempts > retirementLimit || m.CleanupPending != r.RetiredAt.IsZero() {
+	if !r.validResolution() || r.Key != key || r.Attempts < 0 || r.Attempts > retirementLimit || m.CleanupPending != r.RetiredAt.IsZero() {
 		return nil, errReceiptMismatch
 	}
 	if r.Actor == "" || r.PreparedAt.IsZero() || m.OperationID == "" || m.TenantID == "" || tenantFromPath(m.Path) != m.TenantID ||
@@ -78,6 +82,27 @@ func (r *publicationReceipt) save(j storage.Receipts, key string) error {
 	return j.Replace(key, raw)
 }
 
+func (s *UploadService) preparePublication(ctx context.Context, keys uploadKeys, r *publicationReceipt) error {
+	// An intent prevents a second publisher even while the volume journal is unlocked.
+	return s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
+		prior, err := keys.lookup(j, r.Meta.TenantID, r.Actor)
+		if err != nil {
+			return err
+		}
+		if prior != nil {
+			return ErrPublicationUncertain
+		}
+		// Persist the hint first. A crash can leave a dangling hint, which
+		// never authorizes replay without a matching receipt.
+		if keys.index != "" {
+			if err := j.IndexSession(keys.index, r.Key); err != nil {
+				return err
+			}
+		}
+		return r.save(j, r.Key)
+	})
+}
+
 func (s *UploadService) publishRecorded(ctx context.Context, m *UploadMetadata, body io.Reader, requestKey string) error {
 	actor, _ := ctx.Value(publicationActorKey{}).(string)
 	session, _ := ctx.Value(publicationSessionKey{}).(string)
@@ -89,28 +114,13 @@ func (s *UploadService) publishRecorded(ctx context.Context, m *UploadMetadata, 
 		keys.current = receiptKey("", m.OperationID)
 	}
 	key := keys.current
-	r := publicationReceipt{Key: key, Meta: *m, Actor: actor, LastActor: actor, Session: session, PreparedAt: time.Now().UTC()}
+	r := publicationReceipt{AwaitingWrite: true, Key: key, Meta: *m, Actor: actor, LastActor: actor, Session: session, PreparedAt: time.Now().UTC()}
 	r.Meta.CleanupPending = true
-	// An intent prevents a second publisher even while the volume journal is unlocked.
-	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
-		prior, err := keys.lookup(j, m.TenantID, actor)
-		if err != nil {
-			return err
-		}
-		if prior != nil {
-			return ErrPublicationUncertain
-		}
-		// Persist the hint first. A crash can leave a dangling hint, which
-		// never authorizes replay without a matching receipt.
-		if keys.index != "" {
-			if err := j.IndexSession(keys.index, key); err != nil {
-				return err
-			}
-		}
-		return r.save(j, key)
-	})
-	if err != nil {
+	if err := s.preparePublication(ctx, keys, &r); err != nil {
 		return fmt.Errorf("persist publication intent: %w", err)
+	}
+	if err := s.claimPublicationWrite(ctx, &r); err != nil {
+		return fmt.Errorf("%w: %w", ErrPublicationUncertain, err)
 	}
 	if err := s.publications.WriteGeneration(ctx, m.Path, body, "head:"+m.OperationID); err != nil {
 		return fmt.Errorf("%w: %w", ErrPublicationUncertain, err)
@@ -119,7 +129,7 @@ func (s *UploadService) publishRecorded(ctx context.Context, m *UploadMetadata, 
 	m.CleanupPending = true
 	evidence, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.policy.RequestTimeout)
 	defer cancel()
-	err = s.publications.WithReceipts(evidence, func(j storage.Receipts) error {
+	err := s.publications.WithReceipts(evidence, func(j storage.Receipts) error {
 		saved, err := readReceipt(j, key)
 		if err != nil {
 			return err
@@ -159,7 +169,7 @@ func (s *UploadService) retirementBlocked(m UploadMetadata, now time.Time) bool 
 // Persist the attempt before unlink so a crash cannot reset the retry budget.
 func (s *UploadService) attemptRetirement(ctx context.Context, j storage.Receipts, key string, r *publicationReceipt) {
 	now := time.Now().UTC()
-	if !r.RetiredAt.IsZero() || r.PublishedAt.IsZero() || now.Before(r.NextAttempt) || r.Attempts >= retirementLimit {
+	if !r.RetiredAt.IsZero() || (r.PublishedAt.IsZero() && r.Resolution != ClosedUnpublished) || now.Before(r.NextAttempt) || r.Attempts >= retirementLimit {
 		return
 	}
 	m := r.Meta
@@ -174,7 +184,7 @@ func (s *UploadService) attemptRetirement(ctx context.Context, j storage.Receipt
 		s.warnRetirement(r, err)
 		return
 	}
-	err := s.publications.RetireGeneration(ctx, storage.PublicationIdentity{Stage: m.StagePath, Destination: m.Path, Operation: m.OperationID, Digest: m.Checksum, Size: m.Size})
+	err := s.retireReceiptStage(ctx, r)
 	if err != nil {
 		s.warnRetirement(r, err)
 		return
@@ -236,6 +246,9 @@ func (s *UploadService) replayRecorded(ctx context.Context, target string, keys 
 		if r.Actor != actor || r.Session != keys.session || target != r.Meta.Path {
 			return errReceiptMismatch
 		}
+		if r.Resolution == ClosedUnpublished {
+			return ErrPublicationClosed
+		}
 		if r.PublishedAt.IsZero() {
 			return ErrPublicationUncertain
 		}
@@ -292,7 +305,7 @@ func (s *UploadService) RetirementBacklog(ctx context.Context) (RetirementBacklo
 			if r.Attempts >= retirementLimit {
 				b.Exhausted++
 			}
-			if r.PublishedAt.IsZero() {
+			if r.PublishedAt.IsZero() && r.Resolution != ClosedUnpublished {
 				b.Uncertain++
 			}
 			return nil

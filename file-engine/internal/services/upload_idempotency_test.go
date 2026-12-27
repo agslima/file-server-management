@@ -89,8 +89,10 @@ func seedLegacyReceipt(t *testing.T, st storage.PublicationStore, session string
 	now := time.Now().UTC()
 	r := publicationReceipt{
 		Key: receiptKey(replayKey, ""), Actor: "alice", Session: session, PreparedAt: now,
-		Meta: UploadMetadata{TenantID: "acme", Path: receiptPath, OperationID: "upl_old",
-			StagePath: "/quarantine/acme/upl_old-report", CleanupPending: !confirmed},
+		Meta: UploadMetadata{
+			TenantID: "acme", Path: receiptPath, OperationID: "upl_old",
+			StagePath: "/quarantine/acme/upl_old-report", CleanupPending: !confirmed,
+		},
 	}
 	if confirmed {
 		r.PublishedAt, r.RetiredAt = now, now

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
@@ -17,7 +18,7 @@ func scopedKey(kind, scope, actor, key string) string {
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "upload:v2:%s:%d:%s%d:%s%d:%s", kind, len(scope), scope, len(actor), actor, len(key), key)
-	return fmt.Sprintf("%x", h.Sum(nil))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func publicationActor(ctx context.Context) string {

@@ -179,11 +179,11 @@ func assertReplacementSurvivesRetries(t *testing.T, f *retirementFault, stagePat
 }
 
 func TestReceiptPersistenceFailure(t *testing.T) {
-	for _, step := range []int{1, 2, 3, 4} {
+	for _, step := range []int{1, 2, 3, 4, 5} {
 		t.Run(string(rune('0'+step)), func(t *testing.T) {
 			f := &retirementFault{LocalStorage: local.New(t.TempDir()), failSave: step}
 			m, err := recordingService(f).UploadStream(actorContext(t), receiptPath, strings.NewReader("payload"), replayKey)
-			if step == 1 {
+			if step <= 2 {
 				if err == nil || f.writes.Load() != 0 {
 					t.Fatal("published without intent")
 				}
@@ -200,11 +200,11 @@ func TestReceiptPersistenceFailure(t *testing.T) {
 func assertReplayAfterReceiptFailure(t *testing.T, f *retirementFault, step int) {
 	t.Helper()
 	f.failSave = 0
-	if step == 4 {
+	if step == 5 {
 		allowRetry(t, f)
 	}
 	replay, err := recordingService(f).UploadStream(actorContext(t), receiptPath, nil, replayKey)
-	if step == 2 {
+	if step == 3 {
 		if !errors.Is(err, ErrPublicationUncertain) || f.removals.Load() != 0 {
 			t.Fatal("ambiguous intent allowed deletion", err)
 		}

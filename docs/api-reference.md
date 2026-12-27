@@ -182,6 +182,28 @@ without uploading data, send `POST` to the same endpoint with JSON fields
 and write permission on the target. HTTP 200 confirms retirement, 202 leaves
 it pending, and 409 requires reconciliation. This does not retry scanning.
 
+### Local publication reconciliation
+
+Use `PATCH /admin/v1/upload-retirements` on the affected volume. All actions
+require admin privileges, current tenant membership and write access to
+the normalized destination. Supply a JSON object with `path` and `action`.
+Only `inspect` omits `operation_id`. Never supply a stage path.
+
+| Action | Required evidence and effect |
+| --- | --- |
+| `inspect` | Return `operation_ids` for uncertain receipts at this exact path. An empty list does not establish publication. |
+| `confirm` | Verify the clean receipt and exact stage and destination generations, sizes and digests. Record publication without removing either copy. |
+| `close_unpublished` | Require a still-unclaimed write, an exact stage and an absent destination. Fence the writer and permanently close the receipt without releasing its key. |
+| `retire_unpublished` | Request conditional stage removal only after closure. Holds, retention, policy drift and retry limits still apply. |
+
+Decision responses contain `operation_id`, `resolution` (`confirmed` or
+`closed_unpublished`) and `cleanup_pending`. HTTP 200 for a decision does
+not imply deletion. A repeated decision returns the recorded outcome.
+Pending unpublished cleanup returns 202. Use the existing POST retirement
+for a confirmed publication. Invalid requests return 400, missing credentials
+401, insufficient privileges 403 and unsupported or conflicting evidence
+409. An unavailable pipeline or audit emitter returns 503.
+
 S3 and GCS retain process-local replay without automatic cleanup retries.
 The operation ID grants no access. Unary gRPC UploadObject reports publication
 success and supplies `upload-status` and `operation-id` trailers when cleanup

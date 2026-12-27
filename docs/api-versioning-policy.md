@@ -28,6 +28,11 @@ The scan verdict describes the content independently of cleanup. Clients
 that check for a single success code must also handle this outcome before
 rollout. See [upload client guidance](client-sdks.md#upload-and-quarantine-restore-compatibility).
 
+An uncertain publication or a replay of a receipt closed without publication
+returns HTTP 409. The original key stays reserved. Administrative decisions
+use [PATCH on the local retirement endpoint](api-reference.md#local-publication-reconciliation).
+The existing GET inventory and POST retirement remain separate.
+
 ## Proto/gRPC evolution rules
 
 - Proto changes must preserve backward compatibility for existing field numbers and service method contracts.

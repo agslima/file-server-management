@@ -34,3 +34,10 @@ type Receipts interface {
 type UnpublishedStageStore interface {
 	DiscardUnpublished(context.Context, PublicationIdentity) error
 }
+
+// PublicationVerifier holds the namespace lock until persist returns. The
+// caller already holds the receipt lock. Missing heads only qualify when the
+// journal independently proves no writer could have begun publication.
+type PublicationVerifier interface {
+	WithPublicationEvidence(ctx context.Context, id PublicationIdentity, expectAbsent bool, persist func() error) error
+}

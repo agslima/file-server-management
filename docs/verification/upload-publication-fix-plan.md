@@ -114,7 +114,8 @@ expectations cover INV-LIFECYCLE, INV-MUTATION and INV-AUDIT.
 
 | Last completed step before exit | Expected replay |
 | --- | --- |
-| Intent persisted | Preserve the stage and leave the destination absent. Require reconciliation. |
+| Intent persisted before write claim | Preserve the stage. Only explicit closure can fence the original writer. |
+| Write claimed before destination write | Preserve the stage and block both decisions if the destination is absent. |
 | Destination renamed | Preserve both copies. Require reconciliation because publication evidence is missing. |
 | Publication recorded | Retire the exact stage once. |
 | Attempt recorded | Respect the retry deadline and recover the outstanding attempt. |
@@ -127,6 +128,32 @@ dead-letter event identity, and verifies one byte charge across pending
 and completed replays. This does not demonstrate delivery to an external
 audit system. Power loss, raw storage writers, distributed policy changes
 and cloud adapter fencing still require separate evidence.
+
+## Local reconciliation verification for issue #524
+
+For INV-MUTATION and INV-LIFECYCLE, the writer must replace its exact
+unclaimed intent under the same receipt lock used for closure. Either the
+claim wins and closure is forbidden, or closure wins and the writer cannot
+claim. Missing destinations alone cannot distinguish a crash from a later
+deletion. Legacy intents have no positive proof of an unclaimed write.
+Confirmation requires both generations and digests under the namespace
+lock until the receipt is saved. The lock order is journal then namespace.
+No decision publishes or deletes data. Cleanup rechecks the generations.
+
+For INV-AUTHZ, INV-TENANT and INV-AUDIT, inspect and mutation require
+admin access plus current membership and destination authorization. A
+successful decision persists the actor, correlation ID and time separately
+from later retirement attempts. The event emitter does not acknowledge
+external delivery. These checks assume a trusted journal, cooperating
+writers, filesystem locks and generation attributes on the same local
+volume. They do not establish cloud, raw-writer or power-loss guarantees.
+
+Run in `file-engine` for process exits, concurrent decisions, failed saves,
+substituted generations, holds and HTTP authorization.
+
+```sh
+go test -race ./internal/services ./internal/server -run 'TestPublicationProcessRestart|TestReconciliation|TestAdminPublicationReconciliation' -count=1
+```
 
 ## Scoped replay verification for issue #524
 

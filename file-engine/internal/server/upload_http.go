@@ -356,7 +356,7 @@ func mapUploadServiceErrorToStatus(err error) int {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
-	case errors.Is(err, services.ErrPublicationUncertain):
+	case errors.Is(err, services.ErrPublicationUncertain), errors.Is(err, services.ErrPublicationClosed):
 		return http.StatusConflict
 	case strings.Contains(msg, "not found"):
 		return http.StatusNotFound
