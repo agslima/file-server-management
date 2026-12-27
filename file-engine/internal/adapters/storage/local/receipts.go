@@ -73,6 +73,31 @@ func (r receipts) Read(key string) ([]byte, error) {
 	if !validKey(key) {
 		return nil, os.ErrInvalid
 	}
+	return r.readFile(key)
+}
+
+func (r receipts) SessionReceipt(index string) (string, error) {
+	if !validKey(index) {
+		return "", os.ErrInvalid
+	}
+	data, err := r.readFile("session-" + index)
+	if err != nil || data == nil {
+		return "", err
+	}
+	if !validKey(string(data)) {
+		return "", os.ErrInvalid
+	}
+	return string(data), nil
+}
+
+func (r receipts) IndexSession(index, receipt string) error {
+	if !validKey(index) || !validKey(receipt) {
+		return os.ErrInvalid
+	}
+	return r.replaceFile("session-"+index, []byte(receipt))
+}
+
+func (r receipts) readFile(key string) ([]byte, error) {
 	f, err := openChild(r.dir, key, unix.O_RDONLY, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -88,6 +113,10 @@ func (r receipts) Replace(key string, data []byte) error {
 	if !validKey(key) {
 		return os.ErrInvalid
 	}
+	return r.replaceFile(key, data)
+}
+
+func (r receipts) replaceFile(key string, data []byte) error {
 	name := "tmp-" + rand.Text()
 	f, err := openChild(r.dir, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL, 0o600)
 	if err != nil {

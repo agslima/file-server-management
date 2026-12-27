@@ -115,12 +115,14 @@ type UploadService struct {
 }
 
 type resumableUpload struct {
+	Actor      string
 	TargetPath string
 	Buffer     bytes.Buffer
 	Offset     int64
 }
 
 type idempotencyRecord struct {
+	Session    string
 	Path       string
 	Meta       UploadMetadata
 	ErrMessage string
@@ -163,10 +165,15 @@ func NewUploadServiceWithLogger(st storage.Storage, scanner ports.MalwareScanner
 }
 
 func (s *UploadService) StartResumableUpload(targetPath, idempotencyKey string) (string, error) {
+	return s.StartResumableUploadForActor(targetPath, idempotencyKey, "")
+}
+
+func (s *UploadService) StartResumableUploadForActor(targetPath, idempotencyKey, actor string) (string, error) {
 	normalized, err := security.NormalizeTenantPath(targetPath)
 	if err != nil {
 		return "", err
 	}
+	idempotencyKey = scopedKey("init", tenantFromPath(normalized), actor, idempotencyKey)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if idempotencyKey != "" {
@@ -190,7 +197,7 @@ func (s *UploadService) StartResumableUpload(targetPath, idempotencyKey string) 
 			return "", err
 		}
 	}
-	s.resumable[id] = &resumableUpload{TargetPath: normalized}
+	s.resumable[id] = &resumableUpload{TargetPath: normalized, Actor: actor}
 	if idempotencyKey != "" {
 		s.initIdempotency[idempotencyKey] = initIdempotencyRecord{Path: normalized, SessionID: id}
 	}
@@ -208,9 +215,12 @@ func newResumableSessionID() (string, error) {
 func (s *UploadService) ResolveResumablePath(ctx context.Context, sessionID, idempotencyKey string) (string, error) {
 	s.mu.RLock()
 	session, active := s.resumable[sessionID]
-	existing, cached := s.idempotency[idempotencyKey]
+	existing, cached := s.idempotency[scopedKey("session", sessionID, publicationActor(ctx), idempotencyKey)]
 	s.mu.RUnlock()
 	if active {
+		if session.Actor != "" && session.Actor != publicationActor(ctx) {
+			return "", errReceiptMismatch
+		}
 		return session.TargetPath, nil
 	}
 	if idempotencyKey != "" && cached {
@@ -236,24 +246,26 @@ func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte)
 
 func (s *UploadService) FinalizeResumableUpload(ctx context.Context, sessionID, idempotencyKey string) (UploadMetadata, error) {
 	ctx = context.WithValue(ctx, publicationSessionKey{}, sessionID)
-	if meta, found, err := s.replayRecorded(ctx, "", idempotencyKey); found {
-		return meta, err
-	}
 	s.mu.Lock()
 	r, ok := s.resumable[sessionID]
 	if !ok {
-		if idempotencyKey != "" {
-			if existing, found := s.idempotency[idempotencyKey]; found {
-				s.mu.Unlock()
-				if existing.ErrMessage != "" {
-					return existing.Meta, errors.New(existing.ErrMessage)
-				}
-				existing.Meta.Replayed = true
-				return existing.Meta, nil
-			}
-		}
 		s.mu.Unlock()
-		return UploadMetadata{}, errors.New("resumable session not found")
+		target, err := s.ResolveResumablePath(ctx, sessionID, idempotencyKey)
+		if err != nil {
+			return UploadMetadata{}, err
+		}
+		keys := requestKeys(ctx, target, idempotencyKey)
+		if meta, found, err := s.replayRecorded(ctx, target, keys); found {
+			return meta, err
+		}
+		if meta, found, err := s.replayUpload(target, keys); found {
+			return meta, err
+		}
+		return UploadMetadata{}, errReceiptMismatch
+	}
+	if r.Actor != "" && r.Actor != publicationActor(ctx) {
+		s.mu.Unlock()
+		return UploadMetadata{}, errReceiptMismatch
 	}
 	payload := append([]byte(nil), r.Buffer.Bytes()...)
 	target := r.TargetPath
@@ -445,17 +457,18 @@ func (s *UploadService) UploadStream(ctx context.Context, targetPath string, con
 		return UploadMetadata{}, fmt.Errorf("normalize tenant path %q: %w", targetPath, err)
 	}
 
-	if s.publications != nil && idempotencyKey != "" {
-		unlock, err := s.beginCommit(ctx, receiptKey(idempotencyKey, ""))
+	keys := requestKeys(ctx, normalized, idempotencyKey)
+	if keys.current != "" {
+		unlock, err := s.beginCommit(ctx, keys.current)
 		if err != nil {
 			return UploadMetadata{}, err
 		}
 		defer unlock()
-		if meta, found, err := s.replayRecorded(ctx, normalized, idempotencyKey); found {
+		if meta, found, err := s.replayRecorded(ctx, normalized, keys); found {
 			return meta, err
 		}
 	}
-	if meta, found, err := s.replayUpload(normalized, idempotencyKey); found {
+	if meta, found, err := s.replayUpload(normalized, keys); found {
 		return meta, err
 	}
 
@@ -499,24 +512,27 @@ func (s *UploadService) UploadStream(ctx context.Context, targetPath string, con
 	if quarantine {
 		meta.terminalQuarantine = meta.ScanStatus == ports.MalwareStatusInfected
 		meta.ScanStatus = ports.MalwareStatusQuarantined
-		return meta, s.recordQuarantine(meta, idempotencyKey, attempts, scanErr)
+		return meta, s.recordQuarantine(meta, keys, attempts, scanErr)
 	}
 	if err := s.publishSnapshot(tctx, &meta, snapshot, idempotencyKey); err != nil {
 		return UploadMetadata{}, err
 	}
-	s.storeMeta(meta, idempotencyKey, "")
+	s.storeMeta(meta, keys, "")
 	return meta, nil
 }
 
-func (s *UploadService) replayUpload(normalized, key string) (UploadMetadata, bool, error) {
-	if key == "" {
+func (s *UploadService) replayUpload(normalized string, keys uploadKeys) (UploadMetadata, bool, error) {
+	if keys.current == "" {
 		return UploadMetadata{}, false, nil
 	}
 	s.mu.RLock()
-	r, found := s.idempotency[key]
+	r, found := s.idempotency[keys.current]
 	s.mu.RUnlock()
 	if !found {
 		return UploadMetadata{}, false, nil
+	}
+	if r.Session != keys.session {
+		return UploadMetadata{}, true, errReceiptMismatch
 	}
 	if r.Path != normalized {
 		return UploadMetadata{}, true, errors.New("idempotency key already used for a different target path")
@@ -642,7 +658,7 @@ func (s *UploadService) scanStagedUpload(ctx context.Context, meta *UploadMetada
 	return attempts, message
 }
 
-func (s *UploadService) recordQuarantine(meta UploadMetadata, idempotencyKey string, attempts int, scanErr string) error {
+func (s *UploadService) recordQuarantine(meta UploadMetadata, keys uploadKeys, attempts int, scanErr string) error {
 	const blocked = "malware scan gate blocked commit"
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -650,9 +666,7 @@ func (s *UploadService) recordQuarantine(meta UploadMetadata, idempotencyKey str
 		s.enqueueScanDLQLocked(meta, "scanner_error", attempts, scanErr)
 	}
 	s.metadata[meta.Path] = meta
-	if idempotencyKey != "" {
-		s.idempotency[idempotencyKey] = idempotencyRecord{Path: meta.Path, Meta: meta, ErrMessage: blocked}
-	}
+	s.cacheReplayLocked(keys, meta, blocked)
 	s.updateOperationalMetricsLocked()
 	return errors.New(blocked)
 }
@@ -807,13 +821,11 @@ func (s *UploadService) tenantUsage(tenantID string) (int64, int64) {
 	return total, count
 }
 
-func (s *UploadService) storeMeta(m UploadMetadata, idempotencyKey, errMessage string) {
+func (s *UploadService) storeMeta(m UploadMetadata, keys uploadKeys, errMessage string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.metadata[m.Path] = m
-	if idempotencyKey != "" {
-		s.idempotency[idempotencyKey] = idempotencyRecord{Path: m.Path, Meta: m, ErrMessage: errMessage}
-	}
+	s.cacheReplayLocked(keys, m, errMessage)
 	s.updateOperationalMetricsLocked()
 }
 

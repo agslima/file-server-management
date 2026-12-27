@@ -24,6 +24,9 @@ type Receipts interface {
 	Read(string) ([]byte, error)
 	Replace(string, []byte) error
 	Keys() ([]string, error)
+	// Session indexes are lookup hints, never retirement evidence or inventory.
+	SessionReceipt(index string) (string, error)
+	IndexSession(index, receipt string) error
 }
 
 // UnpublishedStageStore can verify and remove a terminal generation without

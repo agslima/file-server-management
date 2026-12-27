@@ -128,6 +128,37 @@ and completed replays. This does not demonstrate delivery to an external
 audit system. Power loss, raw storage writers, distributed policy changes
 and cloud adapter fencing still require separate evidence.
 
+## Scoped replay verification for issue #524
+
+**R3 / L4 assurance argument.** Under INV-TENANT and INV-AUTHZ, a client key
+alone cannot select another tenant's or actor's result. The HTTP and gRPC
+boundaries supply the authenticated effective actor and authorize the
+normalized target. For a completed session, the actor, session and key
+locate a candidate receipt. The service checks the receipt identity before
+returning a path for current write and membership checks. A stale index
+without a matching receipt grants no authority.
+
+For INV-LIFECYCLE and INV-MUTATION, the publication key uses the same
+tenant, actor and client key for both direct and resumable requests.
+The target and session are checked separately so changing them cannot
+turn a conflicting retry into a new write. Lookup runs again under the
+journal lock before saving intent. A matching legacy receipt keeps its
+original key for retirement updates. An unconfirmed intent in either
+format blocks publication in that scope. An unrelated scope can proceed.
+
+This assumes stable actor identifiers, unique generated session IDs, a
+trusted private journal and cooperating writers. A legacy writer would
+miss a v2 intent, so follow the [coordinated rollout](../runbooks/malware-gate-operations.md#scoped-receipt-rollout).
+Process-local caches provide no cross-instance exclusion on cloud stores.
+
+Run from `file-engine` to exercise scope collisions, interrupted index
+writes, legacy receipts, concurrent writers and revocation after restart.
+
+```sh
+go test -race ./internal/services -run 'Test(Scoped|Legacy|PublicationKey|Dangling|ConcurrentRetirement|ReceiptPersistence|ResumableRetirement)' -count=1
+go test ./internal/server -run TestScopedCompletionReauthorizesAfterRestart -count=1
+```
+
 ## Release gates and boundaries
 
 Ship the local confidentiality fix independently. Before enabling automated

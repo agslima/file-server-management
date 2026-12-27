@@ -84,17 +84,28 @@ func (s *UploadService) publishRecorded(ctx context.Context, m *UploadMetadata, 
 	if actor == "" {
 		return errReceiptMismatch
 	}
-	key := receiptKey(requestKey, m.OperationID)
+	keys := requestKeys(ctx, m.Path, requestKey)
+	if requestKey == "" {
+		keys.current = receiptKey("", m.OperationID)
+	}
+	key := keys.current
 	r := publicationReceipt{Key: key, Meta: *m, Actor: actor, LastActor: actor, Session: session, PreparedAt: time.Now().UTC()}
 	r.Meta.CleanupPending = true
 	// An intent prevents a second publisher even while the volume journal is unlocked.
 	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
-		prior, err := readReceipt(j, key)
+		prior, err := keys.lookup(j, m.TenantID, actor)
 		if err != nil {
 			return err
 		}
 		if prior != nil {
 			return ErrPublicationUncertain
+		}
+		// Persist the hint first. A crash can leave a dangling hint, which
+		// never authorizes replay without a matching receipt.
+		if keys.index != "" {
+			if err := j.IndexSession(keys.index, key); err != nil {
+				return err
+			}
 		}
 		return r.save(j, key)
 	})
@@ -184,13 +195,25 @@ func (s *UploadService) recordedPath(ctx context.Context, session, key string) (
 	if s.publications == nil || key == "" {
 		return "", errors.New("resumable session not found")
 	}
+	actor := publicationActor(ctx)
 	var target string
 	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
-		r, err := readReceipt(j, receiptKey(key, ""))
+		name, err := j.SessionReceipt(scopedKey("session", session, actor, key))
 		if err != nil {
 			return err
 		}
-		if r == nil || r.Session != session {
+		legacy := name == ""
+		if legacy {
+			name = receiptKey(key, "")
+		}
+		r, err := readReceipt(j, name)
+		if err != nil {
+			return err
+		}
+		if r == nil || r.Session != session || r.Actor != actor || actor == "" {
+			return errReceiptMismatch
+		}
+		if !legacy && name != scopedKey("publish", r.Meta.TenantID, actor, key) {
 			return errReceiptMismatch
 		}
 		target = r.Meta.Path
@@ -199,27 +222,25 @@ func (s *UploadService) recordedPath(ctx context.Context, session, key string) (
 	return target, err
 }
 
-func (s *UploadService) replayRecorded(ctx context.Context, target, requestKey string) (UploadMetadata, bool, error) {
-	if s.publications == nil || requestKey == "" {
+func (s *UploadService) replayRecorded(ctx context.Context, target string, keys uploadKeys) (UploadMetadata, bool, error) {
+	if s.publications == nil || keys.current == "" {
 		return UploadMetadata{}, false, nil
 	}
-	actor, _ := ctx.Value(publicationActorKey{}).(string)
-	session, _ := ctx.Value(publicationSessionKey{}).(string)
-	key := receiptKey(requestKey, "")
+	actor := publicationActor(ctx)
 	var meta UploadMetadata
 	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
-		r, err := readReceipt(j, key)
+		r, err := keys.lookup(j, tenantFromPath(target), actor)
 		if err != nil || r == nil {
 			return err
 		}
-		if r.Actor != actor || r.Session != session || (target != "" && target != r.Meta.Path) {
+		if r.Actor != actor || r.Session != keys.session || target != r.Meta.Path {
 			return errReceiptMismatch
 		}
 		if r.PublishedAt.IsZero() {
 			return ErrPublicationUncertain
 		}
 		r.LastActor = actor
-		s.attemptRetirement(ctx, j, key, r)
+		s.attemptRetirement(ctx, j, r.Key, r)
 		meta = r.Meta
 		meta.Replayed = true
 		s.refreshRetirement(meta)

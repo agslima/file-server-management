@@ -158,6 +158,14 @@ the bytes again. The JSON response includes these string fields.
 | `path`, `checksum`, `scan_status`, `correlation_id` | Published object and request details |
 | `upload_id`, `stage_path` | Additional fields for resumable completion |
 
+Upload idempotency keys are scoped to the tenant of the authorized path
+and the authenticated effective actor. Initiation has a separate namespace.
+Direct upload and completion share the publication namespace. Reuse within
+that scope requires the same normalized destination and, for completion,
+the same upload ID. A direct upload cannot replay a completion. Different
+tenants or actors can use the same key independently. Keep the original
+identity across retries and use a fresh key for each new publication.
+
 With the local publication journal, an authorized replay of the same direct
 request or completion can retry retirement after a restart on the same volume.
 Use the original actor, target, `X-Idempotency-Key` and, for resumable

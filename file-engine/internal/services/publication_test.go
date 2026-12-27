@@ -84,7 +84,7 @@ func actorContext(t *testing.T) context.Context {
 func allowRetry(t *testing.T, st storage.PublicationStore) {
 	t.Helper()
 	err := st.WithReceipts(t.Context(), func(j storage.Receipts) error {
-		key := receiptKey(replayKey, "")
+		key := requestKeys(actorContext(t), receiptPath, replayKey).current
 		r, err := readReceipt(j, key)
 		if err != nil {
 			return err
@@ -233,7 +233,7 @@ func TestResumableRetirementAfterLostDeleteResponse(t *testing.T) {
 	}
 	allowRetry(t, f)
 	svc = recordingService(local.New(root))
-	if p, err := svc.ResolveResumablePath(t.Context(), id, replayKey); err != nil || p != receiptPath {
+	if p, err := svc.ResolveResumablePath(actorContext(t), id, replayKey); err != nil || p != receiptPath {
 		t.Fatal(p, err)
 	}
 	if _, err := svc.FinalizeResumableUpload(WithPublicationActor(t.Context(), "bob"), id, replayKey); !errors.Is(err, errReceiptMismatch) {

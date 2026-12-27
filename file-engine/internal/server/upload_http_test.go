@@ -138,7 +138,10 @@ func TestUploadInitiateIdempotencyAndCompleteReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("finalize first: %v", err)
 	}
-	replayMeta, err := uploads.UploadStream(context.Background(), meta.Path, bytes.NewReader([]byte("different")), "complete-key")
+	if _, err := uploads.UploadStream(t.Context(), meta.Path, bytes.NewReader([]byte("different")), "complete-key"); err == nil {
+		t.Fatal("direct upload claimed a completion without its session")
+	}
+	replayMeta, err := uploads.FinalizeResumableUpload(t.Context(), session1, "complete-key")
 	if err != nil {
 		t.Fatalf("expected idempotent complete replay to return original result: %v", err)
 	}
@@ -342,4 +345,44 @@ func TestUploadConcurrencyRejectionReleasesCapacity(t *testing.T) {
 	if _, ok := h.acquireUploadConcurrency("acme", "carol"); ok {
 		t.Fatal("global concurrency limit exceeded")
 	}
+}
+
+func TestScopedCompletionReauthorizesAfterRestart(t *testing.T) {
+	h, _, _ := pendingUploadServer(t)
+	root := t.TempDir()
+	restart := func() {
+		h.Uploads = services.NewUploadService(localstorage.New(root), adaptersecurity.NewMalwareScannerStub(), services.UploadPolicy{RequireCleanScan: true})
+		h.Uploads.ConfigurePublicationRecovery()
+	}
+	restart()
+	id, err := h.Uploads.StartResumableUploadForActor("/tenants/acme/docs/report.txt", "init", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Uploads.UploadChunk(id, 0, []byte("clean")); err != nil {
+		t.Fatal(err)
+	}
+	complete := func(key string, want int) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "/v1/uploads/"+id+":complete", http.NoBody)
+		r.Header.Set("Authorization", signedToken(t, pendingSecret))
+		r.Header.Set(headerIdempotencyKey, key)
+		w := httptest.NewRecorder()
+		h.handleUploadComplete(w, r)
+		if w.Code != want {
+			t.Fatalf("completion returned %d, want %d: %s", w.Code, want, w.Body)
+		}
+	}
+	complete("complete", http.StatusOK)
+	restart()
+	complete("unrelated", http.StatusNotFound)
+	resolver := h.Tenants
+	h.Tenants = auth.NewDenyAllTenantResolver()
+	complete("complete", http.StatusForbidden)
+	h.Tenants = resolver
+	acl := h.ACLStore
+	h.ACLStore = auth.NewInMemoryACLStore()
+	complete("complete", http.StatusForbidden)
+	h.ACLStore = acl
+	complete("complete", http.StatusOK)
 }

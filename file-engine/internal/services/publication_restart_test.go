@@ -118,7 +118,7 @@ func verifyRestart(t *testing.T, ctx context.Context, root, point string) {
 	var saved *publicationReceipt
 	err := st.WithReceipts(ctx, func(j storage.Receipts) error {
 		var readErr error
-		saved, readErr = readReceipt(j, receiptKey(replayKey, ""))
+		saved, readErr = readReceipt(j, requestKeys(actorContext(t), receiptPath, replayKey).current)
 		return readErr
 	})
 	if err != nil || saved == nil {
