@@ -275,7 +275,7 @@ func (h *GRPCHandler) UploadObject(ctx context.Context, req *pb.UploadObjectRequ
 				idempotencyKey = vals[0]
 			}
 		}
-		meta, err := h.uploads.UploadStream(ctx, normalizedPath, bytes.NewReader(req.Content), idempotencyKey)
+		meta, err := h.uploads.UploadStream(services.WithPublicationActor(ctx, authCtx.EffectiveActorID()), normalizedPath, bytes.NewReader(req.Content), idempotencyKey)
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}

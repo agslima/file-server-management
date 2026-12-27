@@ -81,6 +81,28 @@ expects the stage gone. A clean verdict describes the scan only.
    Assert one publication, no duplicate usage charge, truthful responses,
    no false completion and recovery without rescanning or republishing.
 
+## Phase 5 verification scope
+
+For the local adapter, the private receipt records intent before rename,
+publication after rename and retirement only after verified absence. An
+intent without publication evidence blocks same-key replay. A confirmed
+receipt can only drive cleanup. Recovery never supplies bytes to the
+publisher or a new scanner verdict. The namespace lock serializes the
+head check and exact stage unlink with cooperating mutations. A changed
+generation or an extra hard link prevents removal even for identical bytes.
+
+Exercise the failure boundaries with the following checks in `file-engine`.
+
+```sh
+go test -race ./internal/services -run 'TestConcurrentRetirement|TestRetirement|TestReceiptPersistence|TestResumableRetirement'
+go test -race ./internal/server -run TestAdminRetirementRequiresCurrentAuthorization
+```
+
+These checks cover local process restart through a new service on the same
+volume. Raw storage writers, power loss, policy distribution, receipt
+retention and cloud adapter fencing require separate deployment evidence.
+No capability promotion or independent review is implied.
+
 ## Release gates and boundaries
 
 Ship the local confidentiality fix independently. Before enabling automated

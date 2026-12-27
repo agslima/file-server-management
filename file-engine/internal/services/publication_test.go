@@ -1,0 +1,300 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	local "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
+	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
+)
+
+const receiptPath = "/tenants/acme/docs/receipt.txt"
+const replayKey = "test-retirement-key"
+
+type retirementFault struct {
+	*local.LocalStorage
+	writes, removals atomic.Int32
+	afterWrite       func()
+	loseResponse     bool
+	failSave         int
+}
+
+func (f *retirementFault) WriteGeneration(ctx context.Context, name string, src io.Reader, tag string) error {
+	err := f.LocalStorage.WriteGeneration(ctx, name, src, tag)
+	if err == nil && strings.HasPrefix(tag, "head:") {
+		f.writes.Add(1)
+		if f.afterWrite != nil {
+			f.afterWrite()
+		}
+	}
+	return err
+}
+func (f *retirementFault) RetireGeneration(ctx context.Context, id storage.PublicationIdentity) error {
+	f.removals.Add(1)
+	if err := f.LocalStorage.RetireGeneration(ctx, id); err != nil {
+		return err
+	}
+	if f.loseResponse {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+type failingReceipts struct {
+	storage.Receipts
+	remaining int
+}
+
+func (j *failingReceipts) Replace(k string, v []byte) error {
+	j.remaining--
+	if j.remaining == 0 {
+		return errors.New("injected receipt persistence failure")
+	}
+	return j.Receipts.Replace(k, v)
+}
+func (f *retirementFault) WithReceipts(ctx context.Context, fn func(storage.Receipts) error) error {
+	return f.LocalStorage.WithReceipts(ctx, func(j storage.Receipts) error {
+		return fn(&failingReceipts{j, f.failSave})
+	})
+}
+
+func recordingService(st storage.Storage) *UploadService {
+	svc := NewUploadService(st, scannerStub{ports.MalwareScanResult{Status: ports.MalwareStatusClean}}, UploadPolicy{RequireCleanScan: true})
+	svc.ConfigurePublicationRecovery()
+	return svc
+}
+
+func actorContext(t *testing.T) context.Context { return WithPublicationActor(t.Context(), "alice") }
+
+// Advance only the persisted retry deadline. The tests never wait on a clock.
+func allowRetry(t *testing.T, st storage.PublicationStore) {
+	t.Helper()
+	err := st.WithReceipts(t.Context(), func(j storage.Receipts) error {
+		key := receiptKey(replayKey, "")
+		r, err := readReceipt(j, key)
+		if err != nil {
+			return err
+		}
+		if r == nil || r.NextAttempt.IsZero() {
+			return errors.New("missing retry deadline")
+		}
+		r.NextAttempt = time.Time{}
+		return r.save(j, key)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func canceledPublication(t *testing.T, f *retirementFault) UploadMetadata {
+	t.Helper()
+	ctx, cancel := context.WithCancel(actorContext(t))
+	defer cancel()
+	f.afterWrite = cancel
+	m, err := recordingService(f).UploadStream(ctx, receiptPath, strings.NewReader("payload"), replayKey)
+	if err != nil || !m.CleanupPending {
+		t.Fatalf("post-commit cancellation: %+v %v", m, err)
+	}
+	return m
+}
+
+func TestConcurrentRetirementAfterRestart(t *testing.T) {
+	root := t.TempDir()
+	f := &retirementFault{LocalStorage: local.New(root)}
+	original := canceledPublication(t, f)
+	allowRetry(t, f)
+	ctx := actorContext(t)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			svc := recordingService(f)
+			svc.scanner = alwaysFailScanner{}
+			m, err := svc.UploadStream(ctx, receiptPath, strings.NewReader("replacement"), replayKey)
+			if err != nil || !m.Replayed || m.CleanupPending || m.OperationID != original.OperationID {
+				t.Errorf("replay: %+v %v", m, err)
+			}
+		})
+	}
+	wg.Wait()
+	if f.writes.Load() != 1 || f.removals.Load() != 2 {
+		t.Fatalf("writes=%d removals=%d", f.writes.Load(), f.removals.Load())
+	}
+	if exists, err := f.Exists(ctx, original.StagePath); err != nil || exists {
+		t.Fatalf("stage exists: %v %v", exists, err)
+	}
+	b, err := recordingService(local.New(root)).RetirementBacklog(ctx)
+	if err != nil || b.Count != 0 {
+		t.Fatalf("backlog %+v %v", b, err)
+	}
+}
+
+func TestRetirementPreservesReplacements(t *testing.T) {
+	for _, replace := range []string{"stage", "head"} {
+		t.Run(replace, func(t *testing.T) {
+			f := &retirementFault{LocalStorage: local.New(t.TempDir())}
+			m := canceledPublication(t, f)
+			target := m.StagePath
+			if replace == "head" {
+				target = m.Path
+			}
+			if err := f.AtomicWrite(t.Context(), target, strings.NewReader("payload")); err != nil {
+				t.Fatal(err)
+			}
+			svc := recordingService(f)
+			for range retirementLimit {
+				allowRetry(t, f)
+				got, err := svc.UploadStream(actorContext(t), receiptPath, nil, replayKey)
+				if err != nil || !got.CleanupPending {
+					t.Fatalf("replacement: %+v %v", got, err)
+				}
+			}
+			b, err := svc.RetirementBacklog(t.Context())
+			if err != nil || b.Exhausted != 1 || b.Bytes != 7 || f.removals.Load() != retirementLimit {
+				t.Fatalf("backlog: %+v %v", b, err)
+			}
+			if ok, err := f.Exists(t.Context(), m.StagePath); err != nil || !ok {
+				t.Fatal("stage lost", err)
+			}
+		})
+	}
+}
+
+func TestReceiptPersistenceFailure(t *testing.T) {
+	for _, step := range []int{1, 2, 3, 4} {
+		t.Run(string(rune('0'+step)), func(t *testing.T) {
+			f := &retirementFault{LocalStorage: local.New(t.TempDir()), failSave: step}
+			m, err := recordingService(f).UploadStream(actorContext(t), receiptPath, strings.NewReader("payload"), replayKey)
+			if step == 1 {
+				if err == nil || f.writes.Load() != 0 {
+					t.Fatal("published without intent")
+				}
+				return
+			}
+			if err != nil || !m.CleanupPending {
+				t.Fatalf("false completion: %+v %v", m, err)
+			}
+			f.failSave = 0
+			if step == 4 {
+				allowRetry(t, f)
+			}
+			replay, err := recordingService(f).UploadStream(actorContext(t), receiptPath, nil, replayKey)
+			if step == 2 {
+				if !errors.Is(err, ErrPublicationUncertain) || f.removals.Load() != 0 {
+					t.Fatal("ambiguous intent allowed deletion", err)
+				}
+			} else if err != nil || replay.CleanupPending {
+				t.Fatalf("replay: %+v %v", replay, err)
+			}
+			if f.writes.Load() != 1 {
+				t.Fatal("duplicate publication")
+			}
+		})
+	}
+}
+
+func TestResumableRetirementAfterLostDeleteResponse(t *testing.T) {
+	root := t.TempDir()
+	f := &retirementFault{LocalStorage: local.New(root), loseResponse: true}
+	svc := recordingService(f)
+	id, err := svc.StartResumableUpload(receiptPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.UploadChunk(id, 0, []byte("payload")); err != nil {
+		t.Fatal(err)
+	}
+	m, err := svc.FinalizeResumableUpload(actorContext(t), id, replayKey)
+	if err != nil || !m.CleanupPending {
+		t.Fatalf("completion: %+v %v", m, err)
+	}
+	allowRetry(t, f)
+	svc = recordingService(local.New(root))
+	if p, err := svc.ResolveResumablePath(t.Context(), id, replayKey); err != nil || p != receiptPath {
+		t.Fatal(p, err)
+	}
+	if _, err := svc.FinalizeResumableUpload(WithPublicationActor(t.Context(), "bob"), id, replayKey); !errors.Is(err, errReceiptMismatch) {
+		t.Fatal("actor mismatch", err)
+	}
+	if _, err := svc.FinalizeResumableUpload(actorContext(t), "other", replayKey); !errors.Is(err, errReceiptMismatch) {
+		t.Fatal("session mismatch", err)
+	}
+	got, err := svc.FinalizeResumableUpload(actorContext(t), id, replayKey)
+	if err != nil || got.CleanupPending || !got.Replayed || got.OperationID != m.OperationID {
+		t.Fatalf("replay: %+v %v", got, err)
+	}
+}
+
+func TestRetirementHonorsCurrentHoldAndSweeperExclusion(t *testing.T) {
+	f := &retirementFault{LocalStorage: local.New(t.TempDir())}
+	m := canceledPublication(t, f)
+	allowRetry(t, f)
+	svc := recordingService(f)
+	if err := svc.SetGovernancePolicy(GovernancePolicy{PathHolds: []string{receiptPath}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actorContext(t)
+	got, err := svc.RetryRetirement(ctx, "admin", receiptPath, m.OperationID)
+	if err != nil || !got.CleanupPending || f.removals.Load() != 1 {
+		t.Fatalf("hold: %+v %v", got, err)
+	}
+	for _, sweep := range []func() (CleanupReport, error){
+		func() (CleanupReport, error) { return svc.CleanupQuarantine(ctx, time.Nanosecond) },
+		func() (CleanupReport, error) { return svc.cleanupPrefix(ctx, quarantinePrefix, time.Nanosecond) },
+	} {
+		report, err := sweep()
+		if err != nil || report.Deleted != 0 || report.Skipped == 0 {
+			t.Fatalf("sweeper: %+v %v", report, err)
+		}
+	}
+}
+
+func TestRecordedRetirementAfterRescan(t *testing.T) {
+	for _, flow := range []string{"retry", "restore"} {
+		t.Run(flow, func(t *testing.T) {
+			f := &retirementFault{LocalStorage: local.New(t.TempDir())}
+			svc := recordingService(f)
+			clean := svc.scanner
+			svc.scanner = alwaysFailScanner{}
+			svc.policy.ScanRetryAttempts = 1
+			seed := quarantineForRestore(t, svc, "payload")
+			svc.scanner = clean
+			if err := svc.SetGovernancePolicy(GovernancePolicy{PathHolds: []string{seed.Path}}); err != nil {
+				t.Fatal(err)
+			}
+			var m UploadMetadata
+			var err error
+			if flow == "retry" {
+				m, err = svc.RetryScanDLQ(actorContext(t), svc.ListScanDLQ(false)[0].ID)
+			} else {
+				m, err = svc.RestoreQuarantinedObject(t.Context(), "alice", seed.Path, false)
+			}
+			if err != nil || m.ScanStatus != ports.MalwareStatusClean || !m.CleanupPending {
+				t.Fatalf("rescan: %+v %v", m, err)
+			}
+			if err := svc.SetGovernancePolicy(GovernancePolicy{}); err != nil {
+				t.Fatal(err)
+			}
+			svc.scanner = alwaysFailScanner{}
+			got, err := svc.RetryRetirement(t.Context(), "operator", seed.Path, m.OperationID)
+			if err != nil || got.CleanupPending || f.writes.Load() != 1 || f.removals.Load() != 1 {
+				t.Fatalf("retirement: %+v %v", got, err)
+			}
+			if bytes, count := svc.tenantUsage("acme"); bytes != 7 || count != 1 {
+				t.Fatalf("usage: %d bytes, %d objects", bytes, count)
+			}
+			if flow == "retry" {
+				entry := svc.ListScanDLQ(true)[0]
+				if !entry.Resolved || entry.PendingCleanupID != "" {
+					t.Fatalf("unexpected scan entry %+v", entry)
+				}
+			}
+		})
+	}
+}

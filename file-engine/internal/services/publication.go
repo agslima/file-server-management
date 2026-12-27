@@ -1,0 +1,312 @@
+package services
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
+)
+
+// ConfigurePublicationRecovery is called once by the composition root.
+// Adapters without conditional retirement retain the pending-only contract.
+func (s *UploadService) ConfigurePublicationRecovery() {
+	s.publications, _ = s.st.(storage.PublicationStore)
+}
+
+type publicationActorKey struct{}
+type publicationSessionKey struct{}
+
+func WithPublicationActor(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, publicationActorKey{}, actor)
+}
+
+type publicationReceipt struct {
+	Key                                string
+	Meta                               UploadMetadata
+	Actor, Session, LastActor          string
+	PreparedAt, PublishedAt, RetiredAt time.Time
+	Attempts                           int
+	NextAttempt                        time.Time
+}
+
+var ErrPublicationUncertain = errors.New("publication requires reconciliation; do not republish")
+var errReceiptMismatch = errors.New("publication identity mismatch")
+
+func receiptKey(key, operation string) string {
+	if key != "" {
+		return fmt.Sprintf("%x", sha256.Sum256([]byte("key:"+key)))
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("operation:"+operation)))
+}
+
+func readReceipt(j storage.Receipts, key string) (*publicationReceipt, error) {
+	raw, err := j.Read(key)
+	if err != nil || raw == nil {
+		return nil, err
+	}
+	var r publicationReceipt
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, fmt.Errorf("decode publication: %w", err)
+	}
+	m := r.Meta
+	if r.Key != key || r.Attempts < 0 || r.Attempts > retirementLimit || m.CleanupPending != r.RetiredAt.IsZero() {
+		return nil, errReceiptMismatch
+	}
+	if r.Actor == "" || r.PreparedAt.IsZero() || m.OperationID == "" || m.TenantID == "" || tenantFromPath(m.Path) != m.TenantID ||
+		path.Dir(m.StagePath) != "/quarantine/"+m.TenantID || !strings.HasPrefix(path.Base(m.StagePath), m.OperationID+"-") {
+		return nil, errReceiptMismatch
+	}
+	return &r, nil
+}
+
+func (r *publicationReceipt) save(j storage.Receipts, key string) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return j.Replace(key, raw)
+}
+
+func (s *UploadService) publishRecorded(ctx context.Context, m *UploadMetadata, body io.Reader, requestKey string) error {
+	actor, _ := ctx.Value(publicationActorKey{}).(string)
+	session, _ := ctx.Value(publicationSessionKey{}).(string)
+	if actor == "" {
+		return errReceiptMismatch
+	}
+	key := receiptKey(requestKey, m.OperationID)
+	return s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
+		prior, err := readReceipt(j, key)
+		if err != nil {
+			return err
+		}
+		if prior != nil {
+			return ErrPublicationUncertain
+		}
+		r := publicationReceipt{Key: key, Meta: *m, Actor: actor, LastActor: actor, Session: session, PreparedAt: time.Now().UTC()}
+		r.Meta.CleanupPending = true
+		if err := r.save(j, key); err != nil {
+			return fmt.Errorf("persist publication intent: %w", err)
+		}
+		if err := s.publications.WriteGeneration(ctx, m.Path, body, "head:"+m.OperationID); err != nil {
+			return fmt.Errorf("%w: %w", ErrPublicationUncertain, err)
+		}
+		// A failed evidence write leaves the intent blocking all future writes.
+		// Even cancellation after rename must not return a retryable upload failure.
+		m.CleanupPending = true
+		r.PublishedAt = time.Now().UTC()
+		if err := r.save(j, key); err != nil {
+			s.warnRetirement(&r, err)
+			return nil
+		}
+		s.attemptRetirement(ctx, j, key, &r)
+		m.CleanupPending = r.Meta.CleanupPending
+		return nil
+	})
+}
+
+const retirementLimit = 5
+
+func (s *UploadService) warnRetirement(r *publicationReceipt, err error) {
+	if s.log != nil {
+		s.log.Warnf("upload retirement pending operation_id=%s attempts=%d exhausted=%t error=%v", r.Meta.OperationID, r.Attempts, r.Attempts >= retirementLimit, err)
+	}
+}
+
+// Caller holds the governance read lock (or stronger) and receipt lock.
+// Persist the attempt before unlink so a crash cannot reset the retry budget.
+func (s *UploadService) attemptRetirement(ctx context.Context, j storage.Receipts, key string, r *publicationReceipt) {
+	now := time.Now().UTC()
+	if !r.RetiredAt.IsZero() || r.PublishedAt.IsZero() || now.Before(r.NextAttempt) || r.Attempts >= retirementLimit {
+		return
+	}
+	m := r.Meta
+	p := s.tenantGovernancePolicy(m.TenantID)
+	if s.driftDetected || m.LegalHold || p.LegalHold || s.pathUnderLegalHold(m.Path) || now.Before(m.RetainUntil) || now.Before(m.CreatedAt.Add(time.Duration(p.RetentionSeconds)*time.Second)) {
+		return
+	}
+	r.Attempts++
+	r.NextAttempt = now.Add(time.Second << (r.Attempts - 1))
+	if err := r.save(j, key); err != nil {
+		s.warnRetirement(r, err)
+		return
+	}
+	err := s.publications.RetireGeneration(ctx, storage.PublicationIdentity{Stage: m.StagePath, Destination: m.Path, Operation: m.OperationID, Digest: m.Checksum, Size: m.Size})
+	if err != nil {
+		s.warnRetirement(r, err)
+		return
+	}
+	completed := *r
+	completed.RetiredAt = time.Now().UTC()
+	completed.Meta.CleanupPending = false
+	if err := completed.save(j, key); err != nil {
+		s.warnRetirement(r, err)
+		return
+	}
+	*r = completed
+}
+
+// Resolve only the target for authorization. Replay checks actor and session
+// again under ownership before returning metadata or attempting removal.
+func (s *UploadService) recordedPath(ctx context.Context, session, key string) (string, error) {
+	if s.publications == nil || key == "" {
+		return "", errors.New("resumable session not found")
+	}
+	var target string
+	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
+		r, err := readReceipt(j, receiptKey(key, ""))
+		if err != nil {
+			return err
+		}
+		if r == nil || r.Session != session {
+			return errReceiptMismatch
+		}
+		target = r.Meta.Path
+		return nil
+	})
+	return target, err
+}
+
+func (s *UploadService) replayRecorded(ctx context.Context, target, requestKey string) (UploadMetadata, bool, error) {
+	if s.publications == nil || requestKey == "" {
+		return UploadMetadata{}, false, nil
+	}
+	actor, _ := ctx.Value(publicationActorKey{}).(string)
+	session, _ := ctx.Value(publicationSessionKey{}).(string)
+	key := receiptKey(requestKey, "")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var meta UploadMetadata
+	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
+		r, err := readReceipt(j, key)
+		if err != nil || r == nil {
+			return err
+		}
+		if r.Actor != actor || r.Session != session || (target != "" && target != r.Meta.Path) {
+			return errReceiptMismatch
+		}
+		if r.PublishedAt.IsZero() {
+			return ErrPublicationUncertain
+		}
+		r.LastActor = actor
+		s.attemptRetirement(ctx, j, key, r)
+		meta = r.Meta
+		meta.Replayed = true
+		s.refreshRetirementLocked(meta)
+		return nil
+	})
+	return meta, err != nil || meta.Replayed, err
+}
+
+func (s *UploadService) refreshRetirementLocked(m UploadMetadata) {
+	if m.CleanupPending {
+		return
+	}
+	if current, ok := s.metadata[m.Path]; ok && current.OperationID == m.OperationID {
+		current.CleanupPending = false
+		s.metadata[m.Path] = current
+	}
+	for id, entry := range s.dlq {
+		if entry.PendingCleanupID == m.OperationID {
+			entry.PendingCleanupID = ""
+			s.dlq[id] = entry
+		}
+	}
+}
+
+// Backlog includes uncertain intents. Age and counts never grant deletion.
+type RetirementBacklog struct {
+	Count         int   `json:"count"`
+	Bytes         int64 `json:"bytes"`
+	OldestSeconds int64 `json:"oldest_seconds"`
+	Exhausted     int   `json:"exhausted"`
+	Uncertain     int   `json:"uncertain"`
+}
+
+func (s *UploadService) RetirementBacklog(ctx context.Context) (RetirementBacklog, error) {
+	var b RetirementBacklog
+	if s.publications == nil {
+		return b, errors.New("publication journal unavailable")
+	}
+	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
+		return visitReceipts(ctx, j, func(_ string, r *publicationReceipt) error {
+			if !r.RetiredAt.IsZero() {
+				return nil
+			}
+			b.Count++
+			b.Bytes += r.Meta.Size
+			b.OldestSeconds = max(b.OldestSeconds, int64(time.Since(r.PreparedAt).Seconds()))
+			if r.Attempts >= retirementLimit {
+				b.Exhausted++
+			}
+			if r.PublishedAt.IsZero() {
+				b.Uncertain++
+			}
+			return nil
+		})
+	})
+	return b, err
+}
+
+func visitReceipts(ctx context.Context, j storage.Receipts, fn func(string, *publicationReceipt) error) error {
+	keys, err := j.Keys()
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		r, err := readReceipt(j, key)
+		if err != nil {
+			return err
+		}
+		if r != nil {
+			if err := fn(key, r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// RetryRetirement requires prior administrator, tenant and path authorization.
+// It cannot publish, rescan or take over an ambiguous operation.
+func (s *UploadService) RetryRetirement(ctx context.Context, actor, target, operation string) (UploadMetadata, error) {
+	if s.publications == nil || actor == "" || operation == "" {
+		return UploadMetadata{}, errReceiptMismatch
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var meta UploadMetadata
+	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
+		return visitReceipts(ctx, j, func(key string, r *publicationReceipt) error {
+			if r.Meta.Path != target || r.Meta.OperationID != operation {
+				return nil
+			}
+			if r.PublishedAt.IsZero() {
+				return ErrPublicationUncertain
+			}
+			r.LastActor = actor
+			s.attemptRetirement(ctx, j, key, r)
+			meta = r.Meta
+			s.refreshRetirementLocked(meta)
+			return nil
+		})
+	})
+	if err == nil && meta.OperationID == "" {
+		err = errReceiptMismatch
+	}
+	return meta, err
+}
+
+// Neither age-based sweep owns a generated stage, including after restart.
+func managedStage(name string) bool {
+	return strings.HasPrefix(name, quarantinePrefix+"/") && strings.HasPrefix(path.Base(name), "upl_")
+}

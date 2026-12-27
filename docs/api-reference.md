@@ -158,9 +158,23 @@ the bytes again. The JSON response includes these string fields.
 | `path`, `checksum`, `scan_status`, `correlation_id` | Published object and request details |
 | `upload_id`, `stage_path` | Additional fields for resumable completion |
 
-On the owning API process, replaying a cached completion with the same
-`X-Idempotency-Key` returns the same pending operation without repeating
-publication or cleanup. There is no durable queue or polling endpoint.
+With the local publication journal, an authorized replay of the same direct
+request or completion can retry retirement after a restart on the same volume.
+Use the original actor, target, `X-Idempotency-Key` and, for resumable
+completion, upload ID. The response carries the original publication result
+and current cleanup status. Replays do not scan or publish again. A conflict
+that requires reconciliation means publication is uncertain. Preserve both
+objects and never submit the upload under a new key.
+
+For local storage, admins can use `GET /admin/v1/upload-retirements` to
+retrieve aggregate `count`, `bytes`, `oldest_seconds`, `uncertain` and
+`exhausted`. An unavailable inventory returns HTTP 503. To request retirement
+without uploading data, send `POST` to the same endpoint with JSON fields
+`operation_id` and `path`. The caller also needs current tenant membership
+and write permission on the target. HTTP 200 confirms retirement, 202 leaves
+it pending, and 409 requires reconciliation. This does not retry scanning.
+
+S3 and GCS retain process-local replay without automatic cleanup retries.
 The operation ID grants no access. Unary gRPC UploadObject reports publication
 success and supplies `upload-status` and `operation-id` trailers when cleanup
 is pending. See the [operator procedure](runbooks/malware-gate-operations.md#published-uploads-awaiting-cleanup).

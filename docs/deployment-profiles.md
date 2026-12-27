@@ -49,6 +49,21 @@ the volume and confirm no active writer owns a file before reclaiming it.
 Never use age alone to identify an orphan. Quarantine staging and scan
 snapshots have separate lifecycles.
 
+Local upload recovery requires a persistent volume supporting extended
+attributes in the `user.*` namespace, directory fsync and advisory directory
+locks shared by every writer. Test these on the actual mount. A failed
+generation stamp blocks publication. Drain all older processes before
+upgrading or rolling back. Use the same governance policy on every instance.
+External writers or independent replicas with different policy state invalidate
+the cleanup guarantee.
+
+Back up `.fsm-private/receipts` with the volume. Receipts contain actor,
+tenant and path metadata. Keep them private and exclude them from scratch
+reclamation. Completed receipts support replay and accumulate until an
+operator-approved retention procedure is available. Monitor inode and disk
+usage. A rollback to an older binary requires suspending replay and TTL
+sweeps until all outstanding operations are reconciled.
+
 ## Upload scanner configuration (Stage 7A.2)
 
 The File Engine API validates scanner settings before initializing storage. The scan gate is mandatory; invalid configuration is a startup error, not a fallback to a simulated scanner.

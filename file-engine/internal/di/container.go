@@ -96,6 +96,7 @@ func (c *Container) Servers() *Servers {
 		RequireCleanScan:   true,
 	}, c.Logger)
 	c.configureUploadGovernance(uploadSvc)
+	uploadSvc.ConfigurePublicationRecovery()
 
 	grpcHandler := handlers.NewGRPCHandler(q, objSvc, uploadSvc, aclStore, tenantResolver, c.Logger, auditor)
 

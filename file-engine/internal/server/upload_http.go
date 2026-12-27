@@ -73,7 +73,7 @@ func (h *HTTPServer) handleUpload(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 	}
 	idk := strings.TrimSpace(r.Header.Get(headerIdempotencyKey))
-	meta, err := h.Uploads.UploadStream(ctx, authn.normalized, r.Body, idk)
+	meta, err := h.Uploads.UploadStream(services.WithPublicationActor(ctx, authn.authCtx.EffectiveActorID()), authn.normalized, r.Body, idk)
 	if err != nil {
 		h.writeUploadError(w, r, mapUploadServiceErrorToStatus(err), "upload_failed", err.Error(), authn.tenantID)
 		return
@@ -195,7 +195,7 @@ func (h *HTTPServer) handleUploadComplete(w http.ResponseWriter, r *http.Request
 		h.mapUploadAuthError(w, r, err)
 		return
 	}
-	meta, err := h.Uploads.FinalizeResumableUpload(r.Context(), uploadID, idk)
+	meta, err := h.Uploads.FinalizeResumableUpload(services.WithPublicationActor(r.Context(), authn.authCtx.EffectiveActorID()), uploadID, idk)
 	if err != nil {
 		tenantID := meta.TenantID
 		if tenantID == "" {
@@ -265,7 +265,7 @@ func (h *HTTPServer) authorizeUploadSessionRequest(r *http.Request, sessionID, i
 	if h.Uploads == nil {
 		return uploadAuthContext{}, errors.New(uploadUnavailableMessage)
 	}
-	targetPath, err := h.Uploads.ResolveResumablePath(sessionID, idempotencyKey)
+	targetPath, err := h.Uploads.ResolveResumablePath(r.Context(), sessionID, idempotencyKey)
 	if err != nil {
 		return uploadAuthContext{}, errors.New("upload session not found")
 	}
@@ -356,6 +356,8 @@ func mapUploadServiceErrorToStatus(err error) int {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
+	case errors.Is(err, services.ErrPublicationUncertain):
+		return http.StatusConflict
 	case strings.Contains(msg, "not found"):
 		return http.StatusNotFound
 	case strings.Contains(msg, "idempotency key"):

@@ -187,6 +187,7 @@ func (h *HTTPServer) Start() error {
 	root.HandleFunc("/admin/v1/roles", h.handleAdminRoles)
 	root.HandleFunc("/admin/v1/access-review", h.handleAccessReview)
 	root.HandleFunc("/admin/v1/scan-dlq", h.handleScanDLQ)
+	root.HandleFunc("/admin/v1/upload-retirements", h.handleUploadRetirements)
 	root.HandleFunc("/admin/v1/quarantine:cleanup", h.handleQuarantineCleanup)
 	root.HandleFunc("/admin/v1/quarantine:restore", h.handleQuarantineRestore)
 	root.HandleFunc("/admin/v1/lifecycle:cleanup", h.handleLifecycleCleanup)

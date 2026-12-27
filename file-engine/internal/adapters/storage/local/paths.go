@@ -56,7 +56,13 @@ func (l *LocalStorage) directory(path string, create bool) (*os.File, error) {
 
 func childDir(dir *os.File, name string, create bool, mode uint32) (*os.File, error) {
 	if create {
-		if err := unix.Mkdirat(int(dir.Fd()), name, mode); err != nil && !errors.Is(err, unix.EEXIST) {
+		err := unix.Mkdirat(int(dir.Fd()), name, mode)
+		if err == nil {
+			// Persist the new directory entry before storing a journal or generation below it.
+			if err := dir.Sync(); err != nil {
+				return nil, err
+			}
+		} else if !errors.Is(err, unix.EEXIST) {
 			return nil, &os.PathError{Op: "mkdirat", Path: name, Err: err}
 		}
 	}

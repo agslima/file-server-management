@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -40,6 +41,10 @@ func (l *LocalStorage) CreateFolder(_ context.Context, path string) error {
 }
 
 func (l *LocalStorage) AtomicWrite(ctx context.Context, path string, r io.Reader) error {
+	return l.WriteGeneration(ctx, path, r, "")
+}
+
+func (l *LocalStorage) WriteGeneration(ctx context.Context, path string, r io.Reader, generation string) error {
 	if _, err := objectPath(path); err != nil {
 		return err
 	}
@@ -61,10 +66,19 @@ func (l *LocalStorage) AtomicWrite(ctx context.Context, path string, r io.Reader
 		_ = tmp.Close()
 		return err
 	}
+	if generation != "" {
+		if err := stampGeneration(tmp, generation); err != nil {
+			tmp.Close()
+			return fmt.Errorf("stamp generation: %w", err)
+		}
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := lockDirectory(ctx, private); err != nil {
 		return err
 	}
 	// Resolve the destination after the copy. A directory moved during the
@@ -80,10 +94,18 @@ func (l *LocalStorage) AtomicWrite(ctx context.Context, path string, r io.Reader
 	if err := unix.Renameat(int(private.Fd()), tmpName, int(dir.Fd()), name); err != nil {
 		return &os.PathError{Op: "publish", Path: path, Err: err}
 	}
+	if generation != "" {
+		return dir.Sync()
+	}
 	return nil
 }
 
 func (l *LocalStorage) Move(ctx context.Context, src, dst string) error {
+	lock, err := l.lockNamespace(ctx)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	from, source, err := l.parent(src, false)
 	if err != nil {
 		return err
@@ -101,7 +123,12 @@ func (l *LocalStorage) Move(ctx context.Context, src, dst string) error {
 	return unix.Renameat(int(from.Fd()), source, int(to.Fd()), target)
 }
 
-func (l *LocalStorage) Delete(_ context.Context, path string) error {
+func (l *LocalStorage) Delete(ctx context.Context, path string) error {
+	lock, err := l.lockNamespace(ctx)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	dir, name, err := l.parent(path, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
