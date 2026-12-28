@@ -167,7 +167,7 @@ func TestAuditEventsEmittedForReadListDownload(t *testing.T) {
 	}
 	checkDownloadRows(t, ctx, pool, id, "grpc", "failed")
 
-	checkDownloadInterceptors(t, ctx, pool, h, verifier, baseCtx, correlationID)
+	checkDownloadInterceptors(t, ctx, baseCtx, pool, h, verifier, correlationID)
 }
 
 func checkReadAuditRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool, correlationID string) {
@@ -208,7 +208,7 @@ func checkReadAuditRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool, c
 	}
 }
 
-func checkDownloadInterceptors(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *handlers.GRPCHandler, verifier *auth.JWTVerifier, baseCtx context.Context, correlationID string) {
+func checkDownloadInterceptors(t *testing.T, ctx, baseCtx context.Context, pool *pgxpool.Pool, h *handlers.GRPCHandler, verifier *auth.JWTVerifier, correlationID string) {
 	t.Helper()
 	// The stream interceptor can reject before the generated handler dispatches.
 	id := correlationID + "-interceptor"
