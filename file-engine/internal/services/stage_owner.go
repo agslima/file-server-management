@@ -169,7 +169,9 @@ func (o *ownedStage) resolve(actor, state string) error {
 		return errReceiptMismatch
 	}
 	if o.State == state {
-		return nil
+		// A failed inode sync can leave a visible xattr. Rewrite and sync
+		// the same decision under the lease without reassigning it.
+		return o.persist()
 	}
 	if o.State != stagePending {
 		return errReceiptMismatch

@@ -75,6 +75,17 @@ func TestReconciliationDecisionPersistence(t *testing.T) {
 			}
 			req.Actor, req.CorrelationID = "peer", "retry"
 			fail()
+			faulty := recordingService(decisionFaultStore{st})
+			if tc.action == "confirm" {
+				if _, err := faulty.UploadStream(ctx, req.Target, nil, replayKey); !errors.Is(err, errDecisionSync) {
+					t.Fatal("upload replay acknowledged uncertain confirmation", err)
+				}
+				if _, err := faulty.RetryRetirement(ctx, req.Actor, req.Target, req.Operation); !errors.Is(err, errDecisionSync) {
+					t.Fatal("retirement acknowledged uncertain confirmation", err)
+				}
+			} else if _, err := faulty.ReconcilePublication(ctx, req, "retire_unpublished"); !errors.Is(err, errDecisionSync) {
+				t.Fatal("retirement acknowledged uncertain closure", err)
+			}
 			before := st.saves.Load()
 			got, err := recordingService(st).ReconcilePublication(ctx, req, tc.action)
 			if err != nil || got.Operation != req.Operation || got.Resolution != tc.resolution || !got.CleanupPending {

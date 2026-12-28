@@ -6,7 +6,6 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." >/dev/null 2>&1 && pwd)"
 
 cd "$REPO_ROOT/file-engine"
 
-gofmt -l internal/adapters/storage/local/generation.go internal/services/{publication,publication_reconciliation,publication_reconciliation_test,stage_owner,recovery_decision_test}.go
 echo "[dev] validating canonical proto mirror"
 cmp api/proto/fileengine.proto proto/fileengine.proto
 
@@ -52,6 +51,9 @@ go test -tags integration_authz ./tests/integration -run TestRoutePolicyUnmapped
 
 echo "[dev] checking recovery authorization and guarded stage cleanup"
 go test ./internal/server -run 'TestAdminPublicationReconciliation|TestAdminDurableStageRecovery|TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden' -count=1 -v
-go test ./internal/services -run 'TestTerminalStageSweep|TestDiscardInfectedStageDuringRestore|TestSweepRejectsUnownedStage|TestSweepPreservesUncertainRestore|TestReconciliation' -count=1 -v
+go test ./internal/services -run 'TestTerminalStageSweep|TestDiscardInfectedStageDuringRestore|TestSweepRejectsUnownedStage|TestSweepPreservesUncertainRestore|TestReconciliation|TestPublicationProcessRestart' -count=1 -v
+
+go test ./tests/integration -run '^TestRecoveryDecisionReopen
+ -count=1 -v
 
 echo "[dev] all checks passed"
