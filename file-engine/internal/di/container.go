@@ -104,6 +104,7 @@ func (c *Container) Servers() *Servers {
 	httpSrv := server.NewHTTPServer(c.Config.HTTPAddr, c.Config.GRPCAddr, c.Logger, verifier, st, aclStore, uploadSvc, tenantResolver)
 	httpSrv.Identity = identity.NewStore(pgPool)
 	httpSrv.UploadAuditor = auditor
+	httpSrv.DownloadAuditor = auditor
 	httpSrv.AddReadyCheck("storage", func(ctx context.Context) error {
 		_, err := st.List(ctx, "/")
 		return err

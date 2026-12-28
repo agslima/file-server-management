@@ -111,6 +111,8 @@ func (m *mockServerStream) RecvMsg(dst any) error {
 		return io.EOF
 	}
 	switch d := dst.(type) {
+	case *pb.DownloadObjectRequest:
+		proto.Merge(d, m.recvMsgs[m.idx].(*pb.DownloadObjectRequest))
 	case *pb.ListObjectsRequest:
 		src := m.recvMsgs[m.idx].(*pb.ListObjectsRequest)
 		proto.Merge(d, src)
@@ -229,4 +231,71 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 			t.Fatalf("expected allow, got %v", err)
 		}
 	})
+}
+
+func TestGRPCAuthZRequiresIdentityBeforeDispatch(t *testing.T) {
+	store := auth.NewInMemoryACLStore()
+	const unmapped = "/fileengine.FileEngine/Unmapped"
+	for _, tc := range []struct {
+		method   string
+		signedIn bool
+		want     codes.Code
+	}{
+		{unmapped, false, codes.Unauthenticated},
+		{unmapped, true, codes.OK},
+		{pb.FileEngine_ListObjects_FullMethodName, false, codes.Unauthenticated},
+	} {
+		ctx := t.Context()
+		if tc.signedIn {
+			ctx = auth.WithAuthContext(ctx, auth.AuthContext{UserID: "alice"})
+		}
+		called := false
+		_, err := GRPCAuthZInterceptor(store)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: tc.method}, func(context.Context, any) (any, error) {
+			called = true
+			return nil, nil
+		})
+		if status.Code(err) != tc.want || called != tc.signedIn {
+			t.Fatalf("%s: error %v, dispatched %t", tc.method, err, called)
+		}
+	}
+	expectStreamCode(t, GRPCAuthZStreamInterceptor(store), &mockServerStream{ctx: t.Context()}, &grpc.StreamServerInfo{FullMethod: unmapped}, func(any, grpc.ServerStream) error {
+		t.Fatal("anonymous stream dispatched")
+		return nil
+	}, codes.Unauthenticated)
+}
+
+type rejectionRecorder struct {
+	calls                      int
+	method, path, reason, user string
+}
+
+func (r *rejectionRecorder) AuditStreamRejection(ctx context.Context, method, path, reason string) {
+	r.calls++
+	r.method, r.path, r.reason = method, path, reason
+	actor, _ := auth.FromContext(ctx)
+	r.user = actor.UserID
+}
+
+func TestDownloadStreamRejectionAudit(t *testing.T) {
+	ctx := auth.WithAuthContext(t.Context(), auth.AuthContext{UserID: "alice", Roles: []string{"guest"}})
+	info := &grpc.StreamServerInfo{FullMethod: pb.FileEngine_DownloadObject_FullMethodName, IsServerStream: true}
+	for _, tc := range []struct {
+		path, target, reason string
+		code                 codes.Code
+	}{
+		{"/tenants/acme/../secret", "", "invalid_path", codes.InvalidArgument},
+		{"/tenants/acme//report", "/tenants/acme/report", "access", codes.PermissionDenied},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			rec := &rejectionRecorder{}
+			ss := &mockServerStream{ctx: ctx, recvMsgs: []any{&pb.DownloadObjectRequest{Path: tc.path}}}
+			err := GRPCAuthZStreamInterceptor(auth.NewInMemoryACLStore())(rec, ss, info, func(_ any, stream grpc.ServerStream) error {
+				return stream.RecvMsg(&pb.DownloadObjectRequest{})
+			})
+			want := rejectionRecorder{1, info.FullMethod, tc.target, tc.reason, "alice"}
+			if status.Code(err) != tc.code || *rec != want {
+				t.Fatalf("got %v and %+v, want %v and %+v", err, *rec, tc.code, want)
+			}
+		})
+	}
 }

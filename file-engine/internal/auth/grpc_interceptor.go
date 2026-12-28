@@ -40,21 +40,33 @@ func (w *wrappedServerStream) Context() context.Context {
 	return w.ctx
 }
 
+// StreamRejectionAuditor lets the registered service record pre-dispatch denials.
+// Only normalized targets and fixed reason codes are passed to this hook.
+type StreamRejectionAuditor interface {
+	AuditStreamRejection(ctx context.Context, method, target, reason string)
+}
+
 // GRPCStreamAuthInterceptor extracts `authorization` metadata and stores AuthContext in stream context.
 func GRPCStreamAuthInterceptor(verifier *JWTVerifier) grpc.StreamServerInterceptor {
-	return func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	return func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		reject := func(message string) error {
+			if auditor, ok := srv.(StreamRejectionAuditor); ok {
+				auditor.AuditStreamRejection(stream.Context(), info.FullMethod, "", "authentication")
+			}
+			return status.Error(codes.Unauthenticated, message)
+		}
 		md, ok := metadata.FromIncomingContext(stream.Context())
 		if !ok {
-			return status.Error(codes.Unauthenticated, "missing metadata")
+			return reject("missing metadata")
 		}
 		vals := md.Get("authorization")
 		if len(vals) == 0 {
-			return status.Error(codes.Unauthenticated, "missing authorization")
+			return reject("missing authorization")
 		}
 
 		a, err := verifier.ParseAuthContext(vals[0])
 		if err != nil {
-			return status.Error(codes.Unauthenticated, "invalid token")
+			return reject("invalid token")
 		}
 
 		ctx := WithAuthContext(stream.Context(), a)

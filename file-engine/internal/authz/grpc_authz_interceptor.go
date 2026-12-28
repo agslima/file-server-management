@@ -50,6 +50,8 @@ type authzServerStream struct {
 	perm    auth.Permission
 	store   auth.ACLStore
 	checked bool
+	auditor auth.StreamRejectionAuditor
+	method  string
 }
 
 // RecvMsg authorizes the first resource-bearing request in a stream. The current
@@ -65,9 +67,15 @@ func (s *authzServerStream) RecvMsg(m any) error {
 		s.checked = true
 		path, err := ExtractPath(m)
 		if err != nil {
+			if s.auditor != nil {
+				s.auditor.AuditStreamRejection(s.Context(), s.method, "", "invalid_path")
+			}
 			return status.Error(codes.InvalidArgument, "cannot extract path")
 		}
 		if !auth.CanAccess(s.Context(), s.authCtx, path, s.perm, s.store) {
+			if s.auditor != nil {
+				s.auditor.AuditStreamRejection(s.Context(), s.method, path, "access")
+			}
 			return status.Error(codes.PermissionDenied, "access denied")
 		}
 	}
@@ -91,7 +99,10 @@ func GRPCAuthZStreamInterceptor(store auth.ACLStore) grpc.StreamServerIntercepto
 			return status.Error(codes.Unauthenticated, errMissingAuthContext)
 		}
 
+		auditor, _ := srv.(auth.StreamRejectionAuditor)
 		wrapped := &authzServerStream{
+			auditor:      auditor,
+			method:       info.FullMethod,
 			ServerStream: stream,
 			authCtx:      a,
 			perm:         perm,

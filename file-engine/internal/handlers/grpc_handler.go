@@ -25,6 +25,7 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/authz"
 	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/observability"
+	"github.com/agslima/file-server-management/file-engine/internal/readaudit"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
 	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
@@ -314,40 +315,94 @@ func (h *GRPCHandler) reportPendingCleanup(ctx context.Context, normalizedPath s
 	}
 }
 
+// AuditStreamRejection covers decisions made before the generated handler dispatches.
+func (h *GRPCHandler) AuditStreamRejection(ctx context.Context, method, target, reason string) {
+	if method != "/fileengine.FileEngine/DownloadObject" {
+		return
+	}
+	audit := readaudit.Download{Sink: h.auditor, ID: downloadCorrelationID(ctx), Transport: "grpc", Path: target}
+	if reason != "authentication" {
+		audit.Actor, _ = auth.FromContext(ctx)
+	}
+	auditDownloadRejection(ctx, audit, reason)
+}
+
+func auditDownloadRejection(ctx context.Context, audit readaudit.Download, reason string) {
+	// ACL lookup errors fail closed, but a canceled lookup is not a policy denial.
+	if reason == "access" && ctx.Err() != nil {
+		audit.Fail(ctx, "canceled")
+		return
+	}
+	audit.Deny(ctx, reason)
+}
+
+func downloadCorrelationID(ctx context.Context) string {
+	if id := strings.TrimSpace(correlationIDFromContext(ctx)); id != "" {
+		return id
+	}
+	return fallbackCorrelationID()
+}
+
 func (h *GRPCHandler) DownloadObject(req *pb.DownloadObjectRequest, stream pb.FileEngine_DownloadObjectServer) error {
-	authCtx, ok := auth.FromContext(stream.Context())
+	ctx := stream.Context()
+	audit := readaudit.Download{Sink: h.auditor, ID: downloadCorrelationID(ctx), Transport: "grpc"}
+	authCtx, ok := auth.FromContext(ctx)
 	if !ok {
+		audit.Deny(ctx, "authentication")
 		return status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
+	audit.Actor = authCtx
 	objectPath, err := authz.ExtractPath(req)
 	if err != nil {
+		audit.Deny(ctx, "invalid_path")
 		return status.Error(codes.InvalidArgument, "cannot extract path")
 	}
-	if err := h.ensureTenantAccess(stream.Context(), authCtx, objectPath, auth.PermRead); err != nil {
-		return err
-	}
+	audit.Path = objectPath
 	tenantID, err := authz.TenantFromPath(objectPath)
 	if err != nil {
+		audit.Deny(ctx, "invalid_path")
 		return status.Error(codes.InvalidArgument, msgTenantScopedPath)
 	}
-	h.emitReadAudit(stream.Context(), "object.read", tenantID, authCtx, "success", objectPath)
-
-	r, err := h.objects.Open(stream.Context(), objectPath)
+	// Reuse one generated ID for access decisions and the whole transfer.
+	md, _ := metadata.FromIncomingContext(ctx)
+	if md == nil {
+		md = metadata.MD{}
+	}
+	md.Set("x-request-id", audit.ID)
+	ctx = metadata.NewIncomingContext(ctx, md)
+	if err := h.ensureTenantAccess(ctx, authCtx, objectPath, auth.PermRead); err != nil {
+		if status.Code(err) == codes.PermissionDenied {
+			auditDownloadRejection(ctx, audit, "access")
+		} else {
+			audit.Fail(ctx, "tenant_resolution")
+		}
+		return err
+	}
+	audit.Tenant = tenantID
+	audit.Attempt(ctx)
+	r, err := h.objects.Open(ctx, objectPath)
 	if err != nil {
+		audit.Fail(ctx, "open")
 		return err
 	}
 	defer func() { _ = r.Close() }()
 
 	digest, err := sendDownloadChunks(r, stream)
 	if err != nil {
+		audit.Fail(ctx, "transfer")
 		return err
 	}
 	if h.uploads != nil {
 		if err := h.uploads.VerifyIntegrityHash(objectPath, digest); err != nil {
+			audit.Fail(ctx, "integrity")
 			return status.Error(codes.DataLoss, "integrity validation failed")
 		}
 	}
-	h.emitReadAudit(stream.Context(), "object.download", tenantID, authCtx, "success", objectPath)
+	if err := ctx.Err(); err != nil {
+		audit.Fail(ctx, "transfer")
+		return status.FromContextError(err).Err()
+	}
+	audit.Complete(ctx)
 	return nil
 }
 

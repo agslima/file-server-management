@@ -28,6 +28,11 @@ resolver returns 403. A streaming failure before any bytes are sent returns
 Before rollout, verify server-side
 membership for each intended reader. The gRPC contract is unchanged.
 
+The download audit change preserves these HTTP statuses and gRPC wire shapes.
+Audit consumers should count only `object.download` as completed. The
+[download event contract](api_storage_authz.md#download-audit-contract-cl-022)
+distinguishes attempts, failures and denials.
+
 ### Upload completion responses
 
 Direct upload (`/v1/objects:upload`) retains HTTP 201 and resumable completion

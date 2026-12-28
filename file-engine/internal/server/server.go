@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agslima/file-server-management/file-engine/internal/observability"
+	"github.com/agslima/file-server-management/file-engine/internal/readaudit"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -62,6 +63,8 @@ type HTTPServer struct {
 	Tenants       auth.TenantResolver
 	Identity      *identity.Store
 	UploadAuditor UploadAuditEmitter
+
+	DownloadAuditor readaudit.Emitter
 
 	ReadyChecks []readinessCheck
 
@@ -154,7 +157,7 @@ func (h *HTTPServer) Start() error {
 		return fmt.Errorf("register gateway: %w", err)
 	}
 
-	handler := h.routes(mux)
+	handler := h.Routes(mux)
 	srv := &http.Server{
 		Addr:              h.Addr,
 		Handler:           handler,
@@ -171,7 +174,8 @@ func (h *HTTPServer) Start() error {
 	return srv.ListenAndServe()
 }
 
-func (h *HTTPServer) routes(mux *runtime.ServeMux) http.Handler {
+// Routes mounts the File Engine endpoints alongside the supplied gateway.
+func (h *HTTPServer) Routes(mux *runtime.ServeMux) http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")

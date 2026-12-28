@@ -14,8 +14,10 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
+	adaptersecurity "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
 	localstorage "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/authz"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
 	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
@@ -410,5 +412,117 @@ func TestCreateFolderQueueUnavailableReturnsUnavailable(t *testing.T) {
 	_, err := h.CreateFolder(ctx, &pb.CreateFolderRequest{ParentPath: "/tenants/acme", FolderName: "reports"})
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("expected unavailable, got %v", err)
+	}
+}
+
+type cancelDownloadStream struct {
+	*fakeDownloadStream
+	cancel context.CancelFunc
+}
+
+func (s *cancelDownloadStream) Send(*pb.DownloadChunk) error {
+	s.cancel()
+	return nil
+}
+
+func TestDownloadAuditLateFailure(t *testing.T) {
+	const target = "/tenants/acme/projects/report.txt"
+	for _, tc := range []struct {
+		reason string
+		code   codes.Code
+	}{
+		{"integrity", codes.DataLoss},
+		{"transfer", codes.Canceled},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			st := localstorage.New(t.TempDir())
+			uploads := services.NewUploadService(st, adaptersecurity.NewMalwareScannerStub(), services.UploadPolicy{
+				RequireCleanScan: true, MaxObjectSizeBytes: 4096, TenantQuotaBytes: 1 << 20,
+			})
+			if _, err := uploads.Upload(t.Context(), target, []byte("original")); err != nil {
+				t.Fatal(err)
+			}
+			auditor := &auditSpy{}
+			h := NewGRPCHandler(&fakeTaskQueue{}, services.NewObjectService(st), uploads, auth.NewInMemoryACLStore(), tenantResolverForTests(), nil, auditor)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ctx = auth.WithAuthContext(ctx, auth.AuthContext{UserID: "alice", Roles: []string{"viewer"}})
+			base := &fakeDownloadStream{ctx: ctx}
+			var stream pb.FileEngine_DownloadObjectServer = base
+			if tc.code == codes.Canceled {
+				stream = &cancelDownloadStream{base, cancel}
+			} else if err := st.AtomicWrite(ctx, target, bytes.NewBufferString("changed")); err != nil {
+				t.Fatal(err)
+			}
+			err := h.DownloadObject(&pb.DownloadObjectRequest{Path: target}, stream)
+			if status.Code(err) != tc.code {
+				t.Fatalf("expected %v, got %v", tc.code, err)
+			}
+			events := auditor.events
+			if len(events) != 3 || events[0].event != "auth.decision.allowed" ||
+				events[1].event != "object.read" || events[2].event != "object.download.failed" ||
+				events[2].message != tc.reason || events[0].correlationID == "" ||
+				events[0].correlationID != events[1].correlationID || events[1].correlationID != events[2].correlationID {
+				t.Fatalf("expected correlated authorization, attempt and failure: %+v", events)
+			}
+		})
+	}
+}
+
+type cancelDownloadACL struct {
+	auth.ACLStore
+	cancel context.CancelFunc
+}
+
+func (s cancelDownloadACL) GetACLs(ctx context.Context, _ string) ([]auth.ACL, error) {
+	s.cancel()
+	return nil, ctx.Err()
+}
+
+type downloadRequestStream struct{ *fakeDownloadStream }
+
+func (s downloadRequestStream) RecvMsg(m any) error {
+	m.(*pb.DownloadObjectRequest).Path = "/tenants/acme/report"
+	return nil
+}
+
+func TestDownloadAuditCanceledAccess(t *testing.T) {
+	for _, stage := range []string{"interceptor", "handler"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ctx = auth.WithAuthContext(ctx, auth.AuthContext{UserID: "alice", Roles: []string{"viewer"}})
+			md := metadata.Pairs("x-correlation-id", "audit-cancel")
+			ctx = metadata.NewIncomingContext(ctx, md)
+			stream := downloadRequestStream{&fakeDownloadStream{ctx: ctx}}
+			acl := cancelDownloadACL{cancel: cancel}
+			auditor := &auditSpy{}
+			h := NewGRPCHandler(&fakeTaskQueue{}, nil, nil, acl, tenantResolverForTests(), nil, auditor)
+			req := &pb.DownloadObjectRequest{Path: "/tenants/acme/report"}
+			var err error
+			if stage == "interceptor" {
+				info := &grpc.StreamServerInfo{FullMethod: pb.FileEngine_DownloadObject_FullMethodName, IsServerStream: true}
+				err = authz.GRPCAuthZStreamInterceptor(acl)(h, stream, info, func(_ any, ss grpc.ServerStream) error {
+					return ss.RecvMsg(req)
+				})
+			} else {
+				err = h.DownloadObject(req, stream)
+			}
+			if status.Code(err) != codes.PermissionDenied || ctx.Err() != context.Canceled {
+				t.Fatalf("expected permission denied after cancellation, got %v (context %v)", err, ctx.Err())
+			}
+			if len(md.Get("x-request-id")) != 0 {
+				t.Fatal("download modified incoming metadata")
+			}
+			var downloads []auditSpyEvent
+			for _, event := range auditor.events {
+				if event.event != eventAuthDecisionDenied {
+					downloads = append(downloads, event)
+				}
+			}
+			if len(downloads) != 1 || downloads[0].event != "object.download.failed" || downloads[0].message != "canceled" || downloads[0].correlationID != "audit-cancel" {
+				t.Fatalf("expected one correlated failure, got %+v", auditor.events)
+			}
+		})
 	}
 }

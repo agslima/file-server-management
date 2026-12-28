@@ -40,7 +40,9 @@ echo "[dev] running HTTP handler + gateway tests"
 go test ./internal/server -run "TestHandleDownloadNormalizesPath|TestHandleDownloadRejectsTraversal|TestHandleDownloadMembership|TestGatewayCreateFolderAndGetTaskStatusRoutes" -v
 
 echo "[dev] checking tenant-scoped downloads before storage access"
-go test ./internal/handlers -run TestDownloadObjectRejectsUnauthorizedTenant -v
+go test ./internal/handlers -run "TestListObjectsReturnsEntries|TestListObjectsRequiresAuthContext|TestListObjectsRejectsUnauthorizedTenant|TestDownloadObjectRejectsUnauthorizedTenant|TestDownloadAuditLateFailure" -v
+go test ./internal/adapters/storage/local -run TestLocalStorageListMetadata -v
+go test ./internal/authz -run "TestGRPCAuthZInterceptorListObjects" -v
 go test -tags integration_authz ./tests/integration -run "TestReadListBehaviorAndAuthzRejection|TestDownloadMembershipBeforeOpen" -v
 
 echo "[dev] all checks passed"

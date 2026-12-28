@@ -10,48 +10,63 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	"github.com/agslima/file-server-management/file-engine/internal/authz"
 	"github.com/agslima/file-server-management/file-engine/internal/observability"
+	"github.com/agslima/file-server-management/file-engine/internal/readaudit"
 )
 
 func (h *HTTPServer) handleDownload(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	audit := readaudit.Download{Sink: h.DownloadAuditor, Transport: "http", ID: requestCorrelationID(r)}
 	a, err := h.Verifier.ParseAuthContext(r.Header.Get("Authorization"))
 	if err != nil {
+		audit.Deny(ctx, "authentication")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 
+	audit.Actor = a
 	rawPath := r.URL.Query().Get("path")
 	if rawPath == "" {
+		audit.Deny(ctx, "invalid_path")
 		http.Error(w, "missing path", http.StatusBadRequest)
 		return
 	}
 
 	normalizedPath, err := authz.NormalizePath(rawPath)
 	if err != nil {
+		audit.Deny(ctx, "invalid_path")
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
 
+	audit.Path = normalizedPath
 	tenantID, err := authz.TenantFromPath(normalizedPath)
 	if err != nil {
+		audit.Deny(ctx, "invalid_path")
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
 	if h.Tenants == nil {
+		audit.Fail(ctx, "tenant_resolution")
 		h.downloadTenantUnavailable(w, r, a, tenantID, nil)
 		return
 	}
 	member, err := h.Tenants.UserHasTenant(r.Context(), a.UserID, tenantID)
 	if err != nil {
+		audit.Fail(ctx, "tenant_resolution")
 		h.downloadTenantUnavailable(w, r, a, tenantID, err)
 		return
 	}
 	if !member || !auth.CanAccess(r.Context(), a, normalizedPath, auth.PermRead, h.ACLStore) {
+		audit.Deny(ctx, "access")
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 
+	audit.Tenant = tenantID
+	audit.Attempt(ctx)
 	rc, err := h.Storage.Open(r.Context(), normalizedPath)
 	if err != nil {
+		audit.Fail(ctx, "open")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -61,8 +76,13 @@ func (h *HTTPServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 	n, err := io.Copy(w, rc)
 	observability.DefaultMetrics.AddTenantDownloadedBytes(tenantID, n)
 	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil {
+		audit.Complete(ctx)
 		return
 	}
+	audit.Fail(ctx, "transfer")
 	if h.Log != nil {
 		h.Log.Event("error", "download.copy_failed", map[string]any{
 			"tenant_id":      tenantID,
