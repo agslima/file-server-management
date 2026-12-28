@@ -251,3 +251,98 @@ func TestStageOwnerRechecksAgeAndInode(t *testing.T) {
 	}
 	assertRestartCopy(t, svc.st, m.StagePath, true)
 }
+
+func TestStageOwnerUnrelatedPolicy(t *testing.T) {
+	for _, lifecycle := range []bool{false, true} {
+		root := t.TempDir()
+		m := infectedStage(t, stageService(t, root))
+		svc := stageService(t, root)
+		p := GovernancePolicy{
+			Lifecycle: LifecyclePolicy{QuarantineTTLSeconds: 60},
+			Tenants:   map[string]TenantGovernancePolicy{"unrelated": {LegalHold: true}},
+			PathHolds: []string{"/tenants/unrelated/docs"},
+		}
+		if err := svc.SetGovernancePolicy(p); err != nil {
+			t.Fatal(err)
+		}
+		expireStage(t, root, m)
+		sweepStage(t, svc, lifecycle, CleanupReport{Deleted: 1})
+	}
+}
+
+func TestStageOwnerFailedOverwrite(t *testing.T) {
+	for _, which := range []string{"older", "same", "replacement"} {
+		t.Run(which, func(t *testing.T) {
+			root := t.TempDir()
+			st := local.New(root)
+			svc := stageService(t, root)
+			svc.scanner = alwaysFailScanner{}
+			m := quarantineForRestore(t, svc, "failed overwrite")
+			tag := "head:upl_0123456789abcdef0123456789abcdef"
+			if which == "same" {
+				tag = "head:" + m.OperationID
+			}
+			if err := st.WriteGeneration(t.Context(), m.Path, strings.NewReader("payload"), tag); err != nil {
+				t.Fatal(err)
+			}
+			if which == "replacement" {
+				if err := st.AtomicWrite(t.Context(), m.StagePath, strings.NewReader("failed overwrite")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			peer := stageService(t, root)
+			err := peer.AbandonStage(t.Context(), reconciliationRequest(m))
+			if which != "older" {
+				if err == nil {
+					t.Fatal("accepted disputed ownership")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := svc.ListScanDLQ(false)[0].ID
+			if ok, err := svc.ResolveScanDLQ(t.Context(), "peer", id); !ok || err != nil {
+				t.Fatal("could not reconcile durable abandonment", err)
+			}
+			expireStage(t, root, m)
+			sweepStage(t, peer, true, CleanupReport{Deleted: 1})
+			assertRestartCopy(t, st, m.Path, true)
+		})
+	}
+}
+
+func TestStageOwnerTerminalDLQ(t *testing.T) {
+	for _, action := range []string{"restore", "abandon", "missing"} {
+		t.Run(action, func(t *testing.T) {
+			ctx := t.Context()
+			svc := stageService(t, t.TempDir())
+			svc.scanner = alwaysFailScanner{}
+			m := quarantineForRestore(t, svc, "payload")
+			id := svc.ListScanDLQ(false)[0].ID
+			switch action {
+			case "restore":
+				svc.scanner = scannerStub{result: ports.MalwareScanResult{Status: ports.MalwareStatusClean}}
+				if _, err := svc.RestoreQuarantinedObject(ctx, "admin", m.Path, false); err != nil {
+					t.Fatal(err)
+				}
+			case "abandon":
+				if err := svc.AbandonStage(ctx, reconciliationRequest(m)); err != nil {
+					t.Fatal(err)
+				}
+			case "missing":
+				if err := svc.st.Delete(ctx, m.StagePath); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := svc.ResolveScanDLQ(ctx, "admin", id); ok || err == nil || len(svc.ListScanDLQ(false)) != 1 {
+					t.Fatal("absence treated as a decision")
+				}
+				return
+			}
+			if ok, err := svc.ResolveScanDLQ(ctx, "admin", id); !ok || err != nil || len(svc.ListScanDLQ(false)) != 0 {
+				t.Fatal("terminal stage left unresolved", err)
+			}
+			assertRestartCopy(t, svc.st, m.Path, action == "restore")
+		})
+	}
+}
