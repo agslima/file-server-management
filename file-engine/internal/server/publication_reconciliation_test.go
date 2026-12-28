@@ -167,3 +167,40 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 		t.Fatal("decision removed stage", err)
 	}
 }
+
+func TestAdminPublicationReconciliationDenials(t *testing.T) {
+	const target = "/tenants/acme/docs/report.txt"
+	for _, action := range []string{"inspect", "inspect_stages", "stage_usage", "confirm", "close_unpublished", "retire_unpublished", "abandon_stage"} {
+		t.Run(action, func(t *testing.T) {
+			h, _, audit := pendingUploadServer(t)
+			router := h.Routes(runtime.NewServeMux())
+			op := ""
+			if action != "inspect" && action != "inspect_stages" && action != "stage_usage" {
+				op = "untrusted-id"
+			}
+			body := fmt.Sprintf(`{"action":%q,"path":%q,"operation_id":%q}`, action, target, op)
+			check := func(token string, want int) {
+				t.Helper()
+				checkAdminRequest(t, router.ServeHTTP, http.MethodPatch, "/admin/v1/upload-retirements", token, body, want)
+			}
+			check("", http.StatusUnauthorized)
+			check(signedToken(t, pendingSecret), http.StatusForbidden)
+			admin := signAdminToken(t, pendingSecret)
+			tenants := h.Tenants
+			h.Tenants = auth.NewDenyAllTenantResolver()
+			check(admin, http.StatusForbidden)
+			h.Tenants = tenants
+			acl := auth.NewInMemoryACLStore()
+			if err := acl.SetACL(t.Context(), auth.ACL{Path: target, PrincipalID: "user:alice", Permissions: map[auth.Permission]bool{auth.PermWrite: false}}); err != nil {
+				t.Fatal(err)
+			}
+			h.ACLStore = acl
+			check(admin, http.StatusForbidden)
+			for _, event := range audit.events {
+				if event == "upload.reconciliation" {
+					t.Fatal("denied request reached reconciliation")
+				}
+			}
+		})
+	}
+}
