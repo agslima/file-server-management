@@ -12,6 +12,10 @@ the response's `X-Request-Id`. Do not retry with a broader credential.
 Check for read errors through the end of the body even after a 200 response.
 Discard incomplete downloads if streaming fails or the server returns 500.
 
+For incident review, retain the download request ID with the final client
+outcome. A server-side completion event cannot confirm that the client saved
+the whole response. See the [audit contract](api_storage_authz.md#download-audit-contract-cl-022).
+
 ## Go thin client (`file-engine/client`)
 
 Provides minimal external-consumer helpers for:

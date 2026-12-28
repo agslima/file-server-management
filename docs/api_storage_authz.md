@@ -32,6 +32,34 @@ Example:
   - The File Engine checks server-side membership for the verified user before evaluating ACL/RBAC `read` permission on that same path. A viewer role alone cannot grant membership.
   - Missing or invalid credentials return 401. Invalid tenant paths return 400. Membership or access denial returns 403. An absent or failing membership resolver returns 503. These failures occur before storage opens the object.
 
+## Download audit contract (CL-022)
+
+HTTP and gRPC use the same download event names. Group by correlation ID and
+transport. The ID is a tracing hint and cannot establish identity or membership.
+
+| Event | Result | Meaning |
+| --- | --- | --- |
+| `object.read` | `attempt` | Authorized, about to open storage |
+| `object.download.denied` | `denied` | Authentication, path or permission check rejected the request |
+| `object.download.failed` | `failed` | Resolver, open, transfer, cancellation or integrity failure |
+| `object.download` | `success` | Server finished streaming and any applicable integrity check passed |
+
+Only completed downloads contribute to the existing download-based last-read
+query. Consumers of the previous gRPC `object.read` success label should use
+`object.download` for completion. A failed transfer may have sent some bytes.
+A server completion cannot prove client receipt or checksum availability.
+
+The emitter records the verified actor when available. It attaches tenant_id
+only after authorization. A SHA-256 reference to the canonical path, when
+available, supports correlation without writing raw paths to download events.
+It is a resource identifier, not a content digest or a confidentiality guarantee.
+Reason codes exclude raw storage errors and credentials.
+
+Emission is synchronous with a bounded context independent of client cancellation.
+The existing emitter cannot acknowledge durable persistence to the caller.
+A sink outage or process crash can lose records. E1.2 covers emission and
+healthy PostgreSQL persistence. It does not establish full INV-AUDIT durability.
+
 ## Generate code
 
 Edit `file-engine/api/proto/fileengine.proto` and synchronize its mirror in

@@ -196,13 +196,23 @@ func TestHandleDownloadMembership(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			st := &fakeStorage{}
 			h := NewHTTPServer("", "", nil, verifier, st, tc.store, nil, tc.tenants)
-			router := h.routes(runtime.NewServeMux())
+			events := make(downloadEvents, 4)
+			h.DownloadAuditor = events
+			router := h.Routes(runtime.NewServeMux())
 			req := httptest.NewRequest(http.MethodGet, "/v1/objects:download?path="+url.QueryEscape(tc.path), http.NoBody)
 			req.Header.Set("Authorization", tc.bearer)
 			req.Header.Set("X-Tenant-Id", "acme")
 			req.Header.Set("X-Request-Id", "download-test")
 			rr := httptest.NewRecorder()
 			router.ServeHTTP(rr, req)
+			result := "denied"
+			switch tc.status {
+			case 200:
+				result = "success"
+			case 404, 503:
+				result = "failed"
+			}
+			events.check(t, "download-test", result, tc.opens == 1)
 			if rr.Code != tc.status || st.opens != tc.opens {
 				t.Fatalf("status/opens = %d/%d, want %d/%d", rr.Code, st.opens, tc.status, tc.opens)
 			}
@@ -238,7 +248,9 @@ func TestHandleDownloadMembershipStreamFailure(t *testing.T) {
 	for _, size := range []int{0, 64 << 10} {
 		st := failingDownloadStorage{&fakeStorage{}, bytes.Repeat([]byte("x"), size)}
 		h := NewHTTPServer("", "", logger.New("info"), verifier, st, auth.NewInMemoryACLStore(), nil, resolver)
-		srv := httptest.NewServer(h.routes(runtime.NewServeMux()))
+		events := make(downloadEvents, 4)
+		h.DownloadAuditor = events
+		srv := httptest.NewServer(h.Routes(runtime.NewServeMux()))
 		t.Cleanup(srv.Close)
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/v1/objects:download?path=/tenants/acme/report", http.NoBody)
 		if err != nil {
@@ -252,6 +264,7 @@ func TestHandleDownloadMembershipStreamFailure(t *testing.T) {
 		}
 		body, readErr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		events.check(t, "download-stream", "failed", true)
 		if size == 0 {
 			if resp.StatusCode != http.StatusInternalServerError || readErr != nil || string(body) != "download failed\n" {
 				t.Fatalf("before streaming: status %d, body %q, error %v", resp.StatusCode, body, readErr)
@@ -259,5 +272,45 @@ func TestHandleDownloadMembershipStreamFailure(t *testing.T) {
 		} else if resp.StatusCode != http.StatusOK || len(body) == 0 || !errors.Is(readErr, io.ErrUnexpectedEOF) {
 			t.Fatalf("after streaming: status %d, bytes %d, error %v", resp.StatusCode, len(body), readErr)
 		}
+	}
+}
+
+type downloadEvent struct {
+	name, id string
+	meta     map[string]string
+}
+
+type downloadEvents chan downloadEvent
+
+func (events downloadEvents) EmitTaskEvent(ctx context.Context, event, _, id, _ string, extra ...map[string]string) {
+	events <- downloadEvent{event, id, extra[0]}
+}
+
+func (events downloadEvents) check(t *testing.T, id, result string, attempted bool) {
+	t.Helper()
+	if attempted {
+		if len(events) != 2 {
+			t.Fatalf("expected attempt and terminal event, got %d events", len(events))
+		}
+		if e := <-events; e.name != "object.read" || e.meta["result"] != "attempt" || e.id != id {
+			t.Fatalf("unexpected attempt: %+v", e)
+		}
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected one terminal event, got %d", len(events))
+	}
+	e := <-events
+	name := "object.download"
+	if result != "success" {
+		name += "." + result
+	}
+	if e.name != name || e.id != id || e.meta["result"] != result || e.meta["transport"] != "http" {
+		t.Fatalf("unexpected terminal event: %+v", e)
+	}
+	if !attempted && e.meta["tenant_id"] != "" {
+		t.Fatal("unverified tenant attributed to rejection")
+	}
+	if attempted && (e.meta["actor_id"] != "alice" || e.meta["tenant_id"] != "acme") {
+		t.Fatalf("missing attribution: %+v", e)
 	}
 }
