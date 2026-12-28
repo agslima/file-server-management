@@ -106,7 +106,7 @@ jobs:
               [
                   "",
                   "<details>",
-                  "summary><strong>Planned verification activities</strong></summary>",
+                  "<summary><h3>📝 Planned verification activities</h3></summary>",
                   "",
                   "| Activity | Availability | Source / limitation |",
                   "|---|---|---|",
@@ -128,10 +128,12 @@ jobs:
                   "",
                   "</details>",
                   "",
-                  "### Changed paths",
+                  "<details>",
+                  "<summary><h3>📂 Changed paths</h3></summary>",
                   "",
                   "| Status | Path | Risk | Invariants | Mapping rules |",
                   "|---|---|---|---|---|",
+                  ""</details>",
               ]
           )
           # Reserve room for the omission notice and advisory on large PRs.
