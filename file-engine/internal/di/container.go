@@ -175,9 +175,6 @@ func buildTenantResolver(pool *pgxpool.Pool) auth.TenantResolver {
 	}
 
 	raw := strings.TrimSpace(getenv("TENANT_MEMBERSHIPS"))
-	if raw == "" {
-		return auth.NewDenyAllTenantResolver()
-	}
 	// format: "alice=acme,beta;bob=beta"
 	seed := map[string][]string{}
 	for entry := range strings.SplitSeq(raw, ";") {
@@ -190,8 +187,19 @@ func buildTenantResolver(pool *pgxpool.Pool) auth.TenantResolver {
 			continue
 		}
 		user := strings.TrimSpace(parts[0])
-		tenants := strings.Split(parts[1], ",")
-		seed[user] = tenants
+		if user == "" {
+			continue
+		}
+		// Preserve last-entry precedence even if the final list is empty.
+		delete(seed, user)
+		for tenant := range strings.SplitSeq(parts[1], ",") {
+			if tenant = strings.TrimSpace(tenant); tenant != "" {
+				seed[user] = append(seed[user], tenant)
+			}
+		}
+	}
+	if len(seed) == 0 {
+		return nil
 	}
 	return auth.NewInMemoryTenantResolver(seed)
 }

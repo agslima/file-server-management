@@ -15,6 +15,19 @@ This policy defines compatibility guarantees for external consumers of File Engi
   - changing stable error envelope fields (`error.code`, `error.reason`, `error.request_id`, `error.correlation_id`) for authz-deny paths.
 - Any breaking behavior requires a new API version namespace (for example `/v2`).
 
+### Direct HTTP downloads
+
+`GET /v1/objects:download` retains its query parameter, binary success response
+and plain-text error format. The File Engine now enforces the documented tenant
+boundary on this route. A role or ACL grant alone no longer suffices. Requests
+outside the tenant namespace return 400, non-members receive 403 and a missing
+or failing membership resolver returns 503. This includes deployments without
+PostgreSQL or any usable `TENANT_MEMBERSHIPS` mapping. An explicit deny-all
+resolver returns 403. A streaming failure before any bytes are sent returns
+500. After streaming begins, the server aborts the response on failure.
+Before rollout, verify server-side
+membership for each intended reader. The gRPC contract is unchanged.
+
 ### Upload completion responses
 
 Direct upload (`/v1/objects:upload`) retains HTTP 201 and resumable completion

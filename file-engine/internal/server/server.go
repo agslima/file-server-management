@@ -81,9 +81,7 @@ func NewGRPCServer(addr string, logg *logger.Logger, verifier *auth.JWTVerifier,
 }
 
 func NewHTTPServer(addr, grpcAddr string, logg *logger.Logger, verifier *auth.JWTVerifier, st storage.Storage, store auth.ACLStore, uploads *services.UploadService, tenants auth.TenantResolver) *HTTPServer {
-	if tenants == nil {
-		tenants = auth.NewDenyAllTenantResolver()
-	}
+	// Downloads distinguish an unavailable resolver from an explicit denial.
 	return &HTTPServer{
 		Addr: addr, GRPCAddr: grpcAddr, Log: logg, Verifier: verifier, Storage: st, ACLStore: store, Uploads: uploads, Tenants: tenants,
 		MaxUploadBytes: 20 * 1024 * 1024, UploadTimeout: 30 * time.Second,
@@ -156,6 +154,24 @@ func (h *HTTPServer) Start() error {
 		return fmt.Errorf("register gateway: %w", err)
 	}
 
+	handler := h.routes(mux)
+	srv := &http.Server{
+		Addr:              h.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	if len(h.ReadyChecks) == 0 {
+		h.Log.Warnf("no readiness checks configured; /readyz will report ready")
+	}
+
+	h.Log.Infof("HTTP listening on %s (proxying to %s)", h.Addr, h.GRPCAddr)
+	return srv.ListenAndServe()
+}
+
+func (h *HTTPServer) routes(mux *runtime.ServeMux) http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
@@ -202,21 +218,7 @@ func (h *HTTPServer) Start() error {
 	root.HandleFunc("/admin/v1/integrity:verify", h.handleIntegrityVerify)
 	root.Handle("/", auth.HTTPAuthMiddleware(h.Verifier, mux))
 
-	handler := h.instrumentHTTP(root)
-	srv := &http.Server{
-		Addr:              h.Addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
-	if len(h.ReadyChecks) == 0 {
-		h.Log.Warnf("no readiness checks configured; /readyz will report ready")
-	}
-
-	h.Log.Infof("HTTP listening on %s (proxying to %s)", h.Addr, h.GRPCAddr)
-	return srv.ListenAndServe()
+	return h.instrumentHTTP(root)
 }
 
 func (h *HTTPServer) instrumentHTTP(next http.Handler) http.Handler {

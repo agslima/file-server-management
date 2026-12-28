@@ -54,11 +54,12 @@ func TestRBACFallback(t *testing.T) {
 	store := NewInMemoryACLStore()
 	authCtx := AuthContext{UserID: "42", Roles: []string{"viewer"}}
 
-	if !CanAccess(t.Context(), authCtx, "/any/path", PermRead, store) {
+	// Permission alone is insufficient for download. The handler must also check membership.
+	if !CanAccess(t.Context(), authCtx, "/tenants/beta/report", PermRead, store) {
 		t.Fatal("viewer should have read access via RBAC")
 	}
 
-	if CanAccess(t.Context(), authCtx, "/any/path", PermWrite, store) {
+	if CanAccess(t.Context(), authCtx, "/tenants/beta/report", PermWrite, store) {
 		t.Fatal("viewer should not have write access")
 	}
 }

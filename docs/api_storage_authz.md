@@ -13,6 +13,7 @@ This increment wires the **same storage backend** (Local / S3 / GCS) into the AP
 Mapping lives in `internal/authz/method_map.go`.
 
 Example:
+
 - `ListObjects` -> `list`
 - `UploadObject` -> `write`
 - `DownloadObject` -> `read`
@@ -27,7 +28,9 @@ Example:
 - REST endpoints are served via grpc-gateway for non-streaming calls
 - Download is exposed as a raw HTTP endpoint at:
   - `GET /v1/objects:download?path=/...`
-  - Enforced with the same ACL store and `read` permission
+  - Requires a verified bearer and a canonical path under `/tenants/<tenant_id>`.
+  - The File Engine checks server-side membership for the verified user before evaluating ACL/RBAC `read` permission on that same path. A viewer role alone cannot grant membership.
+  - Missing or invalid credentials return 401. Invalid tenant paths return 400. Membership or access denial returns 403. An absent or failing membership resolver returns 503. These failures occur before storage opens the object.
 
 ## Generate code
 

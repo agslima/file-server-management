@@ -37,6 +37,10 @@ echo "[dev] running async folder flow integration test"
 go test ./tests/integration -run TestAsyncCreateFolderFlow -v
 
 echo "[dev] running HTTP handler + gateway tests"
-go test ./internal/server -run "TestHandleDownloadNormalizesPath|TestHandleDownloadRejectsTraversal|TestGatewayCreateFolderAndGetTaskStatusRoutes" -v
+go test ./internal/server -run "TestHandleDownloadNormalizesPath|TestHandleDownloadRejectsTraversal|TestHandleDownloadMembership|TestGatewayCreateFolderAndGetTaskStatusRoutes" -v
+
+echo "[dev] checking tenant-scoped downloads before storage access"
+go test ./internal/handlers -run TestDownloadObjectRejectsUnauthorizedTenant -v
+go test -tags integration_authz ./tests/integration -run "TestReadListBehaviorAndAuthzRejection|TestDownloadMembershipBeforeOpen" -v
 
 echo "[dev] all checks passed"
