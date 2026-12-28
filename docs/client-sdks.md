@@ -1,5 +1,15 @@
 # Client SDKs (Thin)
 
+## Direct HTTP download callers
+
+For `GET /v1/objects:download?path=/tenants/acme/docs/report`, use a bearer
+whose verified user belongs to `acme` and has read permission. A tenant header
+cannot supply membership. Check the HTTP status before saving any bytes.
+The direct route returns plain-text errors. Correct the path on 400, refresh
+credentials on 401, and check the membership mapping and ACL on 403.
+On 503, use bounded backoff and report persistent resolver failures with
+the response's `X-Request-Id`. Do not retry with a broader credential.
+
 ## Go thin client (`file-engine/client`)
 
 Provides minimal external-consumer helpers for:
