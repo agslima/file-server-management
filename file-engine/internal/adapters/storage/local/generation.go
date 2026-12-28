@@ -247,13 +247,17 @@ func (l *LocalStorage) verifyPublicationHead(ctx context.Context, dst string, id
 		return err
 	}
 	defer closeReadHandle(dir)
-	if expectAbsent {
-		var stat unix.Stat_t
-		if errors.Is(unix.Fstatat(int(dir.Fd()), name, &stat, unix.AT_SYMLINK_NOFOLLOW), unix.ENOENT) {
-			return nil
-		}
-		return errGeneration
+if expectAbsent {
+	var stat unix.Stat_t
+	err := unix.Fstatat(int(dir.Fd()), name, &stat, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("fstatat publication head: %w", err)
+	}
+	return errGeneration
+}
 	if err := checkGeneration(ctx, dir, name, "head:"+id.Operation, id); err != nil {
 		return err
 	}

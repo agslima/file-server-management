@@ -164,7 +164,10 @@ func (l *LocalStorage) reserveGrowth(ctx context.Context, tmp *os.File, tenant s
 		return 0, storage.ErrStageCapacity
 	}
 	next := current + min(free, max(need, 1<<20))
-	return next, tmp.Truncate(next)
+	if err := tmp.Truncate(next); err != nil {
+		return 0, fmt.Errorf("truncate scratch file: %w", err)
+	}
+	return next, nil
 }
 
 func charge(u *storage.StageUsage, size int64, sameTenant, scratch bool, modified time.Time) error {
