@@ -46,11 +46,15 @@ type auditDownloadCaptureStream struct {
 	ctx     context.Context
 	chunks  [][]byte
 	sendErr error
+	cancel  context.CancelFunc
 }
 
 func (s *auditDownloadCaptureStream) Context() context.Context { return s.ctx }
 
 func (s *auditDownloadCaptureStream) Send(chunk *pb.DownloadChunk) error {
+	if s.cancel != nil {
+		s.cancel()
+	}
 	if s.sendErr != nil {
 		return s.sendErr
 	}
@@ -183,7 +187,13 @@ func TestAuditEventsEmittedForReadListDownload(t *testing.T) {
 	}
 
 	id := correlationID + "-send"
-	broken := &auditDownloadCaptureStream{ctx: metadata.NewIncomingContext(baseCtx, metadata.Pairs("x-request-id", id)), sendErr: io.ErrClosedPipe}
+	sendCtx, disconnect := context.WithCancel(baseCtx)
+	defer disconnect()
+	broken := &auditDownloadCaptureStream{
+		ctx:     metadata.NewIncomingContext(sendCtx, metadata.Pairs("x-request-id", id)),
+		sendErr: io.ErrClosedPipe,
+		cancel:  disconnect,
+	}
 	if err := h.DownloadObject(&pb.DownloadObjectRequest{Path: file}, broken); err == nil {
 		t.Fatal("expected send failure")
 	}
@@ -236,7 +246,8 @@ func checkDownloadRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id
 		count(*) FILTER (WHERE event_type = $2 AND metadata->>'result' = $3
 			AND metadata->>'transport' = $4 AND metadata->>'actor_id' = 'alice'
 			AND metadata->>'action' = 'object.download' AND metadata->>'resource_sha256' <> ''
-			AND (($3 = 'denied' AND NOT (metadata ? 'tenant_id')) OR metadata->>'tenant_id' = 'acme')),
+			AND (($3 = 'denied' AND NOT (metadata ? 'tenant_id'))
+				OR ($3 <> 'denied' AND metadata->>'tenant_id' = 'acme'))),
 		count(*) FILTER (WHERE event_type = 'object.read' AND metadata->>'result' = 'attempt')
 		FROM audit_events WHERE correlation_id = $1`, id, event, result, transport).Scan(&total, &matched, &attempts)
 	wantAttempts := 1

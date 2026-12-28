@@ -6,7 +6,6 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." >/dev/null 2>&1 && pwd)"
 
 cd "$REPO_ROOT/file-engine"
 
-gofmt -d internal/readaudit/download.go internal/server/download_http.go internal/server/server.go internal/di/container.go internal/server/download_http_test.go tests/integration/audit_read_path_integration_test.go internal/handlers/grpc_handler.go internal/auth/grpc_interceptor.go internal/authz/grpc_authz_interceptor.go
 echo "[dev] validating canonical proto mirror"
 cmp api/proto/fileengine.proto proto/fileengine.proto
 
@@ -41,7 +40,7 @@ echo "[dev] running HTTP handler + gateway tests"
 go test ./internal/server -run "TestHandleDownloadNormalizesPath|TestHandleDownloadRejectsTraversal|TestHandleDownloadMembership|TestGatewayCreateFolderAndGetTaskStatusRoutes" -v
 
 echo "[dev] checking tenant-scoped downloads before storage access"
-go test ./internal/handlers -run "TestListObjectsReturnsEntries|TestListObjectsRequiresAuthContext|TestListObjectsRejectsUnauthorizedTenant|TestDownloadObjectRejectsUnauthorizedTenant" -v
+go test ./internal/handlers -run "TestListObjectsReturnsEntries|TestListObjectsRequiresAuthContext|TestListObjectsRejectsUnauthorizedTenant|TestDownloadObjectRejectsUnauthorizedTenant|TestDownloadAuditLateFailure" -v
 go test ./internal/adapters/storage/local -run TestLocalStorageListMetadata -v
 go test ./internal/authz -run "TestGRPCAuthZInterceptorListObjects" -v
 go test -tags integration_authz ./tests/integration -run "TestReadListBehaviorAndAuthzRejection|TestDownloadMembershipBeforeOpen" -v

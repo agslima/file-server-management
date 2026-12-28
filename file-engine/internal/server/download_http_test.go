@@ -278,12 +278,14 @@ func TestHandleDownloadMembershipStreamFailure(t *testing.T) {
 type downloadEvent struct {
 	name, id string
 	meta     map[string]string
+	bounded  bool
 }
 
 type downloadEvents chan downloadEvent
 
 func (events downloadEvents) EmitTaskEvent(ctx context.Context, event, _, id, _ string, extra ...map[string]string) {
-	events <- downloadEvent{event, id, extra[0]}
+	_, bounded := ctx.Deadline()
+	events <- downloadEvent{event, id, extra[0], bounded && ctx.Err() == nil}
 }
 
 func (events downloadEvents) check(t *testing.T, id, result string, attempted bool) {
@@ -304,7 +306,7 @@ func (events downloadEvents) check(t *testing.T, id, result string, attempted bo
 	if result != "success" {
 		name += "." + result
 	}
-	if e.name != name || e.id != id || e.meta["result"] != result || e.meta["transport"] != "http" {
+	if !e.bounded || e.name != name || e.id != id || e.meta["result"] != result || e.meta["transport"] != "http" {
 		t.Fatalf("unexpected terminal event: %+v", e)
 	}
 	if !attempted && e.meta["tenant_id"] != "" {
