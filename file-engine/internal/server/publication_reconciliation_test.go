@@ -74,8 +74,6 @@ func TestAdminPublicationReconciliation(t *testing.T) {
 	}
 	inspect := fmt.Sprintf(`{"action":"inspect","path":%q}`, target)
 	call("", inspect, http.StatusUnauthorized)
-	rebind := strings.Replace(abandon, "abandon_stage", "rebind_stage_policy", 1)
-	call(admin, rebind, http.StatusConflict)
 	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
 	emitter := h.UploadAuditor
 	h.UploadAuditor = nil
@@ -144,6 +142,8 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	abandon := fmt.Sprintf(`{"action":"abandon_stage","path":%q,"operation_id":%q}`, target, m.OperationID)
+	rebind := strings.Replace(abandon, "abandon_stage", "rebind_stage_policy", 1)
+	call(admin, rebind, http.StatusConflict)
 	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
 	tenants := h.Tenants
 	h.Tenants = auth.NewDenyAllTenantResolver()

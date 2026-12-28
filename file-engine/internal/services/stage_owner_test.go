@@ -252,6 +252,9 @@ func TestStageOwnerRechecksAgeAndInode(t *testing.T) {
 	if err := owner.lease.DiscardExpired(t.Context(), owner.identity(), time.Now(), unexpected); err == nil {
 		t.Fatal("removed replacement")
 	}
+	if err := owner.lease.WithUnpublishedStage(t.Context(), owner.identity(), unexpected); err == nil {
+		t.Fatal("rebound a replaced inode")
+	}
 	assertRestartCopy(t, svc.st, m.StagePath, true)
 }
 
@@ -413,4 +416,43 @@ func TestStageOwnerLegacyBinding(t *testing.T) {
 	}
 	sweepStage(t, svc, false, CleanupReport{Skipped: 1})
 	sweepStage(t, stageService(t, root), false, CleanupReport{Deleted: 1})
+}
+
+func TestStageOwnerSamePathIsolation(t *testing.T) {
+	ctx := t.Context()
+	svc := stageService(t, t.TempDir())
+	svc.scanner = alwaysFailScanner{}
+	first, err := svc.Upload(ctx, receiptPath, []byte("first"))
+	if err == nil {
+		t.Fatal("expected first scanner failure")
+	}
+	second, err := svc.Upload(ctx, receiptPath, []byte("second"))
+	if err == nil {
+		t.Fatal("expected second scanner failure")
+	}
+	if first.Path != second.Path || first.StagePath == second.StagePath {
+		t.Fatal("expected two stages for the same destination")
+	}
+	if err := svc.AbandonStage(ctx, reconciliationRequest(first)); err != nil {
+		t.Fatal(err)
+	}
+	left := svc.ListScanDLQ(false)
+	if len(left) != 1 || left[0].StagePath != second.StagePath {
+		t.Fatalf("wrong DLQ entry resolved: %+v", left)
+	}
+	if err := svc.RebindStagePolicy(ctx, reconciliationRequest(second)); err == nil {
+		t.Fatal("rebound a pending successor")
+	}
+}
+
+func TestStageOwnerClosureStillRequiresAbsence(t *testing.T) {
+	st, r := pendingIntent(t, 2)
+	if err := st.AtomicWrite(t.Context(), r.Meta.Path, strings.NewReader("payload")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recordingService(st).ReconcilePublication(t.Context(), reconciliationRequest(r.Meta), "close_unpublished"); err == nil {
+		t.Fatal("closed an intent despite an existing destination")
+	}
+	assertRestartCopy(t, st, r.Meta.Path, true)
+	assertRestartCopy(t, st, r.Meta.StagePath, true)
 }
