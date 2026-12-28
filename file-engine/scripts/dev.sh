@@ -53,7 +53,6 @@ echo "[dev] checking recovery authorization and guarded stage cleanup"
 go test ./internal/server -run 'TestAdminPublicationReconciliation|TestAdminDurableStageRecovery|TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden' -count=1 -v
 go test ./internal/services -run 'TestTerminalStageSweep|TestDiscardInfectedStageDuringRestore|TestSweepRejectsUnownedStage|TestSweepPreservesUncertainRestore|TestReconciliation|TestPublicationProcessRestart' -count=1 -v
 
-go test ./tests/integration -run '^TestRecoveryDecisionReopen
- -count=1 -v
+go test ./tests/integration -run '^TestRecoveryDecisionReopen$' -count=1 -v
 
 echo "[dev] all checks passed"
