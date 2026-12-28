@@ -73,6 +73,11 @@ to [reconcile the receipt](runbooks/malware-gate-operations.md#reconcile-an-unce
 Never rotate keys to force a new write. A closed receipt cannot be replayed
 as a successful upload.
 
+If the owning process is lost during scanning, an operator can
+[inspect local stages](runbooks/malware-gate-operations.md#local-stage-recovery)
+using the authorized destination. A stage marked abandoned cannot be retried
+or restored. A cleanup decision is never a successful upload response.
+
 For `POST /objects/restore` through the backend, supply a File Engine admin
 bearer token and the object's `path`. You can omit the legacy `forceReprocess`
 field (`force_reprocess` on the File Engine admin endpoint). If a fresh scan

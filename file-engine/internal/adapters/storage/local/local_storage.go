@@ -45,6 +45,10 @@ func (l *LocalStorage) AtomicWrite(ctx context.Context, path string, r io.Reader
 }
 
 func (l *LocalStorage) WriteGeneration(ctx context.Context, path string, r io.Reader, generation string) error {
+	return l.writeGeneration(ctx, path, r, generation, nil)
+}
+
+func (l *LocalStorage) writeGeneration(ctx context.Context, path string, r io.Reader, generation string, beforeRename func(*os.File) error) error {
 	if _, err := objectPath(path); err != nil {
 		return err
 	}
@@ -65,6 +69,11 @@ func (l *LocalStorage) WriteGeneration(ctx context.Context, path string, r io.Re
 	if _, err := io.Copy(tmp, r); err != nil {
 		_ = tmp.Close()
 		return err
+	}
+	if beforeRename != nil {
+		if err := beforeRename(tmp); err != nil {
+			return errors.Join(err, tmp.Close())
+		}
 	}
 	if generation != "" {
 		if err := stampGeneration(tmp, generation); err != nil {

@@ -73,7 +73,12 @@ func (h *HTTPServer) handleScanDLQ(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid payload", http.StatusBadRequest)
 			return
 		}
-		if !h.Uploads.ResolveScanDLQ(req.ID) {
+		resolved, err := h.Uploads.ResolveScanDLQ(r.Context(), actor.EffectiveActorID(), req.ID)
+		if err != nil {
+			http.Error(w, "stage ownership unavailable", http.StatusConflict)
+			return
+		}
+		if !resolved {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}

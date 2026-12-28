@@ -8,66 +8,58 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
-// The listing is only a hint. Revalidate ownership after reserving both
-// paths, so an old listing cannot select a replacement or an active scan.
-func (s *UploadService) terminalStageTargets() map[string]string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	targets := make(map[string]string)
-	for path, m := range s.metadata {
-		if m.terminalQuarantine {
-			targets[m.StagePath] = path
-		}
+// Claim the inode before trusting its durable owner. A stale listing or a
+// busy stage is a skip, never a reason to fall back to age-only deletion.
+func (s *UploadService) discardTerminalStage(ctx context.Context, stage string, cutoff time.Time) bool {
+	owner, err := s.claimStage(ctx, stage)
+	if err != nil {
+		return false
 	}
-	return targets
-}
-
-func (s *UploadService) claimTerminalStage(target, stage string) (UploadMetadata, func()) {
+	defer owner.release()
+	if owner.State == stagePending {
+		return false
+	}
+	m := owner.Meta
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	m, ok := s.metadata[target]
-	if !ok || m.StagePath != stage || m.Path != target || m.ScanStatus != ports.MalwareStatusQuarantined || !m.terminalQuarantine || m.CleanupPending {
-		return UploadMetadata{}, nil
-	}
-	if s.committing[target] != nil || s.committing[stage] != nil {
-		return UploadMetadata{}, nil
-	}
-	return m, s.reserveLocked(target, stage)
-}
-
-func (s *UploadService) discardTerminalStage(ctx context.Context, target, stage string) bool {
-	store, ok := s.publications.(storage.UnpublishedStageStore)
-	if !ok || target == "" {
+	if s.committing[m.Path] != nil || s.committing[stage] != nil {
+		s.mu.Unlock()
 		return false
 	}
-	m, release := s.claimTerminalStage(target, stage)
-	if release == nil {
-		return false
-	}
+	release := s.reserveLocked(m.Path, stage)
+	s.mu.Unlock()
 	defer release()
-	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
-		// Retry and restore always publish a quarantined generation under its
-		// operation key. Even an unconfirmed intent requires reconciliation.
-		raw, err := j.Read(receiptKey("", m.OperationID))
-		if err != nil {
+	attempts := owner.CleanupAttempts
+	err = s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
+		if err := owner.checkUnpublished(j); err != nil {
 			return err
-		}
-		if raw != nil {
-			return ErrPublicationUncertain
 		}
 		s.policyGate.RLock()
 		defer s.policyGate.RUnlock()
-		if s.retirementBlocked(m, time.Now().UTC()) {
+		if owner.PolicyHash != governancePolicyHash(s.governance) || s.retirementBlocked(m, time.Now().UTC()) {
 			return errReceiptMismatch
 		}
-		return store.DiscardUnpublished(ctx, storage.PublicationIdentity{Stage: stage, Destination: target, Operation: m.OperationID, Digest: m.Checksum, Size: m.Size})
+		return owner.lease.DiscardExpired(ctx, owner.identity(), cutoff, owner.recordAttempt)
 	})
+	if s.log != nil && owner.CleanupAttempts > attempts {
+		s.log.Event("info", "upload.stage.cleanup", map[string]any{"tenant_id": m.TenantID, "operation_id": m.OperationID, "attempt": owner.CleanupAttempts, "deleted": err == nil})
+	}
 	if err != nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.metadata, target)
+	if current, ok := s.metadata[m.Path]; ok && current.StagePath == stage && current.ScanStatus == ports.MalwareStatusQuarantined {
+		delete(s.metadata, m.Path)
+	}
 	s.updateOperationalMetricsLocked()
 	return true
+}
+
+func (o *ownedStage) recordAttempt() error {
+	o.CleanupAttempts++
+	o.RecentAttempts = append(o.RecentAttempts, time.Now().UTC())
+	if len(o.RecentAttempts) > retirementLimit {
+		o.RecentAttempts = o.RecentAttempts[1:]
+	}
+	return o.persist()
 }

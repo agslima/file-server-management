@@ -107,3 +107,49 @@ func TestAdminPublicationReconciliation(t *testing.T) {
 		t.Fatalf("retirement: %+v %v", meta, err)
 	}
 }
+
+func TestAdminDurableStageRecovery(t *testing.T) {
+	h, _, audit := pendingUploadServer(t)
+	st := local.New(t.TempDir())
+	restart := func() {
+		h.Uploads = services.NewUploadService(st, failScanner{}, services.UploadPolicy{RequireCleanScan: true, ScanRetryAttempts: 1})
+		h.Uploads.ConfigurePublicationRecovery()
+	}
+	restart()
+	const target = "/tenants/acme/docs/interrupted"
+	m, err := h.Uploads.Upload(t.Context(), target, []byte("payload"))
+	if err == nil || m.StagePath == "" {
+		t.Fatal("expected quarantine")
+	}
+	restart()
+	admin := signAdminToken(t, pendingSecret)
+	call := func(token, body string, status int) string {
+		t.Helper()
+		return checkAdminRequest(t, h.handleUploadRetirements, http.MethodPatch, "/admin/v1/upload-retirements", token, body, status).Body.String()
+	}
+	inspect := fmt.Sprintf(`{"action":"inspect_stages","path":%q}`, target)
+	abandon := fmt.Sprintf(`{"action":"abandon_stage","path":%q,"operation_id":%q}`, target, m.OperationID)
+	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
+	tenants := h.Tenants
+	h.Tenants = auth.NewDenyAllTenantResolver()
+	call(admin, abandon, http.StatusForbidden)
+	h.Tenants = tenants
+	call(admin, strings.Replace(abandon, target, target+".other", 1), http.StatusConflict)
+	call(admin, strings.Replace(abandon, m.OperationID, "../other", 1), http.StatusConflict)
+	if got := call(admin, inspect, http.StatusOK); !strings.Contains(got, m.OperationID) || !strings.Contains(got, "pending") {
+		t.Fatal(got)
+	}
+	for range 2 {
+		call(admin, abandon, http.StatusOK)
+	}
+	restart()
+	if got := call(admin, inspect, http.StatusOK); !strings.Contains(got, "abandoned") {
+		t.Fatal(got)
+	}
+	if len(audit.events) == 0 || audit.events[len(audit.events)-1] != "upload.reconciliation" {
+		t.Fatal("missing audit")
+	}
+	if ok, err := st.Exists(t.Context(), m.StagePath); err != nil || !ok {
+		t.Fatal("decision removed stage", err)
+	}
+}

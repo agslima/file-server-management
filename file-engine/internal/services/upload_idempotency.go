@@ -17,7 +17,8 @@ func scopedKey(kind, scope, actor, key string) string {
 		return ""
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "upload:v2:%s:%d:%s%d:%s%d:%s", kind, len(scope), scope, len(actor), actor, len(key), key)
+	// hash.Hash.Write never returns an error.
+	_, _ = fmt.Fprintf(h, "upload:v2:%s:%d:%s%d:%s%d:%s", kind, len(scope), scope, len(actor), actor, len(key), key)
 	return hex.EncodeToString(h.Sum(nil))
 }
 

@@ -107,9 +107,9 @@ func (h *HTTPServer) handlePublicationReconciliation(w http.ResponseWriter, r *h
 
 func validReconciliationAction(action, operation string) bool {
 	switch action {
-	case "inspect":
+	case "inspect", "inspect_stages":
 		return operation == ""
-	case "confirm", "close_unpublished", "retire_unpublished":
+	case "confirm", "close_unpublished", "retire_unpublished", "abandon_stage":
 		return operation != ""
 	default:
 		return false
@@ -117,7 +117,14 @@ func validReconciliationAction(action, operation string) bool {
 }
 
 func (h *HTTPServer) reconciliationResponse(r *http.Request, req services.ReconciliationRequest, action string) (any, error) {
-	if action == "inspect" {
+	switch action {
+	case "inspect_stages":
+		stages, err := h.Uploads.InspectStages(r.Context(), req.Target)
+		return map[string][]services.StageSummary{"stages": stages}, err
+	case "abandon_stage":
+		err := h.Uploads.AbandonStage(r.Context(), req)
+		return map[string]string{"operation_id": req.Operation, "state": "abandoned"}, err
+	case "inspect":
 		ids, err := h.Uploads.UncertainOperations(r.Context(), req.Target)
 		return map[string][]string{"operation_ids": ids}, err
 	}

@@ -102,13 +102,17 @@ func (l *LocalStorage) RetireGeneration(ctx context.Context, id storage.Publicat
 }
 
 func (l *LocalStorage) unlinkStage(ctx context.Context, stage string, id storage.PublicationIdentity) error {
+	return l.unlinkVerifiedStage(ctx, stage, id, nil)
+}
+
+func (l *LocalStorage) unlinkVerifiedStage(ctx context.Context, stage string, id storage.PublicationIdentity, beforeUnlink func() error) error {
 	dir, name, err := l.parent(stage, false)
 	if err != nil {
 		return err
 	}
 	defer closeReadHandle(dir)
 	err = checkGeneration(ctx, dir, name, "stage:"+id.Operation, id)
-	if errors.Is(err, os.ErrNotExist) {
+	if beforeUnlink == nil && errors.Is(err, os.ErrNotExist) {
 		return dir.Sync()
 	}
 	if err != nil {
@@ -116,6 +120,14 @@ func (l *LocalStorage) unlinkStage(ctx context.Context, stage string, id storage
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if beforeUnlink != nil {
+		if err := beforeUnlink(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	fd := int(dir.Fd())
 	if err := unix.Unlinkat(fd, name, 0); err != nil {

@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"io"
+	"time"
 )
 
 // PublicationStore is implemented only by adapters able to fence every
@@ -40,4 +41,17 @@ type UnpublishedStageStore interface {
 // journal independently proves no writer could have begun publication.
 type PublicationVerifier interface {
 	WithPublicationEvidence(ctx context.Context, id PublicationIdentity, expectAbsent bool, persist func() error) error
+}
+
+// StageOwnerStore attaches ownership before a stage becomes visible. The
+// lease excludes other scans, resolutions and sweeps until release or exit.
+type StageOwnerStore interface {
+	WriteOwnedStage(context.Context, string, io.Reader, string, func() ([]byte, error)) (StageLease, error)
+	ClaimStage(context.Context, string) (StageLease, []byte, error)
+}
+
+type StageLease interface {
+	io.Closer
+	SaveOwner([]byte) error
+	DiscardExpired(context.Context, PublicationIdentity, time.Time, func() error) error
 }

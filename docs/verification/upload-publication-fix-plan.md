@@ -186,6 +186,35 @@ go test -race ./internal/services -run 'Test(Scoped|Legacy|PublicationKey|Dangli
 go test ./internal/server -run TestScopedCompletionReauthorizesAfterRestart -count=1
 ```
 
+## Local stage ownership verification for issue #524
+
+For INV-LIFECYCLE and INV-MUTATION, the local adapter stamps ownership and
+the generation on a private file before rename. An exclusive file lock
+survives rename and remains held through the scan and publication handoff.
+Exit releases the lock but leaves an interrupted stage pending. Retry,
+restore, abandonment and both TTL paths claim that same inode. An older
+listing cannot authorize a replacement even if the name and digest match.
+
+For INV-TENANT, INV-PATH and INV-AUTHZ, the service validates the tenant,
+normalized destination, operation, stage name and durable state. Admin actions
+authorize the destination first. A retry or restore must reacquire ownership
+and cannot revive an abandoned stage. Cleanup checks the operation and
+scoped publication keys under the journal lock, then the policy gate and
+namespace lock. The adapter rechecks inode, expiry, head, generation, link
+count, size and digest before recording an attempt and unlinking. Under
+INV-AUDIT, the record retains the decision actor and time and bounded
+attempt history while the stage exists. External audit delivery and the
+survival of file attributes through backup or power loss need separate evidence.
+
+The argument assumes trusted storage, consistent policy across replicas and
+cooperating writers. No cross-host lease, recovery of an active scan session,
+legacy backfill or cloud deletion guarantee follows from the local tests.
+Run from `file-engine` for the crash, race and authorization cases.
+
+```sh
+go test -race ./internal/services ./internal/server -run 'TestStageOwner|TestTerminalStageSweep|TestSweep|TestDiscardInfectedStageDuringRestore|TestAdminDurableStageRecovery' -count=1
+```
+
 ## Release gates and boundaries
 
 Ship the local confidentiality fix independently. Before enabling automated
