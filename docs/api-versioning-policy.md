@@ -37,6 +37,9 @@ administrative PATCH endpoint. They do not restore upload sessions or
 change public upload response fields. Manual scan DLQ resolution can
 return 409 if local stage ownership cannot be established.
 
+The additive administrative `stage_usage` action uses the same authorization
+and audit checks. Staging limits reuse HTTP 429 for quota exhaustion.
+
 ## Proto/gRPC evolution rules
 
 - Proto changes must preserve backward compatibility for existing field numbers and service method contracts.

@@ -186,6 +186,23 @@ go test -race ./internal/services -run 'Test(Scoped|Legacy|PublicationKey|Dangli
 go test ./internal/server -run TestScopedCompletionReauthorizesAfterRestart -count=1
 ```
 
+## Local stage capacity verification for issue #524
+
+R3 / L4 covers CL-025, CL-033, CL-037, CL-043, CL-045, CL-046 and CL-080.
+Under INV-MUTATION and INV-LIFECYCLE, cooperating local writers serialize
+slot creation, sparse growth, rename and unlink under the namespace lock.
+Writes fit within reserved size. Truncating unused space and dropping failed
+copies only decrease usage. Rename exchanges a private charge for a visible
+one. A lost scan verdict or failed removal cannot erase a file charge.
+INV-TENANT and INV-PATH require the normalized tenant and descriptor-relative
+inventory. INV-AUTHZ and INV-AUDIT reuse the authorized reconciliation path.
+Session admission uses a separate mutex and retains buffered charges until
+completion returns. Neither inventory proves physical free space or cloud
+object deletion. Verify equal limits and filesystem locking before rollout.
+
+Run `go test -race ./internal/adapters/storage/local ./internal/services ./internal/server -run 'TestStageReservation|TestStageCapacity|TestSessionCapacity|TestAdminDurableStageRecovery'`
+from `file-engine`.
+
 ## Local stage ownership verification for issue #524
 
 For INV-LIFECYCLE and INV-MUTATION, the local adapter stamps ownership and

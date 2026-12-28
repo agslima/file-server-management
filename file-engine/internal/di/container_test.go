@@ -140,3 +140,16 @@ func TestLocalServersReplayPublishedUploadAfterRebuild(t *testing.T) {
 		t.Fatal("configured upload size limit was ignored")
 	}
 }
+
+func TestStageLimits(t *testing.T) {
+	for _, invalid := range []string{"", "0", "-1", "bad", "9223372036854775808"} {
+		t.Setenv("UPLOAD_STAGE_TENANT_BYTES", invalid)
+		if _, err := stageLimits(); err == nil {
+			t.Errorf("accepted %q", invalid)
+		}
+	}
+	t.Setenv("UPLOAD_STAGE_TENANT_BYTES", "42")
+	if got, err := stageLimits(); err != nil || got.TenantBytes != 42 {
+		t.Fatal(got, err)
+	}
+}

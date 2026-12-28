@@ -3,6 +3,7 @@ package di
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/server"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 	storagefactory "github.com/agslima/file-server-management/file-engine/internal/storage/factory"
 )
 
@@ -87,8 +89,16 @@ func (c *Container) Servers() *Servers {
 	tenantResolver := buildTenantResolver(pgPool)
 	auditor := tasks.NewDualLayerAuditEmitter(c.Logger, pgPool, getenv("AUDIT_IMMUTABLE_SINK_PATH"))
 
+	limits, err := stageLimits()
+	if err != nil {
+		c.Logger.Fatalf("upload staging: %v", err)
+	}
+	if local, ok := st.(interface{ ConfigureStageLimits(storage.StageLimits) }); ok {
+		local.ConfigureStageLimits(limits)
+	}
 	objSvc := services.NewObjectService(st)
 	uploadSvc := services.NewUploadServiceWithLogger(st, scanner, services.UploadPolicy{
+		StageLimits:        limits,
 		MaxObjectSizeBytes: envInt64("UPLOAD_MAX_OBJECT_SIZE_BYTES", 10*1024*1024),
 		TenantQuotaBytes:   envInt64("UPLOAD_TENANT_QUOTA_BYTES", 100*1024*1024),
 		TenantObjectLimit:  envInt64("UPLOAD_TENANT_OBJECT_LIMIT", 0),
@@ -198,6 +208,28 @@ func buildTenantResolver(pool *pgxpool.Pool) auth.TenantResolver {
 
 func getenv(k string) string {
 	return os.Getenv(k)
+}
+
+func stageLimits() (storage.StageLimits, error) {
+	limits := storage.DefaultStageLimits()
+	for _, field := range []struct {
+		name  string
+		value *int64
+	}{
+		{"UPLOAD_STAGE_TENANT_BYTES", &limits.TenantBytes},
+		{"UPLOAD_STAGE_VOLUME_BYTES", &limits.VolumeBytes},
+		{"UPLOAD_STAGE_TENANT_COUNT", &limits.TenantCount},
+		{"UPLOAD_STAGE_VOLUME_COUNT", &limits.VolumeCount},
+	} {
+		if raw, ok := os.LookupEnv(field.name); ok {
+			n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+			if err != nil || n <= 0 {
+				return limits, fmt.Errorf("%s must be a positive integer", field.name)
+			}
+			*field.value = n
+		}
+	}
+	return limits, nil
 }
 
 func envInt64(k string, d int64) int64 {

@@ -73,6 +73,11 @@ to [reconcile the receipt](runbooks/malware-gate-operations.md#reconcile-an-unce
 Never rotate keys to force a new write. A closed receipt cannot be replayed
 as a successful upload.
 
+On a staging quota denial (HTTP 429), back off and check capacity with
+the operator. A rejected chunk leaves its offset unchanged. A failed
+completion may have consumed the session. Check the upload outcome
+before starting another session.
+
 If the owning process is lost during scanning, an operator can
 [inspect local stages](runbooks/malware-gate-operations.md#local-stage-recovery)
 using the authorized destination. A stage marked abandoned cannot be retried

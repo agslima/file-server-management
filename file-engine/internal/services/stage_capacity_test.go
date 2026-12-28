@@ -1,0 +1,96 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	local "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
+)
+
+func TestStageCapacityRestart(t *testing.T) {
+	root := t.TempDir()
+	start := func() *UploadService {
+		s := stageService(t, root)
+		s.st.(*local.LocalStorage).ConfigureStageLimits(storage.StageLimits{TenantBytes: 14, VolumeBytes: 18, TenantCount: 2, VolumeCount: 4})
+		return s
+	}
+	s := start()
+	m := infectedStage(t, s)
+	expireStage(t, root, m)
+	infectedStage(t, s)
+	s = start()
+	u, err := s.StageCapacity(t.Context(), m.Path)
+	if err != nil || u.TenantCount != 2 || u.TenantBytes != 14 || u.OldestSeconds < 3500 {
+		t.Fatal(u, err)
+	}
+	if _, err := s.Upload(actorContext(t), m.Path, nil); !errors.Is(err, storage.ErrStageCapacity) {
+		t.Fatal(err)
+	}
+	const other = "/tenants/other/docs/a"
+	if _, err := s.Upload(actorContext(t), other, []byte("12345")); !errors.Is(err, storage.ErrStageCapacity) {
+		t.Fatal(err)
+	}
+	if _, err := s.Upload(actorContext(t), other, []byte("1234")); err != nil {
+		t.Fatal(err)
+	}
+	sweepStage(t, s, false, CleanupReport{Deleted: 1, Skipped: 1})
+	if _, err := s.Upload(actorContext(t), m.Path, []byte("payload")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionCapacity(t *testing.T) {
+	s := stageService(t, t.TempDir())
+	s.policy.StageLimits = storage.StageLimits{TenantBytes: 4, VolumeBytes: 5, TenantCount: 2, VolumeCount: 4}
+	start := func(p string) string {
+		id, err := s.StartResumableUpload(p, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	a := start("/tenants/acme/docs/a")
+	b := start("/tenants/acme/docs/b")
+	c := start("/tenants/other/docs/c")
+	if err := s.UploadChunk(a, 0, []byte("1234")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UploadChunk(b, 0, []byte("1")); !errors.Is(err, storage.ErrStageCapacity) {
+		t.Fatal(err)
+	}
+	if err := s.UploadChunk(c, 0, []byte("12")); !errors.Is(err, storage.ErrStageCapacity) {
+		t.Fatal(err)
+	}
+	if _, err := s.FinalizeResumableUpload(actorContext(t), a, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UploadChunk(b, 0, []byte("1")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type blockedRetirement struct{ *local.LocalStorage }
+
+func (*blockedRetirement) RetireGeneration(context.Context, storage.PublicationIdentity) error {
+	return context.DeadlineExceeded
+}
+
+func TestStageCapacityFailedRetirement(t *testing.T) {
+	root := t.TempDir()
+	st := local.New(root)
+	limits := storage.DefaultStageLimits()
+	limits.TenantBytes = 7
+	st.ConfigureStageLimits(limits)
+	svc := recordingService(&blockedRetirement{st})
+	m, err := svc.Upload(actorContext(t), receiptPath, []byte("payload"))
+	if err != nil || !m.CleanupPending {
+		t.Fatal(m, err)
+	}
+	next := local.New(root)
+	next.ConfigureStageLimits(limits)
+	if _, err := recordingService(next).Upload(actorContext(t), receiptPath, []byte("a")); !errors.Is(err, storage.ErrStageCapacity) {
+		t.Fatal(err)
+	}
+}

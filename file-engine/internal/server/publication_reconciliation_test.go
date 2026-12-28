@@ -128,10 +128,16 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 		return checkAdminRequest(t, h.handleUploadRetirements, http.MethodPatch, "/admin/v1/upload-retirements", token, body, status).Body.String()
 	}
 	inspect := fmt.Sprintf(`{"action":"inspect_stages","path":%q}`, target)
+	usage := fmt.Sprintf(`{"action":"stage_usage","path":%q}`, target)
+	call(signedToken(t, pendingSecret), usage, http.StatusForbidden)
+	if got := call(admin, usage, http.StatusOK); !strings.Contains(got, `"tenant_bytes":7`) || strings.Contains(got, m.OperationID) {
+		t.Fatal(got)
+	}
 	abandon := fmt.Sprintf(`{"action":"abandon_stage","path":%q,"operation_id":%q}`, target, m.OperationID)
 	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
 	tenants := h.Tenants
 	h.Tenants = auth.NewDenyAllTenantResolver()
+	call(admin, usage, http.StatusForbidden)
 	call(admin, abandon, http.StatusForbidden)
 	h.Tenants = tenants
 	call(admin, strings.Replace(abandon, target, target+".other", 1), http.StatusConflict)

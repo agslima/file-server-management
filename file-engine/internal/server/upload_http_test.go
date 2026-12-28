@@ -14,6 +14,7 @@ import (
 	localstorage "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 type uploadAuditSpy struct {
@@ -31,6 +32,9 @@ func TestUploadLifecycleEndpointsCleanAndDirty(t *testing.T) {
 	_ = acl.SetACL(t.Context(), auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}})
 
 	st := localstorage.New(t.TempDir())
+	limits := storage.DefaultStageLimits()
+	limits.TenantCount = 1
+	st.ConfigureStageLimits(limits)
 	uploads := services.NewUploadService(st, adaptersecurity.NewMalwareScannerStub(), services.UploadPolicy{MaxObjectSizeBytes: 4096, TenantQuotaBytes: 10 * 1024, RequestTimeout: time.Second, RequireCleanScan: true})
 	audit := &uploadAuditSpy{}
 	h := &HTTPServer{Verifier: verifier, ACLStore: acl, Uploads: uploads, UploadAuditor: audit, Tenants: auth.NewInMemoryTenantResolver(map[string][]string{"alice": {"acme"}}), MaxUploadBytes: 4096, UploadTimeout: time.Second, sem: make(chan struct{}, 1), rateByTenant: map[string]int{}, rateReset: time.Now().Add(time.Minute)}
@@ -108,6 +112,13 @@ func TestUploadLifecycleEndpointsCleanAndDirty(t *testing.T) {
 		t.Fatalf("dirty complete expected 403 got %d body=%s", dirtyCompleteRR.Code, dirtyCompleteRR.Body.String())
 	}
 
+	retry := httptest.NewRequest(http.MethodPost, "/v1/upload?path=/tenants/acme/docs/retry.txt", bytes.NewBufferString("clean"))
+	retry.Header.Set("Authorization", signedToken(t, secret))
+	rr := httptest.NewRecorder()
+	h.handleUpload(rr, retry)
+	if rr.Code != http.StatusTooManyRequests || !bytes.Contains(rr.Body.Bytes(), []byte(storage.ErrStageCapacity.Error())) {
+		t.Fatalf("expected retained stage to throttle retry: %d %s", rr.Code, rr.Body.String())
+	}
 	if len(audit.events) == 0 {
 		t.Fatalf("expected upload audit events")
 	}

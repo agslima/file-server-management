@@ -28,6 +28,7 @@ import (
 const quarantinePrefix = "/quarantine"
 
 type UploadPolicy struct {
+	StageLimits        storage.StageLimits
 	MaxObjectSizeBytes int64
 	TenantQuotaBytes   int64
 	TenantObjectLimit  int64
@@ -87,6 +88,8 @@ type IntegrityReport struct {
 }
 
 type UploadService struct {
+	buffers      map[string]bufferUsage
+	bufferTotal  bufferUsage
 	publications storage.PublicationStore
 	st           storage.Storage
 	scanner      ports.MalwareScanner
@@ -151,8 +154,12 @@ func NewUploadServiceWithLogger(st storage.Storage, scanner ports.MalwareScanner
 	if policy.ScanRetryBackoff <= 0 {
 		policy.ScanRetryBackoff = 200 * time.Millisecond
 	}
+	if policy.StageLimits == (storage.StageLimits{}) {
+		policy.StageLimits = storage.DefaultStageLimits()
+	}
 	return &UploadService{
-		st: st, scanner: scanner, policy: policy, log: logg,
+		buffers: make(map[string]bufferUsage),
+		st:      st, scanner: scanner, policy: policy, log: logg,
 		committing: make(map[string]chan struct{}),
 		metadata:   map[string]UploadMetadata{}, idempotency: map[string]idempotencyRecord{}, initIdempotency: map[string]initIdempotencyRecord{}, dlq: map[string]ScanDLQEntry{}, resumable: map[string]*resumableUpload{},
 		rateByTenant: map[string]tenantRateWindow{},
@@ -196,6 +203,9 @@ func (s *UploadService) StartResumableUploadForActor(targetPath, idempotencyKey,
 			return "", err
 		}
 	}
+	if err := s.reserveBufferLocked(tenantFromPath(normalized), 0, 1); err != nil {
+		return "", err
+	}
 	s.resumable[id] = &resumableUpload{TargetPath: normalized, Actor: actor}
 	if idempotencyKey != "" {
 		s.initIdempotency[idempotencyKey] = initIdempotencyRecord{Path: normalized, SessionID: id}
@@ -238,6 +248,13 @@ func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte)
 	if offset != r.Offset {
 		return errors.New("invalid chunk offset")
 	}
+	size := int64(len(data))
+	if limit := s.policy.MaxObjectSizeBytes; limit > 0 && size > limit-r.Offset {
+		return errors.New("max object size exceeded")
+	}
+	if err := s.reserveBufferLocked(tenantFromPath(r.TargetPath), size, 0); err != nil {
+		return err
+	}
 	n, err := r.Buffer.Write(data)
 	r.Offset += int64(n)
 	return err
@@ -266,7 +283,8 @@ func (s *UploadService) FinalizeResumableUpload(ctx context.Context, sessionID, 
 		s.mu.Unlock()
 		return UploadMetadata{}, errReceiptMismatch
 	}
-	payload := append([]byte(nil), r.Buffer.Bytes()...)
+	payload := r.Buffer.Bytes()
+	defer s.releaseBuffer(tenantFromPath(r.TargetPath), r.Offset)
 	target := r.TargetPath
 	delete(s.resumable, sessionID)
 	s.mu.Unlock()
@@ -625,6 +643,10 @@ func (s *UploadService) stageUpload(ctx context.Context, tenantID, normalized st
 		}
 	}
 	if err != nil {
+		if errors.Is(err, storage.ErrStageCapacity) {
+			observability.DefaultMetrics.IncRateLimitBlock("upload", "stage_capacity")
+			return nil, storage.ErrStageCapacity
+		}
 		return nil, fmt.Errorf("write staged object %q: %w", stagePath, err)
 	}
 	return stage, nil

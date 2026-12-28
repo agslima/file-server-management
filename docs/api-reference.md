@@ -195,6 +195,7 @@ Omit `operation_id` for `inspect` and `inspect_stages`. Never supply a stage pat
 | `confirm` | Verify the clean receipt and exact stage and destination generations, sizes and digests. Record publication without removing either copy. |
 | `close_unpublished` | Require a still-unclaimed write, an exact stage and an absent destination. Fence the writer and permanently close the receipt without releasing its key. |
 | `retire_unpublished` | Request conditional stage removal only after closure. Holds, retention, policy drift and retry limits still apply. |
+| `stage_usage` | Omit `operation_id`. Return [tenant and shared capacity totals](runbooks/malware-gate-operations.md#staging-capacity) without filenames or other tenant identities. |
 | `inspect_stages` | List available local stage owners for this destination outside the publication journal. Busy, missing and unverifiable owners are omitted. |
 | `abandon_stage` | Mark a verified pending local stage abandoned. Require an absent destination and no publication intent. This permanently blocks retry and restore of that stage. |
 

@@ -107,7 +107,7 @@ func (h *HTTPServer) handlePublicationReconciliation(w http.ResponseWriter, r *h
 
 func validReconciliationAction(action, operation string) bool {
 	switch action {
-	case "inspect", "inspect_stages":
+	case "inspect", "inspect_stages", "stage_usage":
 		return operation == ""
 	case "confirm", "close_unpublished", "retire_unpublished", "abandon_stage":
 		return operation != ""
@@ -118,6 +118,8 @@ func validReconciliationAction(action, operation string) bool {
 
 func (h *HTTPServer) reconciliationResponse(r *http.Request, req services.ReconciliationRequest, action string) (any, error) {
 	switch action {
+	case "stage_usage":
+		return h.Uploads.StageCapacity(r.Context(), req.Target)
 	case "inspect_stages":
 		stages, err := h.Uploads.InspectStages(r.Context(), req.Target)
 		return map[string][]services.StageSummary{"stages": stages}, err
