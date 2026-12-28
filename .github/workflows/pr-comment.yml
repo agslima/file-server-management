@@ -126,7 +126,7 @@ jobs:
           lines.extend(
               [
                   "",
-                  </details>",
+                  "</details>",
                   "",
                   "### Changed paths",
                   "",
