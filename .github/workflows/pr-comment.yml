@@ -140,11 +140,10 @@ jobs:
                   "",
                   "| Status | Path | Risk | Invariants | Mapping rules |",
                   "|---|---|---|---|---|",
-                  "",
               ]
           )
           # Reserve room for the omission notice and advisory on large PRs.
-          footer = ["</details>", "", "> Advisory planning only — this is not execution evidence. A planned activity has not necessarily run or passed. Path mappings are review prompts, not semantic proof. Existing CI jobs and merge requirements are unchanged.", ""]
+          footer = ["","</details>", "", "> Advisory planning only — this is not execution evidence. A planned activity has not necessarily run or passed. Path mappings are review prompts, not semantic proof. Existing CI jobs and merge requirements are unchanged.", ""]
           remaining = 65000 - len("\n".join(lines + footer).encode("utf-8"))
           for index, item in enumerate(plan["classified_paths"]):
               path = markdown_code(item["path"])
