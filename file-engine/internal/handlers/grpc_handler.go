@@ -324,6 +324,15 @@ func (h *GRPCHandler) AuditStreamRejection(ctx context.Context, method, target, 
 	if reason != "authentication" {
 		audit.Actor, _ = auth.FromContext(ctx)
 	}
+	auditDownloadRejection(ctx, audit, reason)
+}
+
+func auditDownloadRejection(ctx context.Context, audit readaudit.Download, reason string) {
+	// ACL lookup errors fail closed, but a canceled lookup is not a policy denial.
+	if reason == "access" && ctx.Err() != nil {
+		audit.Fail(ctx, "canceled")
+		return
+	}
 	audit.Deny(ctx, reason)
 }
 
@@ -363,7 +372,7 @@ func (h *GRPCHandler) DownloadObject(req *pb.DownloadObjectRequest, stream pb.Fi
 	ctx = metadata.NewIncomingContext(ctx, md)
 	if err := h.ensureTenantAccess(ctx, authCtx, objectPath, auth.PermRead); err != nil {
 		if status.Code(err) == codes.PermissionDenied {
-			audit.Deny(ctx, "access")
+			auditDownloadRejection(ctx, audit, "access")
 		} else {
 			audit.Fail(ctx, "tenant_resolution")
 		}

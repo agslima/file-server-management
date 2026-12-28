@@ -106,6 +106,72 @@ func TestAuditEventsEmittedForReadListDownload(t *testing.T) {
 		t.Fatalf("download object failed: %v", err)
 	}
 
+	checkReadAuditRows(t, ctx, pool, correlationID)
+
+	const secret = "test-audit-key"
+	verifier, err := auth.NewJWTVerifier(secret, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := jwtgo.NewWithClaims(jwtgo.SigningMethodHS256, jwtgo.MapClaims{
+		"sub": "alice", "exp": time.Now().Add(time.Hour).Unix(),
+	}).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := server.NewHTTPServer("", "", nil, verifier, storage, acl, nil, tenants)
+	httpServer.DownloadAuditor = auditor
+	router := httpServer.Routes(runtime.NewServeMux())
+	const file = "/tenants/acme/projects/readme.txt"
+	for _, tc := range []struct {
+		name, path, result string
+		httpCode           int
+	}{
+		{"complete", file, "success", 200},
+		{"missing", file + ".missing", "failed", 404},
+		{"foreign", "/tenants/beta/report", "denied", 403},
+	} {
+		t.Run("http/"+tc.name, func(t *testing.T) {
+			id := correlationID + "-http-" + tc.name
+			req := httptest.NewRequest(http.MethodGet, "/v1/objects:download?path="+tc.path, http.NoBody)
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Request-Id", id)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.httpCode {
+				t.Fatalf("%s: status %d, want %d", id, rec.Code, tc.httpCode)
+			}
+			checkDownloadRows(t, ctx, pool, id, "http", tc.result)
+		})
+		t.Run("grpc/"+tc.name, func(t *testing.T) {
+			id := correlationID + "-grpc-" + tc.name
+			stream := &auditDownloadCaptureStream{ctx: metadata.NewIncomingContext(baseCtx, metadata.Pairs("x-request-id", id))}
+			err := h.DownloadObject(&pb.DownloadObjectRequest{Path: tc.path}, stream)
+			if (err == nil) != (tc.result == "success") {
+				t.Fatalf("%s: unexpected outcome %v", id, err)
+			}
+			checkDownloadRows(t, ctx, pool, id, "grpc", tc.result)
+		})
+	}
+
+	id := correlationID + "-send"
+	sendCtx, disconnect := context.WithCancel(baseCtx)
+	defer disconnect()
+	broken := &auditDownloadCaptureStream{
+		ctx:     metadata.NewIncomingContext(sendCtx, metadata.Pairs("x-request-id", id)),
+		sendErr: io.ErrClosedPipe,
+		cancel:  disconnect,
+	}
+	if err := h.DownloadObject(&pb.DownloadObjectRequest{Path: file}, broken); err == nil {
+		t.Fatal("expected send failure")
+	}
+	checkDownloadRows(t, ctx, pool, id, "grpc", "failed")
+
+	checkDownloadInterceptors(t, ctx, pool, h, verifier, baseCtx, correlationID)
+}
+
+func checkReadAuditRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool, correlationID string) {
+	t.Helper()
 	rows, err := pool.Query(ctx, `SELECT event_type, correlation_id, metadata::text FROM audit_events WHERE correlation_id = $1 AND event_type IN ('object.list','object.read','object.download')`, correlationID)
 	if err != nil {
 		t.Fatalf("query audit rows: %v", err)
@@ -140,70 +206,15 @@ func TestAuditEventsEmittedForReadListDownload(t *testing.T) {
 			t.Fatalf("expected action %q in audit rows", action)
 		}
 	}
+}
 
-	const secret = "test-audit-key"
-	verifier, err := auth.NewJWTVerifier(secret, "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := jwtgo.NewWithClaims(jwtgo.SigningMethodHS256, jwtgo.MapClaims{
-		"sub": "alice", "exp": time.Now().Add(time.Hour).Unix(),
-	}).SignedString([]byte(secret))
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpServer := server.NewHTTPServer("", "", nil, verifier, storage, acl, nil, tenants)
-	httpServer.DownloadAuditor = auditor
-	router := httpServer.Routes(runtime.NewServeMux())
-	const file = "/tenants/acme/projects/readme.txt"
-	for _, tc := range []struct {
-		name, path, result string
-		httpCode           int
-	}{
-		{"complete", file, "success", 200},
-		{"missing", file + ".missing", "failed", 404},
-		{"foreign", "/tenants/beta/report", "denied", 403},
-	} {
-		for _, transport := range []string{"http", "grpc"} {
-			id := correlationID + "-" + transport + "-" + tc.name
-			if transport == "http" {
-				req := httptest.NewRequest(http.MethodGet, "/v1/objects:download?path="+tc.path, http.NoBody)
-				req.Header.Set("Authorization", "Bearer "+token)
-				req.Header.Set("X-Request-Id", id)
-				rec := httptest.NewRecorder()
-				router.ServeHTTP(rec, req)
-				if rec.Code != tc.httpCode {
-					t.Fatalf("%s: status %d", id, rec.Code)
-				}
-			} else {
-				stream := &auditDownloadCaptureStream{ctx: metadata.NewIncomingContext(baseCtx, metadata.Pairs("x-request-id", id))}
-				err := h.DownloadObject(&pb.DownloadObjectRequest{Path: tc.path}, stream)
-				if (err == nil) != (tc.result == "success") {
-					t.Fatalf("%s: unexpected outcome %v", id, err)
-				}
-			}
-			checkDownloadRows(t, ctx, pool, id, transport, tc.result)
-		}
-	}
-
-	id := correlationID + "-send"
-	sendCtx, disconnect := context.WithCancel(baseCtx)
-	defer disconnect()
-	broken := &auditDownloadCaptureStream{
-		ctx:     metadata.NewIncomingContext(sendCtx, metadata.Pairs("x-request-id", id)),
-		sendErr: io.ErrClosedPipe,
-		cancel:  disconnect,
-	}
-	if err := h.DownloadObject(&pb.DownloadObjectRequest{Path: file}, broken); err == nil {
-		t.Fatal("expected send failure")
-	}
-	checkDownloadRows(t, ctx, pool, id, "grpc", "failed")
-
+func checkDownloadInterceptors(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *handlers.GRPCHandler, verifier *auth.JWTVerifier, baseCtx context.Context, correlationID string) {
+	t.Helper()
 	// The stream interceptor can reject before the generated handler dispatches.
-	id = correlationID + "-interceptor"
+	id := correlationID + "-interceptor"
 	blocked := &auditDownloadCaptureStream{ctx: metadata.NewIncomingContext(baseCtx, metadata.Pairs("x-request-id", id))}
 	info := &grpc.StreamServerInfo{FullMethod: "/fileengine.FileEngine/DownloadObject"}
-	err = authz.GRPCAuthZStreamInterceptor(auth.NewInMemoryACLStore())(h, blocked, info, func(_ any, s grpc.ServerStream) error {
+	err := authz.GRPCAuthZStreamInterceptor(auth.NewInMemoryACLStore())(h, blocked, info, func(_ any, s grpc.ServerStream) error {
 		return s.RecvMsg(&pb.DownloadObjectRequest{})
 	})
 	if status.Code(err) != codes.PermissionDenied {

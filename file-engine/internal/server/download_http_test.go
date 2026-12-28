@@ -157,6 +157,13 @@ func TestHandleDownloadMembershipLogging(t *testing.T) {
 	}
 }
 
+type downloadMembershipCase struct {
+	name, bearer, path string
+	tenants            auth.TenantResolver
+	store              auth.ACLStore
+	status, opens      int
+}
+
 func TestHandleDownloadMembership(t *testing.T) {
 	const secret = "test-secret"
 	verifier, err := auth.NewJWTVerifier(secret, "", "", "")
@@ -174,12 +181,7 @@ func TestHandleDownloadMembership(t *testing.T) {
 	}
 
 	const target = "/tenants/acme/docs/report"
-	for _, tc := range []struct {
-		name, bearer, path string
-		tenants            auth.TenantResolver
-		store              auth.ACLStore
-		status, opens      int
-	}{
+	for _, tc := range []downloadMembershipCase{
 		{"missing bearer", "", target, member, acl, 401, 0},
 		{"invalid bearer", "Bearer invalid", target, member, acl, 401, 0},
 		{"outside tenants", token, "/docs/report", member, acl, 400, 0},
@@ -205,27 +207,32 @@ func TestHandleDownloadMembership(t *testing.T) {
 			req.Header.Set("X-Request-Id", "download-test")
 			rr := httptest.NewRecorder()
 			router.ServeHTTP(rr, req)
-			result := "denied"
-			switch tc.status {
-			case 200:
-				result = "success"
-			case 404, 503:
-				result = "failed"
-			}
-			events.check(t, "download-test", result, tc.opens == 1)
-			if rr.Code != tc.status || st.opens != tc.opens {
-				t.Fatalf("status/opens = %d/%d, want %d/%d", rr.Code, st.opens, tc.status, tc.opens)
-			}
-			if rr.Header().Get("X-Request-Id") != "download-test" {
-				t.Fatal("missing request correlation")
-			}
-			if tc.opens == 0 && bytes.Contains(rr.Body.Bytes(), []byte("ok")) {
-				t.Fatal("denied response contained object bytes")
-			}
-			if tc.status == http.StatusOK && (st.openedPath != target || rr.Body.String() != "ok") {
-				t.Fatalf("unexpected download %q from %q", rr.Body.String(), st.openedPath)
-			}
+			tc.check(t, rr, st, events)
 		})
+	}
+}
+
+func (tc downloadMembershipCase) check(t *testing.T, rr *httptest.ResponseRecorder, st *fakeStorage, events downloadEvents) {
+	t.Helper()
+	result := "denied"
+	switch tc.status {
+	case http.StatusOK:
+		result = "success"
+	case http.StatusNotFound, http.StatusServiceUnavailable:
+		result = "failed"
+	}
+	events.check(t, "download-test", result, tc.opens == 1)
+	if rr.Code != tc.status || st.opens != tc.opens {
+		t.Fatalf("status/opens = %d/%d, want %d/%d", rr.Code, st.opens, tc.status, tc.opens)
+	}
+	if rr.Header().Get("X-Request-Id") != "download-test" {
+		t.Fatal("missing request correlation")
+	}
+	if tc.opens == 0 && bytes.Contains(rr.Body.Bytes(), []byte("ok")) {
+		t.Fatal("denied response contained object bytes")
+	}
+	if tc.status == http.StatusOK && (st.openedPath != tc.path || rr.Body.String() != "ok") {
+		t.Fatalf("unexpected download %q from %q", rr.Body.String(), st.openedPath)
 	}
 }
 
@@ -290,18 +297,23 @@ func (events downloadEvents) EmitTaskEvent(ctx context.Context, event, _, id, _ 
 
 func (events downloadEvents) check(t *testing.T, id, result string, attempted bool) {
 	t.Helper()
-	if attempted {
-		if len(events) != 2 {
-			t.Fatalf("expected attempt and terminal event, got %d events", len(events))
+	timeout := time.After(2 * time.Second)
+	next := func(phase string) downloadEvent {
+		t.Helper()
+		select {
+		case event := <-events:
+			return event
+		case <-timeout:
+			t.Fatalf("timed out waiting for %s audit event for %s", phase, id)
+			return downloadEvent{}
 		}
-		if e := <-events; e.name != "object.read" || e.meta["result"] != "attempt" || e.id != id {
+	}
+	if attempted {
+		if e := next("attempt"); e.name != "object.read" || e.meta["result"] != "attempt" || e.id != id {
 			t.Fatalf("unexpected attempt: %+v", e)
 		}
 	}
-	if len(events) != 1 {
-		t.Fatalf("expected one terminal event, got %d", len(events))
-	}
-	e := <-events
+	e := next("terminal")
 	name := "object.download"
 	if result != "success" {
 		name += "." + result
@@ -314,5 +326,10 @@ func (events downloadEvents) check(t *testing.T, id, result string, attempted bo
 	}
 	if attempted && (e.meta["actor_id"] != "alice" || e.meta["tenant_id"] != "acme") {
 		t.Fatalf("missing attribution: %+v", e)
+	}
+	select {
+	case extra := <-events:
+		t.Fatalf("unexpected extra audit event: %+v", extra)
+	default:
 	}
 }

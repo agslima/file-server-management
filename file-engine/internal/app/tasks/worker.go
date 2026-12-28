@@ -34,14 +34,25 @@ type logAuditEmitter struct {
 	log *logger.Logger
 }
 
-func (l *logAuditEmitter) EmitTaskEvent(_ context.Context, event, taskID, correlationID, message string, _ ...map[string]string) {
-	l.log.Event("info", "task audit event", map[string]any{
+func (l *logAuditEmitter) EmitTaskEvent(_ context.Context, event, taskID, correlationID, message string, extra ...map[string]string) {
+	fields := map[string]any{
 		"event":          event,
 		"task_id":        taskID,
 		"correlation_id": correlationID,
 		"request_id":     correlationID,
 		"audit_message":  message,
-	})
+	}
+	if len(extra) > 0 {
+		// Shared emitters also receive raw paths and identity claims for restricted sinks.
+		metadata := make(map[string]string)
+		for _, key := range []string{"source", "transport", "action", "result", "reason", "tenant_id", "actor_id", "operation_id", "resource_sha256"} {
+			if value, ok := extra[0][key]; ok {
+				metadata[key] = value
+			}
+		}
+		fields["metadata"] = metadata
+	}
+	l.log.Event("info", "task audit event", fields)
 }
 
 type Worker struct {
