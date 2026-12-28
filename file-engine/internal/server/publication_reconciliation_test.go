@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+
 	scanner "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
 	local "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
@@ -57,13 +59,14 @@ func TestAdminPublicationReconciliation(t *testing.T) {
 		t.Fatalf("publication: %d %s", w.Code, w.Body)
 	}
 	h.Uploads = build(st)
+	router := h.Routes(runtime.NewServeMux())
 	admin := signAdminToken(t, pendingSecret)
 	call := func(token, body string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPatch, "/admin/v1/upload-retirements", strings.NewReader(body))
 		r.Header.Set("Authorization", token)
 		w := httptest.NewRecorder()
-		h.handleUploadRetirements(w, r)
+		router.ServeHTTP(w, r)
 		if w.Code != want {
 			t.Fatalf("want %d got %d %s", want, w.Code, w.Body)
 		}
@@ -72,6 +75,10 @@ func TestAdminPublicationReconciliation(t *testing.T) {
 	inspect := fmt.Sprintf(`{"action":"inspect","path":%q}`, target)
 	call("", inspect, http.StatusUnauthorized)
 	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
+	emitter := h.UploadAuditor
+	h.UploadAuditor = nil
+	call(admin, inspect, http.StatusServiceUnavailable)
+	h.UploadAuditor = emitter
 	call(admin, inspect+"{}", http.StatusBadRequest)
 	call(admin, `{"action":"confirm","path":"/tenants/acme/doc","operation_id":"x","stage":"other"}`, http.StatusBadRequest)
 	var list struct {
@@ -122,10 +129,11 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 		t.Fatal("expected quarantine")
 	}
 	restart()
+	router := h.Routes(runtime.NewServeMux())
 	admin := signAdminToken(t, pendingSecret)
 	call := func(token, body string, status int) string {
 		t.Helper()
-		return checkAdminRequest(t, h.handleUploadRetirements, http.MethodPatch, "/admin/v1/upload-retirements", token, body, status).Body.String()
+		return checkAdminRequest(t, router.ServeHTTP, http.MethodPatch, "/admin/v1/upload-retirements", token, body, status).Body.String()
 	}
 	inspect := fmt.Sprintf(`{"action":"inspect_stages","path":%q}`, target)
 	usage := fmt.Sprintf(`{"action":"stage_usage","path":%q}`, target)

@@ -1353,10 +1353,6 @@ func (s *UploadService) cleanupPrefix(ctx context.Context, prefix string, ttl ti
 		return CleanupReport{}, err
 	}
 	cutoff := time.Now().UTC().Add(-ttl)
-	var targets map[string]string
-	if prefix == quarantinePrefix && s.publications != nil {
-		targets = s.terminalStageTargets()
-	}
 	report := CleanupReport{}
 	for _, obj := range objects {
 		if obj.IsDir {

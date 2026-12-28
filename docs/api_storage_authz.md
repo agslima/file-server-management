@@ -20,6 +20,12 @@ for authentication, resource decisions, audit and response envelopes.
 | Tenant | `/v1/objects:download`, `/v1/objects:upload`, `/v1/uploads:initiate`, `/v1/uploads/` (chunk and complete), `/v1/uploads/complete` | Bearer, resolved tenant membership and path read or write permission. Session requests resolve the stored target. |
 | Admin | All current `/admin/v1/` registrations, `/admin/tenants/`, `/v1/objects:move`, `/v1/objects:delete` | Handler requires admin or iam-admin. The URL prefix does not grant privileges. |
 
+For `/admin/v1/upload-retirements`, GET lists the backlog and POST retries retirement.
+PATCH performs [local reconciliation](api-reference.md#local-publication-reconciliation).
+Every PATCH action also requires a configured audit emitter, a verified actor,
+current tenant membership and write permission on the normalized destination.
+An operation ID never grants access.
+
 See the [generated endpoint list](generated/endpoint-inventory.md) for the
 individual patterns. Unclassified direct registrations fail during router
 construction. Only the following two explicit gateway bindings pass through
