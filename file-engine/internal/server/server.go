@@ -81,9 +81,7 @@ func NewGRPCServer(addr string, logg *logger.Logger, verifier *auth.JWTVerifier,
 }
 
 func NewHTTPServer(addr, grpcAddr string, logg *logger.Logger, verifier *auth.JWTVerifier, st storage.Storage, store auth.ACLStore, uploads *services.UploadService, tenants auth.TenantResolver) *HTTPServer {
-	if tenants == nil {
-		tenants = auth.NewDenyAllTenantResolver()
-	}
+	// Downloads distinguish an unavailable resolver from an explicit denial.
 	return &HTTPServer{
 		Addr: addr, GRPCAddr: grpcAddr, Log: logg, Verifier: verifier, Storage: st, ACLStore: store, Uploads: uploads, Tenants: tenants,
 		MaxUploadBytes: 20 * 1024 * 1024, UploadTimeout: 30 * time.Second,

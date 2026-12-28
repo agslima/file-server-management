@@ -9,6 +9,8 @@ The direct route returns plain-text errors. Correct the path on 400, refresh
 credentials on 401, and check the membership mapping and ACL on 403.
 On 503, use bounded backoff and report persistent resolver failures with
 the response's `X-Request-Id`. Do not retry with a broader credential.
+Check for read errors through the end of the body even after a 200 response.
+Discard incomplete downloads if streaming fails or the server returns 500.
 
 ## Go thin client (`file-engine/client`)
 

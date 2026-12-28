@@ -21,12 +21,12 @@ func TestBuildTenantResolverUsesPostgresWhenPoolConfigured(t *testing.T) {
 	}
 }
 
-func TestBuildTenantResolverFallsBackToDenyAllWithoutConfig(t *testing.T) {
-	t.Setenv("TENANT_MEMBERSHIPS", "")
-
-	resolver := buildTenantResolver(nil)
-	if _, ok := resolver.(*auth.DenyAllTenantResolver); !ok {
-		t.Fatalf("expected deny-all tenant resolver, got %T", resolver)
+func TestBuildTenantResolverUnavailableWithoutConfig(t *testing.T) {
+	for _, raw := range []string{"", " ;invalid; =acme;alice= , ", "alice=acme;alice="} {
+		t.Setenv("TENANT_MEMBERSHIPS", raw)
+		if resolver := buildTenantResolver(nil); resolver != nil {
+			t.Fatalf("expected unavailable membership, got %T", resolver)
+		}
 	}
 }
 

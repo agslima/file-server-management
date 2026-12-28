@@ -3,18 +3,23 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	jwtgo "github.com/golang-jwt/jwt/v5"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
@@ -106,6 +111,52 @@ func (downloadACLFailure) GetACLs(context.Context, string) ([]auth.ACL, error) {
 	return nil, context.DeadlineExceeded
 }
 
+func TestHandleDownloadMembershipLogging(t *testing.T) {
+	const secret = "test-secret"
+	verifier, err := auth.NewJWTVerifier(secret, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/objects:download?path=/tenants/acme/private/report", http.NoBody)
+	req.Header.Set("Authorization", signedToken(t, secret))
+	req.Header.Set("X-Tenant-Id", "untrusted")
+	req.Header.Set("X-Request-Id", "download-test")
+	var logs bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	defer log.SetFlags(log.Flags())
+	log.SetOutput(&logs)
+	log.SetFlags(0)
+	for _, tc := range []struct {
+		resolver auth.TenantResolver
+		reason   string
+	}{
+		{nil, "resolver_missing"},
+		{auth.NewPostgresTenantResolver(nil), "lookup_failed"},
+	} {
+		logs.Reset()
+		h := &HTTPServer{Log: logger.New("info"), Verifier: verifier, Tenants: tc.resolver}
+		rr := httptest.NewRecorder()
+		h.handleDownload(rr, req)
+		if rr.Code != http.StatusServiceUnavailable || rr.Body.String() != "tenant resolution unavailable\n" {
+			t.Fatalf("unexpected response for %s", tc.reason)
+		}
+		var event map[string]string
+		if err := json.Unmarshal(logs.Bytes(), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event["message"] != "download.tenant_resolution_failed" || event["level"] != "error" ||
+			event["tenant_id"] != "acme" || event["actor_id"] != "alice" ||
+			event["correlation_id"] != "download-test" || event["reason"] != tc.reason {
+			t.Fatalf("incorrect download event for %s", tc.reason)
+		}
+		for _, sensitive := range []string{"Bearer ", "/private/report", "postgres tenant resolver not configured"} {
+			if bytes.Contains(logs.Bytes(), []byte(sensitive)) {
+				t.Fatal("download log exposed sensitive context")
+			}
+		}
+	}
+}
+
 func TestHandleDownloadMembership(t *testing.T) {
 	const secret = "test-secret"
 	verifier, err := auth.NewJWTVerifier(secret, "", "", "")
@@ -144,7 +195,7 @@ func TestHandleDownloadMembership(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := &fakeStorage{}
-			h := &HTTPServer{Verifier: verifier, ACLStore: tc.store, Storage: st, Tenants: tc.tenants}
+			h := NewHTTPServer("", "", nil, verifier, st, tc.store, nil, tc.tenants)
 			router := h.routes(runtime.NewServeMux())
 			req := httptest.NewRequest(http.MethodGet, "/v1/objects:download?path="+url.QueryEscape(tc.path), http.NoBody)
 			req.Header.Set("Authorization", tc.bearer)
@@ -165,5 +216,48 @@ func TestHandleDownloadMembership(t *testing.T) {
 				t.Fatalf("unexpected download %q from %q", rr.Body.String(), st.openedPath)
 			}
 		})
+	}
+}
+
+type failingDownloadStorage struct {
+	*fakeStorage
+	payload []byte
+}
+
+func (s failingDownloadStorage) Open(context.Context, string) (io.ReadCloser, error) {
+	return io.NopCloser(io.MultiReader(bytes.NewReader(s.payload), iotest.ErrReader(io.ErrUnexpectedEOF))), nil
+}
+
+func TestHandleDownloadMembershipStreamFailure(t *testing.T) {
+	const secret = "test-secret"
+	verifier, err := auth.NewJWTVerifier(secret, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := auth.NewInMemoryTenantResolver(map[string][]string{"alice": {"acme"}})
+	for _, size := range []int{0, 64 << 10} {
+		st := failingDownloadStorage{&fakeStorage{}, bytes.Repeat([]byte("x"), size)}
+		h := NewHTTPServer("", "", logger.New("info"), verifier, st, auth.NewInMemoryACLStore(), nil, resolver)
+		srv := httptest.NewServer(h.routes(runtime.NewServeMux()))
+		t.Cleanup(srv.Close)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/v1/objects:download?path=/tenants/acme/report", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", signedToken(t, secret))
+		req.Header.Set("X-Request-Id", "download-stream")
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if size == 0 {
+			if resp.StatusCode != http.StatusInternalServerError || readErr != nil || string(body) != "download failed\n" {
+				t.Fatalf("before streaming: status %d, body %q, error %v", resp.StatusCode, body, readErr)
+			}
+		} else if resp.StatusCode != http.StatusOK || len(body) == 0 || !errors.Is(readErr, io.ErrUnexpectedEOF) {
+			t.Fatalf("after streaming: status %d, bytes %d, error %v", resp.StatusCode, len(body), readErr)
+		}
 	}
 }

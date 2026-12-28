@@ -1,6 +1,9 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 
@@ -34,12 +37,12 @@ func (h *HTTPServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.Tenants == nil {
-		http.Error(w, "tenant resolution unavailable", http.StatusServiceUnavailable)
+		h.downloadTenantUnavailable(w, r, a, tenantID, nil)
 		return
 	}
 	member, err := h.Tenants.UserHasTenant(r.Context(), a.UserID, tenantID)
 	if err != nil {
-		http.Error(w, "tenant resolution unavailable", http.StatusServiceUnavailable)
+		h.downloadTenantUnavailable(w, r, a, tenantID, err)
 		return
 	}
 	if !member || !auth.CanAccess(r.Context(), a, normalizedPath, auth.PermRead, h.ACLStore) {
@@ -55,6 +58,56 @@ func (h *HTTPServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = rc.Close() }()
 
 	w.Header().Set("Content-Type", "application/octet-stream")
-	n, _ := io.Copy(w, rc)
+	n, err := io.Copy(w, rc)
 	observability.DefaultMetrics.AddTenantDownloadedBytes(tenantID, n)
+	if err == nil {
+		return
+	}
+	if h.Log != nil {
+		h.Log.Event("error", "download.copy_failed", map[string]any{
+			"tenant_id":      tenantID,
+			"actor_id":       a.EffectiveActorID(),
+			"correlation_id": requestCorrelationID(r),
+			"bytes_sent":     n,
+			"error":          downloadCopyError(err),
+		})
+	}
+	if n > 0 {
+		// A normal return would signal successful completion of a truncated body.
+		panic(http.ErrAbortHandler)
+	}
+	w.Header().Del("Content-Type")
+	http.Error(w, "download failed", http.StatusInternalServerError)
+}
+
+// Only log known error messages. Storage errors can include private paths.
+func downloadCopyError(err error) string {
+	for _, cause := range []error{io.ErrUnexpectedEOF, io.ErrShortWrite, io.ErrClosedPipe, context.Canceled, context.DeadlineExceeded, http.ErrHandlerTimeout} {
+		if errors.Is(err, cause) {
+			return cause.Error()
+		}
+	}
+	return fmt.Sprintf("%T", err)
+}
+
+func (h *HTTPServer) downloadTenantUnavailable(w http.ResponseWriter, r *http.Request, a auth.AuthContext, tenantID string, err error) {
+	if h.Log != nil {
+		// Resolver errors may contain sensitive database details.
+		reason := "lookup_failed"
+		switch {
+		case err == nil:
+			reason = "resolver_missing"
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "deadline_exceeded"
+		case errors.Is(err, context.Canceled):
+			reason = "canceled"
+		}
+		h.Log.Event("error", "download.tenant_resolution_failed", map[string]any{
+			"tenant_id":      tenantID,
+			"actor_id":       a.EffectiveActorID(),
+			"correlation_id": requestCorrelationID(r),
+			"reason":         reason,
+		})
+	}
+	http.Error(w, "tenant resolution unavailable", http.StatusServiceUnavailable)
 }

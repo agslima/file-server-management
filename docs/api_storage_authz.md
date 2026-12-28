@@ -13,6 +13,7 @@ This increment wires the **same storage backend** (Local / S3 / GCS) into the AP
 Mapping lives in `internal/authz/method_map.go`.
 
 Example:
+
 - `ListObjects` -> `list`
 - `UploadObject` -> `write`
 - `DownloadObject` -> `read`
