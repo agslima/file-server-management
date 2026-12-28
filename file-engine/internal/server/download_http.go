@@ -28,7 +28,21 @@ func (h *HTTPServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !auth.CanAccess(r.Context(), a, normalizedPath, auth.PermRead, h.ACLStore) {
+	tenantID, err := authz.TenantFromPath(normalizedPath)
+	if err != nil {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+	if h.Tenants == nil {
+		http.Error(w, "tenant resolution unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	member, err := h.Tenants.UserHasTenant(r.Context(), a.UserID, tenantID)
+	if err != nil {
+		http.Error(w, "tenant resolution unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !member || !auth.CanAccess(r.Context(), a, normalizedPath, auth.PermRead, h.ACLStore) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -42,6 +56,5 @@ func (h *HTTPServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	n, _ := io.Copy(w, rc)
-	tenantID, _ := authz.TenantFromPath(normalizedPath)
 	observability.DefaultMetrics.AddTenantDownloadedBytes(tenantID, n)
 }

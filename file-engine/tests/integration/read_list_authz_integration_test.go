@@ -5,6 +5,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"io"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	"github.com/agslima/file-server-management/file-engine/internal/handlers"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -333,5 +335,58 @@ func TestEngineBoundaryDeniesCrossTenantEvenWithBuggyUpstreamInputs(t *testing.T
 				t.Fatalf("expected permission denied, got %v", err)
 			}
 		})
+	}
+}
+
+type downloadOpenSpy struct {
+	storage.Storage
+	opens int
+}
+
+func (s *downloadOpenSpy) Open(ctx context.Context, path string) (io.ReadCloser, error) {
+	s.opens++
+	return s.Storage.Open(ctx, path)
+}
+
+func TestDownloadMembershipBeforeOpen(t *testing.T) {
+	ctx := auth.WithAuthContext(t.Context(), auth.AuthContext{UserID: "alice", Roles: []string{"viewer"}})
+	st := &downloadOpenSpy{Storage: localstorage.New(t.TempDir())}
+	acl := auth.NewInMemoryACLStore()
+	if err := acl.SetACL(ctx, auth.ACL{
+		Path: "/tenants/acme/private", PrincipalID: "user:alice",
+		Permissions: map[auth.Permission]bool{auth.PermRead: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path    string
+		tenants auth.TenantResolver
+		code    codes.Code
+	}{
+		{"/tenants/beta/report", tenantResolverSeed(), codes.PermissionDenied},
+		{"/tenants/acme/private/report", tenantResolverSeed(), codes.PermissionDenied},
+		{"/tenants/acme/report", auth.NewPostgresTenantResolver(nil), codes.Internal},
+		{"/docs/report", tenantResolverSeed(), codes.InvalidArgument},
+		{"/tenants/acme/report", tenantResolverSeed(), codes.OK},
+	} {
+		if tc.code == codes.OK {
+			if err := st.AtomicWrite(ctx, tc.path, bytes.NewBufferString("ok")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		st.opens = 0
+		h := handlers.NewGRPCHandler(integrationQueueStub{}, services.NewObjectService(st), nil, acl, tc.tenants, nil, nil)
+		stream := &downloadCaptureStream{ctx: ctx}
+		err := h.DownloadObject(&pb.DownloadObjectRequest{Path: tc.path}, stream)
+		if status.Code(err) != tc.code {
+			t.Fatalf("%s: got %v, want %v", tc.path, err, tc.code)
+		}
+		if tc.code == codes.OK {
+			if st.opens != 1 || string(bytes.Join(stream.chunks, nil)) != "ok" {
+				t.Fatalf("%s: expected one open and matching content", tc.path)
+			}
+		} else if st.opens != 0 || len(stream.chunks) != 0 {
+			t.Fatalf("%s: rejected download opened storage or sent data", tc.path)
+		}
 	}
 }

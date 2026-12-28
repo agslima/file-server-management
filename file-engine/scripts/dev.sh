@@ -43,7 +43,9 @@ echo "[dev] validating CL-012"
 go test ./internal/handlers -run "TestListObjectsReturnsEntries|TestListObjectsRequiresAuthContext|TestListObjectsRejectsUnauthorizedTenant|TestDownloadObjectRejectsUnauthorizedTenant" -v
 go test ./internal/adapters/storage/local -run TestLocalStorageListMetadata -v
 go test ./internal/authz -run "TestGRPCAuthZInterceptorListObjects" -v
-go test ./internal/server -run "TestHandleDownloadNormalizesPath|TestHandleDownloadRejectsTraversal" -v
-go test -tags integration_authz ./tests/integration -run TestReadListBehaviorAndAuthzRejection -v
+go test ./internal/server -run "TestHandleDownloadNormalizesPath|TestHandleDownloadRejectsTraversal|TestHandleDownloadMembership" -v
+go test -tags integration_authz ./tests/integration -run "TestReadListBehaviorAndAuthzRejection|TestDownloadMembershipBeforeOpen" -v
 
+gofmt -d internal/server/download_http.go internal/server/server.go internal/server/hotpath_bench_test.go internal/server/download_http_test.go tests/integration/read_list_authz_integration_test.go
+go test ./internal/server -run '^$' -bench '^BenchmarkHandleDownload$' -benchtime=1x
 echo "[dev] all checks passed"

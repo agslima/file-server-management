@@ -34,7 +34,7 @@ func BenchmarkHandleDownload(b *testing.B) {
 	if err := st.AtomicWrite(context.Background(), "/tenants/acme/docs/a.txt", bytes.NewBufferString("profile-me")); err != nil {
 		b.Fatalf("seed local storage fixture: %v", err)
 	}
-	h := &HTTPServer{Verifier: verifier, ACLStore: acl, Storage: st}
+	h := &HTTPServer{Verifier: verifier, ACLStore: acl, Storage: st, Tenants: auth.NewInMemoryTenantResolver(map[string][]string{"alice": {"acme"}})}
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/objects:download?path=/tenants/acme/docs/a.txt", http.NoBody)
 	req.Header.Set("Authorization", signedTokenBench(secret))
