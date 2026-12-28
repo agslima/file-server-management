@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -111,7 +112,10 @@ type restoreIntegrationScanner struct {
 	clean bool
 }
 
-func (s *restoreIntegrationScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (s *restoreIntegrationScanner) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	s.calls++
 	if s.calls > 1 && s.clean {
 		return ports.MalwareScanResult{Status: ports.MalwareStatusClean, Engine: "rescan"}, nil

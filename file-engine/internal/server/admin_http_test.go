@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +21,10 @@ import (
 
 type failScanner struct{}
 
-func (failScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (failScanner) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	return ports.MalwareScanResult{}, context.DeadlineExceeded
 }
 
@@ -60,8 +64,11 @@ func TestAdminTenantReturnsServiceUnavailableWithoutStore(t *testing.T) {
 func TestScanDLQListEndpoint(t *testing.T) {
 	verifier, _ := auth.NewJWTVerifier("secret", "", "", "")
 	st := localstorage.New(t.TempDir())
-	uploads := services.NewUploadService(st, failScanner{}, services.UploadPolicy{RequireCleanScan: true, RequestTimeout: 5 * time.Millisecond, ScanRetryAttempts: 1, ScanRetryBackoff: time.Millisecond})
-	_, _ = uploads.Upload(context.Background(), "/tenants/acme/docs/a.txt", []byte("x"))
+	uploads := services.NewUploadService(st, failScanner{}, services.UploadPolicy{RequireCleanScan: true, RequestTimeout: 5 * time.Second, ScanRetryAttempts: 1, ScanRetryBackoff: time.Millisecond})
+	meta, err := uploads.Upload(t.Context(), "/tenants/acme/docs/a.txt", []byte("x"))
+	if err == nil || meta.ScanStatus != ports.MalwareStatusQuarantined {
+		t.Fatalf("expected scanner failure to quarantine upload, got %q, %v", meta.ScanStatus, err)
+	}
 	h := &HTTPServer{Verifier: verifier, Uploads: uploads}
 
 	req := httptest.NewRequest(http.MethodGet, "/admin/v1/scan-dlq", http.NoBody)
@@ -227,7 +234,10 @@ type quarantineRestoreScanner struct {
 	clean bool
 }
 
-func (s *quarantineRestoreScanner) Scan(context.Context, string) (ports.MalwareScanResult, error) {
+func (s *quarantineRestoreScanner) Scan(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+	if _, err := io.Copy(io.Discard, content); err != nil {
+		return ports.MalwareScanResult{}, err
+	}
 	s.calls++
 	if s.calls > 1 && s.clean {
 		return ports.MalwareScanResult{Status: ports.MalwareStatusClean, Engine: "rescan"}, nil

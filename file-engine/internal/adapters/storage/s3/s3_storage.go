@@ -2,9 +2,8 @@ package s3
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"sort"
@@ -80,12 +79,6 @@ func normalizePath(p string) string {
 	return p
 }
 
-func randHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 func (s *S3Storage) CreateFolder(ctx context.Context, path string) error {
 	// In S3, folders are prefixes; optionally create a zero-byte placeholder "<prefix>/"
 	key := s.key(strings.TrimSuffix(path, "/") + "/")
@@ -98,37 +91,14 @@ func (s *S3Storage) CreateFolder(ctx context.Context, path string) error {
 }
 
 func (s *S3Storage) AtomicWrite(ctx context.Context, path string, r io.Reader) error {
-	// Emulate atomic write: upload to temp key then copy to final and delete temp.
-	finalKey := s.key(path)
-	tmpKey := finalKey + ".tmp-" + randHex(8)
-
+	// PutObject commits a complete object directly. Do not copy a mutable
+	// temporary key into the final namespace after verifying content.
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(s.bucket),
-		Key:    aws.String(tmpKey),
+		Key:    aws.String(s.key(path)),
 		Body:   r,
 	})
-	if err != nil {
-		return err
-	}
-
-	// Copy tmp -> final
-	copySource := urlPathEscape(s.bucket + "/" + tmpKey)
-	_, err = s.client.CopyObject(ctx, &s3.CopyObjectInput{
-		Bucket:            aws.String(s.bucket),
-		Key:               aws.String(finalKey),
-		CopySource:        aws.String(copySource),
-		MetadataDirective: s3types.MetadataDirectiveCopy,
-	})
-	if err != nil {
-		return err
-	}
-
-	// Best-effort delete tmp
-	_, _ = s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
-		Bucket: aws.String(s.bucket),
-		Key:    aws.String(tmpKey),
-	})
-	return nil
+	return err
 }
 
 func (s *S3Storage) Move(ctx context.Context, src, dst string) error {
@@ -170,9 +140,11 @@ func (s *S3Storage) Exists(ctx context.Context, path string) (bool, error) {
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 	})
-	if err != nil {
-		// AWS SDK returns error for 404; keep it simple here
+	if _, ok := errors.AsType[*s3types.NotFound](err); ok {
 		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check s3 object: %w", err)
 	}
 	return true, nil
 }
@@ -196,45 +168,50 @@ func (s *S3Storage) List(ctx context.Context, prefix string) ([]storage.ObjectIn
 		if err != nil {
 			return nil, err
 		}
-		for _, cp := range page.CommonPrefixes {
-			if cp.Prefix == nil {
-				continue
-			}
-			p := strings.TrimPrefix(*cp.Prefix, s.prefix+"/")
-			out = append(out, storage.ObjectInfo{
-				Path:  "/" + strings.TrimSuffix(p, "/"),
-				IsDir: true,
-			})
-		}
-		for _, obj := range page.Contents {
-			if obj.Key == nil {
-				continue
-			}
-			k := *obj.Key
-			// skip folder placeholders
-			if strings.HasSuffix(k, "/") && obj.Size != nil && *obj.Size == 0 {
-				continue
-			}
-			p := strings.TrimPrefix(k, s.prefix+"/")
-			modifiedAt := aws.ToTime(obj.LastModified)
-			createdAt := modifiedAt
-			owner := ""
-			if obj.Owner != nil {
-				owner = aws.ToString(obj.Owner.DisplayName)
-			}
-			out = append(out, storage.ObjectInfo{
-				Path:       "/" + p,
-				Size:       aws.ToInt64(obj.Size),
-				IsDir:      false,
-				ModifiedAt: modifiedAt,
-				CreatedAt:  createdAt,
-				Owner:      owner,
-				Checksum:   strings.Trim(aws.ToString(obj.ETag), "\""),
-			})
-		}
+		out = s.appendListPage(out, page)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
+}
+
+func (s *S3Storage) appendListPage(out []storage.ObjectInfo, page *s3.ListObjectsV2Output) []storage.ObjectInfo {
+	for _, cp := range page.CommonPrefixes {
+		if cp.Prefix == nil {
+			continue
+		}
+		p := strings.TrimPrefix(*cp.Prefix, s.prefix+"/")
+		out = append(out, storage.ObjectInfo{
+			Path:  "/" + strings.TrimSuffix(p, "/"),
+			IsDir: true,
+		})
+	}
+	for _, obj := range page.Contents {
+		if obj.Key == nil {
+			continue
+		}
+		k := *obj.Key
+		// skip folder placeholders
+		if strings.HasSuffix(k, "/") && obj.Size != nil && *obj.Size == 0 {
+			continue
+		}
+		p := strings.TrimPrefix(k, s.prefix+"/")
+		modifiedAt := aws.ToTime(obj.LastModified)
+		createdAt := modifiedAt
+		owner := ""
+		if obj.Owner != nil {
+			owner = aws.ToString(obj.Owner.DisplayName)
+		}
+		out = append(out, storage.ObjectInfo{
+			Path:       "/" + p,
+			Size:       aws.ToInt64(obj.Size),
+			IsDir:      false,
+			ModifiedAt: modifiedAt,
+			CreatedAt:  createdAt,
+			Owner:      owner,
+			Checksum:   strings.Trim(aws.ToString(obj.ETag), "\""),
+		})
+	}
+	return out
 }
 
 // Minimal URL escaping for CopySource (space etc).

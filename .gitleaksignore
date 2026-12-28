@@ -1,0 +1,2 @@
+# validKey uses the lowercase hexadecimal alphabet to validate receipt filenames.
+110847ef6a400e57945aaa96bbde85405c593254:file-engine/internal/adapters/storage/local/receipts.go:generic-api-key:70

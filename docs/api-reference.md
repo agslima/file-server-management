@@ -140,5 +140,44 @@ Baseline routes:
 - `GET /healthz` → health probe
 - `GET /readyz` → dependency readiness probe
 
+## Upload publication and staging cleanup
+
+A clean scan describes the content. Resumable completion returns HTTP 200
+with `status: completed` after publication and confirmed absence of the
+active staging object. Normal direct uploads retain HTTP 201.
+
+Direct upload, resumable completion, scan retry and quarantine restore return
+**HTTP 202** if publication succeeded but staging deletion failed or absence
+could not be verified. The destination is already available. Do not upload
+the bytes again. The JSON response includes these string fields.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `published_cleanup_pending` |
+| `operation_id` | Opaque identifier for operator reconciliation |
+| `path`, `checksum`, `scan_status`, `correlation_id` | Published object and request details |
+| `upload_id`, `stage_path` | Additional fields for resumable completion |
+
+With the local publication journal, an authorized replay of the same direct
+request or completion can retry retirement after a restart on the same volume.
+Use the original actor, target, `X-Idempotency-Key` and, for resumable
+completion, upload ID. The response carries the original publication result
+and current cleanup status. Replays do not scan or publish again. A conflict
+that requires reconciliation means publication is uncertain. Preserve both
+objects and never submit the upload under a new key.
+
+For local storage, admins can use `GET /admin/v1/upload-retirements` to
+retrieve aggregate `count`, `bytes`, `oldest_seconds`, `uncertain` and
+`exhausted`. An unavailable inventory returns HTTP 503. To request retirement
+without uploading data, send `POST` to the same endpoint with JSON fields
+`operation_id` and `path`. The caller also needs current tenant membership
+and write permission on the target. HTTP 200 confirms retirement, 202 leaves
+it pending, and 409 requires reconciliation. This does not retry scanning.
+
+S3 and GCS retain process-local replay without automatic cleanup retries.
+The operation ID grants no access. Unary gRPC UploadObject reports publication
+success and supplies `upload-status` and `operation-id` trailers when cleanup
+is pending. See the [operator procedure](runbooks/malware-gate-operations.md#published-uploads-awaiting-cleanup).
+
 ## Errors
 See `docs/errors.md`.

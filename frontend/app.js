@@ -102,7 +102,10 @@ async function runUploadFlow() {
     body: JSON.stringify({}),
     headers: authHeaders(),
   });
-  out('Upload flow complete', { init, complete });
+  const label = complete?.status === 'published_cleanup_pending'
+    ? 'Published. Staging cleanup needs operator review. Do not upload again.'
+    : 'Upload flow complete';
+  out(label, { init, complete });
 }
 
 async function mutate(endpoint, payload, label) {

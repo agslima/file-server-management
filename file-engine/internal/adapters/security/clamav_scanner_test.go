@@ -1,7 +1,6 @@
 package security
 
 import (
-	"context"
 	"errors"
 	"net"
 	"strconv"
@@ -10,9 +9,13 @@ import (
 	"time"
 
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
+	"github.com/agslima/file-server-management/file-engine/internal/testutil/clamav"
 )
 
 func TestBuildMalwareScannerFromEnv(t *testing.T) {
+	t.Setenv(envScannerCA, "")
+	t.Setenv(envScannerCert, "")
+	t.Setenv(envScannerKey, "")
 	for _, tc := range []struct {
 		name         string
 		scannerType  string
@@ -28,7 +31,11 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 	}{
 		{name: "secure_default", wantAddress: defaultClamAVAddress, wantTimeout: defaultClamAVTimeout},
 		{name: "dev_without_explicit_stub", profile: "dev", wantAddress: defaultClamAVAddress, wantTimeout: defaultClamAVTimeout},
-		{name: "clamav_explicit", scannerType: "clamav", profile: "prod", address: "scanner:3310", timeout: "2500", wantAddress: "scanner:3310", wantTimeout: 2500 * time.Millisecond},
+		{name: "clamav_explicit", scannerType: "clamav", profile: "prod", address: "127.0.0.1:3311", timeout: "2500", wantAddress: "127.0.0.1:3311", wantTimeout: 2500 * time.Millisecond},
+		{name: "remote_dns", address: "scanner:3310", wantError: envScannerCA},
+		{name: "remote_ip", address: "192.0.2.1:3310", wantError: envScannerCA},
+		{name: "remote_ipv6", address: "[2001:db8::1]:3310", wantError: envScannerCA},
+		{name: "localhost_requires_tls", address: "localhost:3310", wantError: envScannerCA},
 		{name: "clamav_ipv6", scannerType: "clamav", address: "[::1]:3310", wantAddress: "[::1]:3310", wantTimeout: defaultClamAVTimeout},
 		{name: "stub_dev", scannerType: "stub", profile: "dev", wantStub: true},
 		{name: "stub_test", scannerType: "stub", profile: "test", wantStub: true},
@@ -108,34 +115,9 @@ func assertScannerConfig(t *testing.T, scanner ports.MalwareScanner, wantStub bo
 }
 
 func TestClamAVScannerReturnsCleanAndInfected(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer func() { _ = ln.Close() }()
-
-	go func() {
-		for {
-			conn, acceptErr := ln.Accept()
-			if acceptErr != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer func() { _ = c.Close() }()
-				buf := make([]byte, 1024)
-				n, _ := c.Read(buf)
-				req := string(buf[:n])
-				if strings.Contains(req, "eicar") {
-					_, _ = c.Write([]byte("/quarantine/acme/eicar.txt: Eicar-Test-Signature FOUND\x00"))
-					return
-				}
-				_, _ = c.Write([]byte("/quarantine/acme/clean.txt: OK\x00"))
-			}(conn)
-		}
-	}()
-
-	scanner := NewClamAVScanner(ln.Addr().String(), 500*time.Millisecond)
-	clean, err := scanner.Scan(context.Background(), "/quarantine/acme/clean.txt")
+	addr := clamav.StartServer(t)
+	scanner := NewClamAVScanner(addr, 500*time.Millisecond)
+	clean, err := scanner.Scan(t.Context(), "/quarantine/acme/eicar.txt", strings.NewReader("ok"))
 	if err != nil {
 		t.Fatalf("clean scan error: %v", err)
 	}
@@ -143,11 +125,38 @@ func TestClamAVScannerReturnsCleanAndInfected(t *testing.T) {
 		t.Fatalf("expected clean status, got %+v", clean)
 	}
 
-	dirty, err := scanner.Scan(context.Background(), "/quarantine/acme/eicar.txt")
+	dirty, err := scanner.Scan(t.Context(), "/quarantine/acme/ordinary.txt", strings.NewReader("bad"))
 	if err != nil {
 		t.Fatalf("dirty scan error: %v", err)
 	}
 	if dirty.Status != ports.MalwareStatusInfected {
 		t.Fatalf("expected infected status, got %+v", dirty)
+	}
+}
+
+func TestClamAVRejectsMalformedStreamVerdicts(t *testing.T) {
+	for _, response := range []string{"stream: OK", "other: OK\x00", "stream: NOT OK\x00", "INSTREAM size limit exceeded. ERROR\x00"} {
+		t.Run(response, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ln.Close() }()
+			go func() {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer func() { _ = c.Close() }()
+				if _, err := clamav.ReadScanStream(c); err == nil {
+					_, _ = c.Write([]byte(response))
+				}
+			}()
+			scanner := NewClamAVScanner(ln.Addr().String(), time.Second)
+			result, err := scanner.Scan(t.Context(), "/ignored", strings.NewReader("payload"))
+			if err == nil || result.Status == ports.MalwareStatusClean {
+				t.Fatalf("unexpected clean verdict: %+v, %v", result, err)
+			}
+		})
 	}
 }

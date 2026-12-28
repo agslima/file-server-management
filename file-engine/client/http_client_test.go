@@ -65,3 +65,15 @@ func TestDoWithRetryStopsOnPermanentError(t *testing.T) {
 		t.Fatalf("expected 1 attempt got %d", attempt)
 	}
 }
+
+func TestCompleteUploadPendingRetirement(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"status":"published_cleanup_pending","operation_id":"upl_1","scan_status":"clean"}`))
+	}))
+	defer srv.Close()
+	result, err := NewHTTPClient(srv.URL, "").CompleteUpload(context.Background(), "upl-1")
+	if err != nil || result.Status != "published_cleanup_pending" || result.OperationID != "upl_1" || result.ScanStatus != "clean" {
+		t.Fatalf("completion = %+v, %v", result, err)
+	}
+}

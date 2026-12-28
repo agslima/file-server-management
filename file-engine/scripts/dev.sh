@@ -15,6 +15,11 @@ go test ./internal/config ./internal/logger ./internal/app/tasks -v
 echo "[dev] running fail-closed scanner configuration tests"
 go test ./internal/adapters/security ./internal/di -run "TestBuildMalwareScannerFromEnv|TestBuildRequiredUploadScanner" -v
 
+echo "[dev] running upload content identity binding tests"
+go test ./internal/services -run TestContentIdentityBinding -v
+go test ./internal/adapters/security -run "TestClamAVScannerReturnsCleanAndInfected|TestClamAVRejectsMalformedStreamVerdicts" -v
+go test ./tests/integration -run TestUploadRealScannerIntegrationEmitsMetricsAndLogs -v
+
 echo "[dev] running CreateFolder auth + task status handler tests"
 go test ./internal/handlers -run "TestCreateFolderRequiresAuthContext|TestCreateFolderRejectsNonTenantPath|TestCreateFolderRejectsUnauthorizedTenant|TestCreateFolderEnqueuesWithCorrelationAndActorFallback|TestGetTaskStatusRequiresAuthAndReturnsPersistedStatus" -v
 

@@ -14,6 +14,7 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/authz"
 	"github.com/agslima/file-server-management/file-engine/internal/observability"
 	"github.com/agslima/file-server-management/file-engine/internal/security"
+	"github.com/agslima/file-server-management/file-engine/internal/services"
 )
 
 const (
@@ -72,14 +73,21 @@ func (h *HTTPServer) handleUpload(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 	}
 	idk := strings.TrimSpace(r.Header.Get(headerIdempotencyKey))
-	meta, err := h.Uploads.UploadStream(ctx, authn.normalized, r.Body, idk)
+	meta, err := h.Uploads.UploadStream(services.WithPublicationActor(ctx, authn.authCtx.EffectiveActorID()), authn.normalized, r.Body, idk)
 	if err != nil {
 		h.writeUploadError(w, r, mapUploadServiceErrorToStatus(err), "upload_failed", err.Error(), authn.tenantID)
 		return
 	}
-	h.emitUploadAudit(ctx, "upload.direct.completed", authn.correlationID, authn.normalized, authn.tenantID)
 	observability.DefaultMetrics.ObserveUploadDurationMs(time.Since(start).Milliseconds())
-	observability.DefaultMetrics.AddTenantUploadedBytes(authn.tenantID, meta.Size)
+	if !meta.Replayed {
+		observability.DefaultMetrics.AddTenantUploadedBytes(authn.tenantID, meta.Size)
+	}
+	if h.writePendingCleanup(w, r, meta, "", authn.correlationID) {
+		return
+	}
+	if !meta.Replayed {
+		h.emitUploadAudit(ctx, "upload.direct.completed", authn.correlationID, authn.normalized, authn.tenantID)
+	}
 	w.WriteHeader(http.StatusCreated)
 }
 
@@ -187,7 +195,7 @@ func (h *HTTPServer) handleUploadComplete(w http.ResponseWriter, r *http.Request
 		h.mapUploadAuthError(w, r, err)
 		return
 	}
-	meta, err := h.Uploads.FinalizeResumableUpload(r.Context(), uploadID, idk)
+	meta, err := h.Uploads.FinalizeResumableUpload(services.WithPublicationActor(r.Context(), authn.authCtx.EffectiveActorID()), uploadID, idk)
 	if err != nil {
 		tenantID := meta.TenantID
 		if tenantID == "" {
@@ -197,7 +205,12 @@ func (h *HTTPServer) handleUploadComplete(w http.ResponseWriter, r *http.Request
 		return
 	}
 	correlationID := requestCorrelationID(r)
-	h.emitUploadAudit(r.Context(), "upload.completed", correlationID, meta.Path, authn.tenantID)
+	if h.writePendingCleanup(w, r, meta, uploadID, correlationID) {
+		return
+	}
+	if !meta.Replayed {
+		h.emitUploadAudit(r.Context(), "upload.completed", correlationID, meta.Path, authn.tenantID)
+	}
 	w.Header().Set(headerContentType, mediaTypeJSON)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"upload_id":      uploadID,
@@ -208,6 +221,30 @@ func (h *HTTPServer) handleUploadComplete(w http.ResponseWriter, r *http.Request
 		"correlation_id": correlationID,
 		"status":         "completed",
 	})
+}
+
+// A committed write must never be retried as a failed publication.
+func (h *HTTPServer) writePendingCleanup(w http.ResponseWriter, r *http.Request, meta services.UploadMetadata, uploadID, correlationID string) bool {
+	if !meta.CleanupPending {
+		return false
+	}
+	if !meta.Replayed && h.UploadAuditor != nil {
+		h.UploadAuditor.EmitTaskEvent(r.Context(), "upload.published_cleanup_pending", "", correlationID, meta.Path, map[string]string{
+			"tenant_id": meta.TenantID, "path": meta.Path, "operation_id": meta.OperationID,
+		})
+	}
+	body := map[string]string{
+		"status": services.PublishedCleanupPending, "operation_id": meta.OperationID,
+		"scan_status": string(meta.ScanStatus), "path": meta.Path, "checksum": meta.Checksum, "correlation_id": correlationID,
+	}
+	if uploadID != "" {
+		body["upload_id"] = uploadID
+		body["stage_path"] = meta.StagePath
+	}
+	w.Header().Set(headerContentType, mediaTypeJSON)
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(body)
+	return true
 }
 
 type uploadCorrelationIDKey struct{}
@@ -228,7 +265,7 @@ func (h *HTTPServer) authorizeUploadSessionRequest(r *http.Request, sessionID, i
 	if h.Uploads == nil {
 		return uploadAuthContext{}, errors.New(uploadUnavailableMessage)
 	}
-	targetPath, err := h.Uploads.ResolveResumablePath(sessionID, idempotencyKey)
+	targetPath, err := h.Uploads.ResolveResumablePath(r.Context(), sessionID, idempotencyKey)
 	if err != nil {
 		return uploadAuthContext{}, errors.New("upload session not found")
 	}
@@ -319,6 +356,8 @@ func mapUploadServiceErrorToStatus(err error) int {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
+	case errors.Is(err, services.ErrPublicationUncertain):
+		return http.StatusConflict
 	case strings.Contains(msg, "not found"):
 		return http.StatusNotFound
 	case strings.Contains(msg, "idempotency key"):

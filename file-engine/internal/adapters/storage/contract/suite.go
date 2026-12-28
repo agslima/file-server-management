@@ -4,6 +4,7 @@ package contract
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"sort"
 	"strings"
@@ -11,6 +12,12 @@ import (
 
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) {
+	return 0, errors.New("injected source read failure")
+}
 
 type StorageFactory func(t *testing.T) storage.Storage
 
@@ -59,6 +66,32 @@ func RunStorageContractSuite(t *testing.T, newStorage StorageFactory) {
 		}
 		if exists {
 			t.Fatal("expected file to be removed")
+		}
+	})
+
+	t.Run("failed_atomic_write_preserves_existing_content", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		st := newStorage(t)
+		const target = "/tenants/acme/contracts/failed-write.txt"
+
+		if err := st.CreateFolder(ctx, "/tenants/acme/contracts"); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.AtomicWrite(ctx, target, strings.NewReader("original")); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.AtomicWrite(ctx, target, io.MultiReader(strings.NewReader("partial"), failingReader{})); err == nil {
+			t.Fatal("expected source failure")
+		}
+		rc, err := st.Open(ctx, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rc.Close() }()
+		b, err := io.ReadAll(rc)
+		if err != nil || string(b) != "original" {
+			t.Fatalf("original content was not preserved: %q, %v", b, err)
 		}
 	})
 

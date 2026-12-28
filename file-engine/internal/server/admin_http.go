@@ -34,7 +34,8 @@ func (h *HTTPServer) requireAdmin(w http.ResponseWriter, r *http.Request) (auth.
 }
 
 func (h *HTTPServer) handleScanDLQ(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAdmin(w, r); !ok {
+	actor, ok := h.requireAdmin(w, r)
+	if !ok {
 		return
 	}
 	if h.Uploads == nil {
@@ -54,9 +55,12 @@ func (h *HTTPServer) handleScanDLQ(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid payload", http.StatusBadRequest)
 			return
 		}
-		meta, err := h.Uploads.RetryScanDLQ(r.Context(), req.ID)
+		meta, err := h.Uploads.RetryScanDLQ(services.WithPublicationActor(r.Context(), actor.EffectiveActorID()), req.ID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusFailedDependency)
+			return
+		}
+		if h.writePendingCleanup(w, r, meta, "", requestCorrelationID(r)) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -486,6 +490,9 @@ func (h *HTTPServer) handleQuarantineRestore(w http.ResponseWriter, r *http.Requ
 	meta, err := h.Uploads.RestoreQuarantinedObject(r.Context(), authCtx.EffectiveActorID(), req.Path, req.ForceReprocess)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if h.writePendingCleanup(w, r, meta, "", requestCorrelationID(r)) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

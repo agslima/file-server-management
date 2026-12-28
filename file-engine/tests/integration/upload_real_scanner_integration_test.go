@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"log"
-	"net"
 	"os"
 	"strings"
 	"testing"
@@ -15,35 +14,11 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/observability"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
+	"github.com/agslima/file-server-management/file-engine/internal/testutil/clamav"
 )
 
 func TestUploadRealScannerIntegrationEmitsMetricsAndLogs(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen scanner: %v", err)
-	}
-	defer func() { _ = ln.Close() }()
-
-	go func() {
-		for {
-			conn, acceptErr := ln.Accept()
-			if acceptErr != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer func() { _ = c.Close() }()
-				buf := make([]byte, 1024)
-				n, _ := c.Read(buf)
-				req := string(buf[:n])
-				if strings.Contains(strings.ToLower(req), "eicar") {
-					_, _ = c.Write([]byte("/quarantine/acme/eicar.txt: Eicar-Test-Signature FOUND\x00"))
-					return
-				}
-				_, _ = c.Write([]byte("/quarantine/acme/clean.txt: OK\x00"))
-			}(conn)
-		}
-	}()
-
+	addr := clamav.StartServer(t)
 	origMetrics := observability.DefaultMetrics
 	observability.DefaultMetrics = observability.NewMetrics()
 	t.Cleanup(func() { observability.DefaultMetrics = origMetrics })
@@ -55,7 +30,7 @@ func TestUploadRealScannerIntegrationEmitsMetricsAndLogs(t *testing.T) {
 	st := localstorage.New(t.TempDir())
 	svc := services.NewUploadServiceWithLogger(
 		st,
-		adaptersecurity.NewClamAVScanner(ln.Addr().String(), time.Second),
+		adaptersecurity.NewClamAVScanner(addr, time.Second),
 		services.UploadPolicy{MaxObjectSizeBytes: 1024, TenantQuotaBytes: 10 * 1024, RequestTimeout: 2 * time.Second, RequireCleanScan: true},
 		logger.New("debug"),
 	)
