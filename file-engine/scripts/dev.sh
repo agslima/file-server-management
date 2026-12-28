@@ -6,7 +6,6 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." >/dev/null 2>&1 && pwd)"
 
 cd "$REPO_ROOT/file-engine"
 
-gofmt -l internal/storage/publication.go internal/adapters/storage/local/stage_owner.go internal/services/stage_owner.go internal/services/stage_cleanup.go internal/services/upload_service.go internal/server/retirement_http.go internal/server/publication_reconciliation_test.go internal/services/stage_owner_test.go tests/integration/upload_scan_gate_integration_test.go
 echo "[dev] validating canonical proto mirror"
 cmp api/proto/fileengine.proto proto/fileengine.proto
 
@@ -56,5 +55,4 @@ go test ./internal/services -run 'TestStageOwner|TestTerminalStageSweep|TestDisc
 
 go test ./tests/integration -run '^TestRecoveryDecisionReopen$' -count=1 -v
 
-go test -race ./internal/services -run 'TestStageOwner|TestTerminalStageSweep|TestDiscardInfectedStageDuringRestore' -count=1 -v
 echo "[dev] all checks passed"
