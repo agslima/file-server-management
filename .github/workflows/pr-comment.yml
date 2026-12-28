@@ -105,7 +105,8 @@ jobs:
           lines.extend(
               [
                   "",
-                  "## Planned verification activities",
+                  "<details>",
+                  "summary><strong>Planned verification activities</strong></summary>",
                   "",
                   "| Activity | Availability | Source / limitation |",
                   "|---|---|---|",
@@ -125,7 +126,9 @@ jobs:
           lines.extend(
               [
                   "",
-                  "## Changed paths",
+                  </details>",
+                  "",
+                  "### Changed paths",
                   "",
                   "| Status | Path | Risk | Invariants | Mapping rules |",
                   "|---|---|---|---|---|",
