@@ -181,13 +181,25 @@ func (o *ownedStage) resolve(actor, state string) error {
 }
 
 func (s *UploadService) resolveDLQStage(ctx context.Context, actor string, entry ScanDLQEntry) error {
+	if actor == "" {
+		return errReceiptMismatch
+	}
 	owner, err := s.claimStage(ctx, entry.StagePath)
+	if errors.Is(err, os.ErrNotExist) {
+		// A peer may have retired the stage. Acknowledge only the local
+		// queue entry. Absence is not evidence of successful publication.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	defer owner.release()
 	if owner.Meta.Path != entry.Path {
 		return errReceiptMismatch
+	}
+	if owner.State == stageAbandoned {
+		// Keep the original abandonment decision and its permanent retry block.
+		return nil
 	}
 	return s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
 		if err := owner.checkUnpublished(j); err != nil {

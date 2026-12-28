@@ -45,7 +45,7 @@ func (l *logAuditEmitter) EmitTaskEvent(_ context.Context, event, taskID, correl
 	if len(extra) > 0 {
 		// Shared emitters also receive raw paths and identity claims for restricted sinks.
 		metadata := make(map[string]string)
-		for _, key := range []string{"source", "transport", "action", "result", "reason", "tenant_id", "actor_id", "operation_id", "resource_sha256"} {
+		for _, key := range []string{"source", "transport", "action", "result", "outcome", "reason", "tenant_id", "actor_id", "operation_id", "resource_sha256"} {
 			if value, ok := extra[0][key]; ok {
 				metadata[key] = value
 			}

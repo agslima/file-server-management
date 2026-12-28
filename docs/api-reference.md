@@ -205,6 +205,11 @@ timestamps. An empty list cannot prove absence. Abandonment returns HTTP 200
 with `operation_id` and `state: abandoned`. Only a subsequent eligible TTL
 sweep can reclaim these bytes. See [local stage recovery](runbooks/malware-gate-operations.md#local-stage-recovery).
 
+For a verified stale DLQ entry, `DELETE /admin/v1/scan-dlq` with its `id`
+on the owning process returns 204 when the stage was abandoned or is
+already absent. This updates only the queue entry. It cannot reopen the
+stage or establish that publication or cleanup succeeded.
+
 Publication decision responses contain `operation_id`, `resolution` (`confirmed` or
 `closed_unpublished`) and `cleanup_pending`. HTTP 200 for a decision does
 not imply deletion. A repeated decision returns the recorded outcome.
