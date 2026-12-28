@@ -221,6 +221,9 @@ func TestStageOwnerRecordsFailedRemoval(t *testing.T) {
 		t.Fatal("unexpected removal", err)
 	}
 	restarted := stageService(t, root)
+	if err := restarted.RebindStagePolicy(t.Context(), reconciliationRequest(m)); err != nil {
+		t.Fatal(err)
+	}
 	items, err := restarted.InspectStages(t.Context(), m.Path)
 	if err != nil || len(items) != 1 || items[0].CleanupAttempts != 1 || len(items[0].RecentAttempts) != 1 {
 		t.Fatalf("lost attempt: %+v %v", items, err)
@@ -345,4 +348,69 @@ func TestStageOwnerTerminalDLQ(t *testing.T) {
 			assertRestartCopy(t, svc.st, m.Path, action == "restore")
 		})
 	}
+}
+
+func TestStageOwnerPolicyRebind(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	svc := stageService(t, root)
+	m := infectedStage(t, svc)
+	req := reconciliationRequest(m)
+	expireStage(t, root, m)
+	for _, p := range []GovernancePolicy{
+		{PathHolds: []string{m.Path}},
+		{Default: TenantGovernancePolicy{RetentionSeconds: 3600}},
+	} {
+		if err := svc.SetGovernancePolicy(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.RebindStagePolicy(ctx, req); err == nil {
+			t.Fatal("rebound protected stage")
+		}
+	}
+	p := GovernancePolicy{
+		Lifecycle: LifecyclePolicy{QuarantineTTLSeconds: 60},
+		Tenants:   map[string]TenantGovernancePolicy{m.TenantID: {ObjectLimit: 5}},
+	}
+	if err := svc.SetGovernancePolicy(p); err != nil {
+		t.Fatal(err)
+	}
+	sweepStage(t, svc, true, CleanupReport{Skipped: 1})
+	svc.SetGovernanceSource(GovernancePolicy{}, "other")
+	svc.CheckGovernanceDrift("operator")
+	if err := svc.RebindStagePolicy(ctx, req); err == nil {
+		t.Fatal("rebound during drift")
+	}
+	svc.SetGovernanceSource(p, "reviewed")
+	svc.CheckGovernanceDrift("operator")
+	if err := svc.RebindStagePolicy(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.InspectStages(ctx, m.Path)
+	if err != nil || len(got) != 1 || got[0].State != stageInfected || got[0].CleanupAttempts != 0 {
+		t.Fatalf("rebind changed stage: %+v %v", got, err)
+	}
+	sweepStage(t, svc, false, CleanupReport{Deleted: 1})
+}
+
+func TestStageOwnerLegacyBinding(t *testing.T) {
+	root := t.TempDir()
+	svc := stageService(t, root)
+	m := infectedStage(t, svc)
+	owner, err := svc.claimStage(t.Context(), m.StagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.PolicyHash = governancePolicyHash(svc.governance)
+	err = owner.persist()
+	owner.release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expireStage(t, root, m)
+	if err := svc.SetGovernancePolicy(GovernancePolicy{Default: TenantGovernancePolicy{ObjectLimit: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	sweepStage(t, svc, false, CleanupReport{Skipped: 1})
+	sweepStage(t, stageService(t, root), false, CleanupReport{Deleted: 1})
 }

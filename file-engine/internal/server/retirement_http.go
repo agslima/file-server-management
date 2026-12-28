@@ -109,7 +109,7 @@ func validReconciliationAction(action, operation string) bool {
 	switch action {
 	case "inspect", "inspect_stages", "stage_usage":
 		return operation == ""
-	case "confirm", "close_unpublished", "retire_unpublished", "abandon_stage":
+	case "confirm", "close_unpublished", "retire_unpublished", "abandon_stage", "rebind_stage_policy":
 		return operation != ""
 	default:
 		return false
@@ -123,6 +123,9 @@ func (h *HTTPServer) reconciliationResponse(r *http.Request, req services.Reconc
 	case "inspect_stages":
 		stages, err := h.Uploads.InspectStages(r.Context(), req.Target)
 		return map[string][]services.StageSummary{"stages": stages}, err
+	case "rebind_stage_policy":
+		err := h.Uploads.RebindStagePolicy(r.Context(), req)
+		return map[string]string{"operation_id": req.Operation, "status": "rebound"}, err
 	case "abandon_stage":
 		err := h.Uploads.AbandonStage(r.Context(), req)
 		return map[string]string{"operation_id": req.Operation, "state": "abandoned"}, err

@@ -103,7 +103,7 @@ before starting another session.
 
 If the owning process is lost during scanning, an operator can
 [inspect local stages](runbooks/malware-gate-operations.md#local-stage-recovery)
-using the authorized destination. A stage marked abandoned cannot be retried
+using the authorized destination. After an approved policy change, administrators can use `rebind_stage_policy` on a verified terminal stage. Never retry a blocked rebind automatically. A stage marked abandoned cannot be retried
 or restored. A cleanup decision is never a successful upload response.
 
 For `POST /objects/restore` through the backend, supply a File Engine admin

@@ -48,7 +48,7 @@ func (s *UploadService) newStageOwner(m UploadMetadata, key string) stageOwner {
 	m.CreatedAt = time.Now().UTC()
 	m.RetainUntil = m.CreatedAt.Add(time.Duration(policy.RetentionSeconds) * time.Second)
 	m.LegalHold = policy.LegalHold || s.pathUnderLegalHold(m.Path)
-	return stageOwner{Meta: m, PolicyHash: governancePolicyHash(s.governance), PublicationKey: key, State: stagePending}
+	return stageOwner{Meta: m, PolicyHash: s.stagePolicyHash(m), PublicationKey: key, State: stagePending}
 }
 
 func (o *ownedStage) release() {
@@ -195,7 +195,14 @@ func (s *UploadService) resolveDLQStage(ctx context.Context, actor string, entry
 		if err := owner.checkUnpublished(j); err != nil {
 			return err
 		}
-		return owner.resolve(actor, stageResolved)
+		return owner.lease.WithUnpublishedStage(ctx, owner.identity(), func() error {
+			if owner.State == stageAbandoned {
+				// A peer may have abandoned this exact stage. Preserve its
+				// decision and re-establish durability before closing the DLQ.
+				return owner.resolve(actor, stageAbandoned)
+			}
+			return owner.resolve(actor, stageResolved)
+		})
 	})
 }
 
@@ -249,11 +256,37 @@ func (s *UploadService) InspectStages(ctx context.Context, target string) ([]Sta
 	return out, ctx.Err()
 }
 
-// AbandonStage makes a pending operation eligible for the ordinary TTL
-// checks. It cannot publish, delete, release a hold or change a receipt.
+// AbandonStage never deletes bytes or changes a publication receipt.
 func (s *UploadService) AbandonStage(ctx context.Context, req ReconciliationRequest) error {
-	verifier, ok := s.publications.(storage.PublicationVerifier)
-	if !ok || req.Actor == "" || !validStageOperation(req.Operation) {
+	var meta UploadMetadata
+	err := s.withOwnedStage(ctx, req, func(o *ownedStage) error {
+		meta = o.Meta
+		return o.resolve(req.Actor, stageAbandoned)
+	})
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.finishStageDLQLocked(meta)
+	s.updateOperationalMetricsLocked()
+	return nil
+}
+
+// RebindStagePolicy requires the same authorization as abandonment. Only
+// terminal stages are eligible. Neither hold nor retry history is reset.
+func (s *UploadService) RebindStagePolicy(ctx context.Context, req ReconciliationRequest) error {
+	return s.withOwnedStage(ctx, req, func(o *ownedStage) error {
+		if o.State == stagePending || s.retirementBlocked(o.Meta, time.Now().UTC()) {
+			return errReceiptMismatch
+		}
+		o.PolicyHash = s.stagePolicyHash(o.Meta)
+		return o.persist()
+	})
+}
+
+func (s *UploadService) withOwnedStage(ctx context.Context, req ReconciliationRequest, apply func(*ownedStage) error) error {
+	if s.publications == nil || req.Actor == "" || !validStageOperation(req.Operation) {
 		return errReceiptMismatch
 	}
 	stage := path.Join(quarantinePrefix, tenantFromPath(req.Target), req.Operation+"-"+strings.TrimSpace(path.Base(req.Target)))
@@ -269,8 +302,10 @@ func (s *UploadService) AbandonStage(ctx context.Context, req ReconciliationRequ
 		if err := o.checkUnpublished(j); err != nil {
 			return err
 		}
-		return verifier.WithPublicationEvidence(ctx, o.identity(), true, func() error {
-			return o.resolve(req.Actor, stageAbandoned)
+		s.policyGate.RLock()
+		defer s.policyGate.RUnlock()
+		return o.lease.WithUnpublishedStage(ctx, o.identity(), func() error {
+			return apply(o)
 		})
 	})
 }

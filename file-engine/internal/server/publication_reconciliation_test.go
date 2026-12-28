@@ -74,6 +74,8 @@ func TestAdminPublicationReconciliation(t *testing.T) {
 	}
 	inspect := fmt.Sprintf(`{"action":"inspect","path":%q}`, target)
 	call("", inspect, http.StatusUnauthorized)
+	rebind := strings.Replace(abandon, "abandon_stage", "rebind_stage_policy", 1)
+	call(admin, rebind, http.StatusConflict)
 	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
 	emitter := h.UploadAuditor
 	h.UploadAuditor = nil
@@ -156,6 +158,15 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 	for range 2 {
 		call(admin, abandon, http.StatusOK)
 	}
+	emitter := h.UploadAuditor
+	h.UploadAuditor = nil
+	call(admin, rebind, http.StatusServiceUnavailable)
+	h.UploadAuditor = emitter
+	before := len(audit.events)
+	call(admin, rebind, http.StatusOK)
+	if len(audit.events) != before+1 || audit.events[before] != "upload.reconciliation" {
+		t.Fatal("missing rebind event")
+	}
 	restart()
 	if got := call(admin, inspect, http.StatusOK); !strings.Contains(got, "abandoned") {
 		t.Fatal(got)
@@ -170,7 +181,7 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 
 func TestAdminPublicationReconciliationDenials(t *testing.T) {
 	const target = "/tenants/acme/docs/report.txt"
-	for _, action := range []string{"inspect", "inspect_stages", "stage_usage", "confirm", "close_unpublished", "retire_unpublished", "abandon_stage"} {
+	for _, action := range []string{"inspect", "inspect_stages", "stage_usage", "confirm", "close_unpublished", "retire_unpublished", "abandon_stage", "rebind_stage_policy"} {
 		t.Run(action, func(t *testing.T) {
 			h, _, audit := pendingUploadServer(t)
 			router := h.Routes(runtime.NewServeMux())

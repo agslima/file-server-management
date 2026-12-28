@@ -59,7 +59,7 @@ An uncertain publication or a replay of a receipt closed without publication
 returns HTTP 409. The original key stays reserved. Administrative decisions
 use [PATCH on the local retirement endpoint](api-reference.md#local-publication-reconciliation).
 The existing GET inventory and POST retirement remain separate.
-The additive `inspect_stages` and `abandon_stage` actions use that same
+The additive `inspect_stages`, `abandon_stage` and `rebind_stage_policy` actions use that same
 administrative PATCH endpoint. They do not restore upload sessions or
 change public upload response fields. Manual scan DLQ resolution can
 return 409 if local stage ownership cannot be established.
