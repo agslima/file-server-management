@@ -133,7 +133,7 @@ jobs:
                   "",
                   "| Status | Path | Risk | Invariants | Mapping rules |",
                   "|---|---|---|---|---|",
-                  ""</details>",
+                  "</details>",
               ]
           )
           # Reserve room for the omission notice and advisory on large PRs.
