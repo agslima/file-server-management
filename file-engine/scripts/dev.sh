@@ -6,6 +6,7 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." >/dev/null 2>&1 && pwd)"
 
 cd "$REPO_ROOT/file-engine"
 
+gofmt -l internal/adapters/storage/local/generation.go internal/services/{publication,publication_reconciliation,publication_reconciliation_test,stage_owner,recovery_decision_test}.go
 echo "[dev] validating canonical proto mirror"
 cmp api/proto/fileengine.proto proto/fileengine.proto
 
