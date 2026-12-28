@@ -12,6 +12,7 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
 	localstorage "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/authz"
 	"github.com/agslima/file-server-management/file-engine/internal/handlers"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
@@ -390,5 +391,35 @@ func TestDownloadMembershipBeforeOpen(t *testing.T) {
 				t.Fatalf("%s: rejected download opened storage or sent data", tc.path)
 			}
 		})
+	}
+}
+
+func TestRoutePolicyUnmappedRPCs(t *testing.T) {
+	const unknown = "/fileengine.FileEngine/Unclassified"
+	store := auth.NewInMemoryACLStore()
+	ctx := auth.WithAuthContext(t.Context(), auth.AuthContext{UserID: "alice", Roles: []string{"admin"}})
+	req := &pb.ListObjectsRequest{Prefix: "/tenants/acme/docs"}
+	if !auth.CanAccess(ctx, auth.AuthContext{UserID: "alice", Roles: []string{"admin"}}, req.Prefix, auth.PermList, store) {
+		t.Fatal("fixture requires an otherwise allowed request")
+	}
+	_, err := authz.GRPCAuthZInterceptor(store)(ctx, req, &grpc.UnaryServerInfo{FullMethod: unknown}, func(context.Context, any) (any, error) {
+		t.Fatal("unclassified unary method dispatched")
+		return nil, nil
+	})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unmapped unary method: %v", err)
+	}
+	for _, info := range []*grpc.StreamServerInfo{
+		{FullMethod: unknown, IsServerStream: true},
+		{FullMethod: pb.FileEngine_ListObjects_FullMethodName, IsServerStream: true},
+		{FullMethod: pb.FileEngine_DownloadObject_FullMethodName, IsClientStream: true},
+	} {
+		err := authz.GRPCAuthZStreamInterceptor(store)(nil, &downloadCaptureStream{ctx: ctx}, info, func(any, grpc.ServerStream) error {
+			t.Fatal("unclassified or incompatible stream dispatched")
+			return nil
+		})
+		if status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("%+v: %v", info, err)
+		}
 	}
 }

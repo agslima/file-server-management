@@ -176,20 +176,37 @@ func (h *HTTPServer) Start() error {
 
 // Routes mounts the File Engine endpoints alongside the supplied gateway.
 func (h *HTTPServer) Routes(mux *runtime.ServeMux) http.Handler {
-	root := http.NewServeMux()
-	root.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
+	root := h.directRoutes()
+	gateway := auth.HTTPAuthMiddleware(h.Verifier, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// ServeMux also matches HEAD for GET. Do not let the gateway reinterpret
+		// the admitted verb or split an escaped slash into extra path segments.
+		if r.Method == http.MethodHead || r.Header.Get("X-HTTP-Method-Override") != "" || strings.Contains(r.PathValue("task_id"), "/") {
+			http.NotFound(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	for pattern := range gatewayRPC {
+		root.mux.Handle(pattern, gateway)
+	}
+	return h.instrumentHTTP(root.mux)
+}
+
+func (h *HTTPServer) directRoutes() *routeMux {
+	root := &routeMux{mux: http.NewServeMux(), classes: make(map[string]routeClass)}
+	root.HandleFunc("/metrics", publicRoute, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = w.Write([]byte(observability.DefaultMetrics.SnapshotPrometheus()))
 	})
-	root.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+	root.HandleFunc("/healthz", publicRoute, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	root.HandleFunc("/readyz", h.handleReadyz)
-	root.HandleFunc("/v1/objects:download", h.handleDownload)
-	root.HandleFunc("/v1/objects:upload", h.handleUpload)
-	root.HandleFunc("/v1/uploads:initiate", h.handleUploadInitiate)
-	root.HandleFunc("/v1/uploads/", func(w http.ResponseWriter, r *http.Request) {
+	root.HandleFunc("/readyz", publicRoute, h.handleReadyz)
+	root.HandleFunc("/v1/objects:download", tenantRoute, h.handleDownload)
+	root.HandleFunc("/v1/objects:upload", tenantRoute, h.handleUpload)
+	root.HandleFunc("/v1/uploads:initiate", tenantRoute, h.handleUploadInitiate)
+	root.HandleFunc("/v1/uploads/", tenantRoute, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, ":chunk") {
 			h.handleUploadChunk(w, r)
 			return
@@ -200,29 +217,27 @@ func (h *HTTPServer) Routes(mux *runtime.ServeMux) http.Handler {
 		}
 		h.writeUploadError(w, r, http.StatusNotFound, "not_found", "upload endpoint not found", "")
 	})
-	root.HandleFunc("/v1/uploads/complete", h.handleUploadComplete)
-	root.HandleFunc("/admin/v1/tenants", h.handleAdminTenants)
-	root.HandleFunc("/admin/v1/users", h.handleAdminUsers)
-	root.HandleFunc("/admin/v1/memberships", h.handleAdminMemberships)
-	root.HandleFunc("/admin/v1/roles", h.handleAdminRoles)
-	root.HandleFunc("/admin/v1/access-review", h.handleAccessReview)
-	root.HandleFunc("/admin/v1/scan-dlq", h.handleScanDLQ)
-	root.HandleFunc("/admin/v1/upload-retirements", h.handleUploadRetirements)
-	root.HandleFunc("/admin/v1/quarantine:cleanup", h.handleQuarantineCleanup)
-	root.HandleFunc("/admin/v1/quarantine:restore", h.handleQuarantineRestore)
-	root.HandleFunc("/admin/v1/lifecycle:cleanup", h.handleLifecycleCleanup)
-	root.HandleFunc("/admin/v1/governance:delete", h.handleGovernanceDelete)
-	root.HandleFunc("/v1/objects:move", h.handleObjectMove)
-	root.HandleFunc("/v1/objects:delete", h.handleObjectDelete)
-	root.HandleFunc("/admin/v1/governance:effective", h.handleGovernanceEffective)
-	root.HandleFunc("/admin/v1/governance:drift-check", h.handleGovernanceDriftCheck)
-	root.HandleFunc("/admin/v1/governance:policy", h.handleGovernancePolicyUpdate)
-	root.HandleFunc("/admin/tenants/", h.handleTenantEvidence)
-	root.HandleFunc("/admin/v1/cost:tenants", h.handleTenantCostReport)
-	root.HandleFunc("/admin/v1/integrity:verify", h.handleIntegrityVerify)
-	root.Handle("/", auth.HTTPAuthMiddleware(h.Verifier, mux))
-
-	return h.instrumentHTTP(root)
+	root.HandleFunc("/v1/uploads/complete", tenantRoute, h.handleUploadComplete)
+	root.HandleFunc("/admin/v1/tenants", adminRoute, h.handleAdminTenants)
+	root.HandleFunc("/admin/v1/users", adminRoute, h.handleAdminUsers)
+	root.HandleFunc("/admin/v1/memberships", adminRoute, h.handleAdminMemberships)
+	root.HandleFunc("/admin/v1/roles", adminRoute, h.handleAdminRoles)
+	root.HandleFunc("/admin/v1/access-review", adminRoute, h.handleAccessReview)
+	root.HandleFunc("/admin/v1/scan-dlq", adminRoute, h.handleScanDLQ)
+	root.HandleFunc("/admin/v1/upload-retirements", adminRoute, h.handleUploadRetirements)
+	root.HandleFunc("/admin/v1/quarantine:cleanup", adminRoute, h.handleQuarantineCleanup)
+	root.HandleFunc("/admin/v1/quarantine:restore", adminRoute, h.handleQuarantineRestore)
+	root.HandleFunc("/admin/v1/lifecycle:cleanup", adminRoute, h.handleLifecycleCleanup)
+	root.HandleFunc("/admin/v1/governance:delete", adminRoute, h.handleGovernanceDelete)
+	root.HandleFunc("/v1/objects:move", adminRoute, h.handleObjectMove)
+	root.HandleFunc("/v1/objects:delete", adminRoute, h.handleObjectDelete)
+	root.HandleFunc("/admin/v1/governance:effective", adminRoute, h.handleGovernanceEffective)
+	root.HandleFunc("/admin/v1/governance:drift-check", adminRoute, h.handleGovernanceDriftCheck)
+	root.HandleFunc("/admin/v1/governance:policy", adminRoute, h.handleGovernancePolicyUpdate)
+	root.HandleFunc("/admin/tenants/", adminRoute, h.handleTenantEvidence)
+	root.HandleFunc("/admin/v1/cost:tenants", adminRoute, h.handleTenantCostReport)
+	root.HandleFunc("/admin/v1/integrity:verify", adminRoute, h.handleIntegrityVerify)
+	return root
 }
 
 func (h *HTTPServer) instrumentHTTP(next http.Handler) http.Handler {

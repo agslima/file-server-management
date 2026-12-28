@@ -47,3 +47,24 @@ func TestHTTPAuthMiddleware(t *testing.T) {
 		t.Fatalf("expected 200, got %d", rr.Code)
 	}
 }
+
+func TestRoutePolicyGatewayRequiresBearer(t *testing.T) {
+	verifier, err := NewJWTVerifier("test-secret", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := HTTPAuthMiddleware(verifier, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("unverified gateway request dispatched")
+	}))
+	for _, bearer := range []string{"", "Bearer invalid"} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/tasks/id", http.NoBody)
+		req.Header.Set("Authorization", bearer)
+		req.Header.Set("X-Tenant-Id", "acme")
+		req.Header.Set("X-User-Id", "alice")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401, got %d", rec.Code)
+		}
+	}
+}

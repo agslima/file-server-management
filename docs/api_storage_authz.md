@@ -8,16 +8,44 @@ This increment wires the **same storage backend** (Local / S3 / GCS) into the AP
 - gRPC interceptor enforces method -> permission mapping and extracts the target path from each request
 - Storage operations use `storage.Storage` (same factory config as the worker)
 
-## Enforced Permissions
+## Authorization inventory (CL-083)
 
-Mapping lives in `internal/authz/method_map.go`.
+The File Engine classifies each direct HTTP registration in `HTTPServer.directRoutes`.
+The class is a registration requirement. The named handlers retain responsibility
+for authentication, resource decisions, audit and response envelopes.
 
-Example:
+| Direct HTTP class | Registered paths | Enforcement |
+| --- | --- | --- |
+| Public | `/healthz`, `/readyz`, `/metrics` | Explicit allowlist. Deployment controls still determine network exposure. |
+| Tenant | `/v1/objects:download`, `/v1/objects:upload`, `/v1/uploads:initiate`, `/v1/uploads/` (chunk and complete), `/v1/uploads/complete` | Bearer, resolved tenant membership and path read or write permission. Session requests resolve the stored target. |
+| Admin | All current `/admin/v1/` registrations, `/admin/tenants/`, `/v1/objects:move`, `/v1/objects:delete` | Handler requires admin or iam-admin. The URL prefix does not grant privileges. |
 
-- `ListObjects` -> `list`
-- `UploadObject` -> `write`
-- `DownloadObject` -> `read`
-- `CreateFolder` -> `write`
+See the [generated endpoint list](generated/endpoint-inventory.md) for the
+individual patterns. Unclassified direct registrations fail during router
+construction. Only the following two explicit gateway bindings pass through
+bearer middleware to the corresponding gRPC checks.
+
+| RPC | Scope | Permission | Gateway |
+| --- | --- | --- | --- |
+| CreateFolder | Tenant | Write | POST /v1/folders |
+| ListObjects | Tenant | List | None |
+| DownloadObject | Tenant, server stream | Read | None |
+| UploadObject | Tenant | Write | None |
+| GetTaskStatus | Authenticated, root ACL/RBAC | Read | GET /v1/tasks/{task_id} |
+| GetTask | Authenticated, unimplemented | Read | None |
+| InitiateUpload, CompleteUpload | Authenticated, unimplemented | Write | None |
+
+Task ownership is outside this inventory. Direct HTTP uploads are separate
+from the unimplemented RPCs. Missing identity returns Unauthenticated. An
+authenticated call reaching either authorization interceptor without a valid
+policy for that dispatch type returns PermissionDenied before the handler.
+An RPC absent from the registered service may instead be rejected by gRPC
+itself as Unimplemented.
+
+When adding a route, update the declaration and denial fixtures together.
+For protobuf changes, regenerate artifacts, review the permission and path
+extractor, and explicitly approve any new gateway binding. Client streaming
+requires a separate authorization design.
 
 ## Path extraction
 

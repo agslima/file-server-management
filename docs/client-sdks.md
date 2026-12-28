@@ -1,5 +1,12 @@
 # Client SDKs (Thin)
 
+## Gateway dispatch
+
+Use POST /v1/folders and GET /v1/tasks/{task_id} with a bearer token.
+Send one task ID path segment and the actual HTTP method. A 404 or 405 on
+an unknown binding calls for checking the route and verb before retrying.
+See the [File Engine route inventory](api_storage_authz.md#authorization-inventory-cl-083).
+
 ## Direct HTTP download callers
 
 For `GET /v1/objects:download?path=/tenants/acme/docs/report`, use a bearer
