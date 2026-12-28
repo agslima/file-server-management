@@ -28,6 +28,7 @@ import (
 const quarantinePrefix = "/quarantine"
 
 type UploadPolicy struct {
+	StageLimits        storage.StageLimits
 	MaxObjectSizeBytes int64
 	TenantQuotaBytes   int64
 	TenantObjectLimit  int64
@@ -40,22 +41,21 @@ type UploadPolicy struct {
 const PublishedCleanupPending = "published_cleanup_pending"
 
 type UploadMetadata struct {
-	terminalQuarantine bool
-	OperationID        string
-	CleanupPending     bool
-	Replayed           bool `json:"-"`
-	TenantID           string
-	Path               string
-	StagePath          string
-	Size               int64
-	Checksum           string
-	ScanStatus         ports.MalwareScanStatus
-	ScannedBy          string
-	StorageClass       string
-	CreatedAt          time.Time
-	RetainUntil        time.Time
-	LegalHold          bool
-	ArchivedAt         time.Time
+	OperationID    string
+	CleanupPending bool
+	Replayed       bool `json:"-"`
+	TenantID       string
+	Path           string
+	StagePath      string
+	Size           int64
+	Checksum       string
+	ScanStatus     ports.MalwareScanStatus
+	ScannedBy      string
+	StorageClass   string
+	CreatedAt      time.Time
+	RetainUntil    time.Time
+	LegalHold      bool
+	ArchivedAt     time.Time
 }
 
 type ScanDLQEntry struct {
@@ -88,6 +88,8 @@ type IntegrityReport struct {
 }
 
 type UploadService struct {
+	buffers      map[string]bufferUsage
+	bufferTotal  bufferUsage
 	publications storage.PublicationStore
 	st           storage.Storage
 	scanner      ports.MalwareScanner
@@ -115,12 +117,14 @@ type UploadService struct {
 }
 
 type resumableUpload struct {
+	Actor      string
 	TargetPath string
 	Buffer     bytes.Buffer
 	Offset     int64
 }
 
 type idempotencyRecord struct {
+	Session    string
 	Path       string
 	Meta       UploadMetadata
 	ErrMessage string
@@ -150,8 +154,12 @@ func NewUploadServiceWithLogger(st storage.Storage, scanner ports.MalwareScanner
 	if policy.ScanRetryBackoff <= 0 {
 		policy.ScanRetryBackoff = 200 * time.Millisecond
 	}
+	if policy.StageLimits == (storage.StageLimits{}) {
+		policy.StageLimits = storage.DefaultStageLimits()
+	}
 	return &UploadService{
-		st: st, scanner: scanner, policy: policy, log: logg,
+		buffers: make(map[string]bufferUsage),
+		st:      st, scanner: scanner, policy: policy, log: logg,
 		committing: make(map[string]chan struct{}),
 		metadata:   map[string]UploadMetadata{}, idempotency: map[string]idempotencyRecord{}, initIdempotency: map[string]initIdempotencyRecord{}, dlq: map[string]ScanDLQEntry{}, resumable: map[string]*resumableUpload{},
 		rateByTenant: map[string]tenantRateWindow{},
@@ -163,10 +171,15 @@ func NewUploadServiceWithLogger(st storage.Storage, scanner ports.MalwareScanner
 }
 
 func (s *UploadService) StartResumableUpload(targetPath, idempotencyKey string) (string, error) {
+	return s.StartResumableUploadForActor(targetPath, idempotencyKey, "")
+}
+
+func (s *UploadService) StartResumableUploadForActor(targetPath, idempotencyKey, actor string) (string, error) {
 	normalized, err := security.NormalizeTenantPath(targetPath)
 	if err != nil {
 		return "", err
 	}
+	idempotencyKey = scopedKey("init", tenantFromPath(normalized), actor, idempotencyKey)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if idempotencyKey != "" {
@@ -190,7 +203,10 @@ func (s *UploadService) StartResumableUpload(targetPath, idempotencyKey string) 
 			return "", err
 		}
 	}
-	s.resumable[id] = &resumableUpload{TargetPath: normalized}
+	if err := s.reserveBufferLocked(tenantFromPath(normalized), 0, 1); err != nil {
+		return "", err
+	}
+	s.resumable[id] = &resumableUpload{TargetPath: normalized, Actor: actor}
 	if idempotencyKey != "" {
 		s.initIdempotency[idempotencyKey] = initIdempotencyRecord{Path: normalized, SessionID: id}
 	}
@@ -208,9 +224,12 @@ func newResumableSessionID() (string, error) {
 func (s *UploadService) ResolveResumablePath(ctx context.Context, sessionID, idempotencyKey string) (string, error) {
 	s.mu.RLock()
 	session, active := s.resumable[sessionID]
-	existing, cached := s.idempotency[idempotencyKey]
+	existing, cached := s.idempotency[scopedKey("session", sessionID, publicationActor(ctx), idempotencyKey)]
 	s.mu.RUnlock()
 	if active {
+		if session.Actor != "" && session.Actor != publicationActor(ctx) {
+			return "", errReceiptMismatch
+		}
 		return session.TargetPath, nil
 	}
 	if idempotencyKey != "" && cached {
@@ -229,6 +248,13 @@ func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte)
 	if offset != r.Offset {
 		return errors.New("invalid chunk offset")
 	}
+	size := int64(len(data))
+	if limit := s.policy.MaxObjectSizeBytes; limit > 0 && size > limit-r.Offset {
+		return errors.New("max object size exceeded")
+	}
+	if err := s.reserveBufferLocked(tenantFromPath(r.TargetPath), size, 0); err != nil {
+		return err
+	}
 	n, err := r.Buffer.Write(data)
 	r.Offset += int64(n)
 	return err
@@ -236,26 +262,29 @@ func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte)
 
 func (s *UploadService) FinalizeResumableUpload(ctx context.Context, sessionID, idempotencyKey string) (UploadMetadata, error) {
 	ctx = context.WithValue(ctx, publicationSessionKey{}, sessionID)
-	if meta, found, err := s.replayRecorded(ctx, "", idempotencyKey); found {
-		return meta, err
-	}
 	s.mu.Lock()
 	r, ok := s.resumable[sessionID]
 	if !ok {
-		if idempotencyKey != "" {
-			if existing, found := s.idempotency[idempotencyKey]; found {
-				s.mu.Unlock()
-				if existing.ErrMessage != "" {
-					return existing.Meta, errors.New(existing.ErrMessage)
-				}
-				existing.Meta.Replayed = true
-				return existing.Meta, nil
-			}
-		}
 		s.mu.Unlock()
-		return UploadMetadata{}, errors.New("resumable session not found")
+		target, err := s.ResolveResumablePath(ctx, sessionID, idempotencyKey)
+		if err != nil {
+			return UploadMetadata{}, err
+		}
+		keys := requestKeys(ctx, target, idempotencyKey)
+		if meta, found, err := s.replayRecorded(ctx, target, keys); found {
+			return meta, err
+		}
+		if meta, found, err := s.replayUpload(target, keys); found {
+			return meta, err
+		}
+		return UploadMetadata{}, errReceiptMismatch
 	}
-	payload := append([]byte(nil), r.Buffer.Bytes()...)
+	if r.Actor != "" && r.Actor != publicationActor(ctx) {
+		s.mu.Unlock()
+		return UploadMetadata{}, errReceiptMismatch
+	}
+	payload := r.Buffer.Bytes()
+	defer s.releaseBuffer(tenantFromPath(r.TargetPath), r.Offset)
 	target := r.TargetPath
 	delete(s.resumable, sessionID)
 	s.mu.Unlock()
@@ -445,17 +474,18 @@ func (s *UploadService) UploadStream(ctx context.Context, targetPath string, con
 		return UploadMetadata{}, fmt.Errorf("normalize tenant path %q: %w", targetPath, err)
 	}
 
-	if s.publications != nil && idempotencyKey != "" {
-		unlock, err := s.beginCommit(ctx, receiptKey(idempotencyKey, ""))
+	keys := requestKeys(ctx, normalized, idempotencyKey)
+	if keys.current != "" {
+		unlock, err := s.beginCommit(ctx, keys.current)
 		if err != nil {
 			return UploadMetadata{}, err
 		}
 		defer unlock()
-		if meta, found, err := s.replayRecorded(ctx, normalized, idempotencyKey); found {
+		if meta, found, err := s.replayRecorded(ctx, normalized, keys); found {
 			return meta, err
 		}
 	}
-	if meta, found, err := s.replayUpload(normalized, idempotencyKey); found {
+	if meta, found, err := s.replayUpload(normalized, keys); found {
 		return meta, err
 	}
 
@@ -470,10 +500,12 @@ func (s *UploadService) UploadStream(ctx context.Context, targetPath string, con
 
 	tctx, cancel := context.WithTimeout(ctx, s.policy.RequestTimeout)
 	defer cancel()
-	meta, err := s.stageUpload(tctx, tenantID, normalized, content, policy.QuotaBytes)
+	stage, err := s.stageUpload(tctx, tenantID, normalized, content, policy.QuotaBytes, keys.current)
 	if err != nil {
 		return UploadMetadata{}, err
 	}
+	defer stage.release()
+	meta := stage.Meta
 	snapshot, snapshotErr := s.snapshotStagedContent(tctx, meta)
 	if snapshot != nil {
 		defer closeScanSnapshot(snapshot)
@@ -497,26 +529,32 @@ func (s *UploadService) UploadStream(ctx context.Context, targetPath string, con
 	meta.LegalHold = policy.LegalHold || s.pathUnderLegalHold(normalized)
 	s.mu.RUnlock()
 	if quarantine {
-		meta.terminalQuarantine = meta.ScanStatus == ports.MalwareStatusInfected
+		infected := meta.ScanStatus == ports.MalwareStatusInfected
 		meta.ScanStatus = ports.MalwareStatusQuarantined
-		return meta, s.recordQuarantine(meta, idempotencyKey, attempts, scanErr)
+		if err := stage.quarantine(meta, infected); err != nil {
+			return meta, fmt.Errorf("persist quarantine ownership: %w", err)
+		}
+		return meta, s.recordQuarantine(meta, keys, attempts, scanErr)
 	}
 	if err := s.publishSnapshot(tctx, &meta, snapshot, idempotencyKey); err != nil {
 		return UploadMetadata{}, err
 	}
-	s.storeMeta(meta, idempotencyKey, "")
+	s.storeMeta(meta, keys, "")
 	return meta, nil
 }
 
-func (s *UploadService) replayUpload(normalized, key string) (UploadMetadata, bool, error) {
-	if key == "" {
+func (s *UploadService) replayUpload(normalized string, keys uploadKeys) (UploadMetadata, bool, error) {
+	if keys.current == "" {
 		return UploadMetadata{}, false, nil
 	}
 	s.mu.RLock()
-	r, found := s.idempotency[key]
+	r, found := s.idempotency[keys.current]
 	s.mu.RUnlock()
 	if !found {
 		return UploadMetadata{}, false, nil
+	}
+	if r.Session != keys.session {
+		return UploadMetadata{}, true, errReceiptMismatch
 	}
 	if r.Path != normalized {
 		return UploadMetadata{}, true, errors.New("idempotency key already used for a different target path")
@@ -567,48 +605,68 @@ func (s *UploadService) checkUploadLimits(tenantID, normalized string, tenantPol
 	return nil
 }
 
-func (s *UploadService) stageUpload(ctx context.Context, tenantID, normalized string, content io.Reader, quotaBytes int64) (UploadMetadata, error) {
-	stageName := strings.TrimSpace(path.Base(normalized))
-	if stageName == "" || stageName == "." || stageName == "/" {
-		stageName = "upload.bin"
-	}
+func (s *UploadService) stageUpload(ctx context.Context, tenantID, normalized string, content io.Reader, quotaBytes int64, key string) (*ownedStage, error) {
 	stageID, err := newResumableSessionID()
 	if err != nil {
-		return UploadMetadata{}, fmt.Errorf("generate staged object identity: %w", err)
+		return nil, fmt.Errorf("generate staged object identity: %w", err)
 	}
-	stagePath := path.Join(quarantinePrefix, tenantID, stageID+"-"+stageName)
+	stagePath := path.Join(quarantinePrefix, tenantID, stageID+"-"+strings.TrimSpace(path.Base(normalized)))
 	h := sha256.New()
 	cr := &countingReader{r: content}
 	tr := io.TeeReader(cr, h)
-
+	stage := &ownedStage{}
+	describe := func() error {
+		if err := s.checkStageSize(tenantID, normalized, quotaBytes, cr.n); err != nil {
+			return err
+		}
+		stage.stageOwner = s.newStageOwner(UploadMetadata{
+			OperationID: stageID, TenantID: tenantID, Path: normalized, StagePath: stagePath,
+			Size: cr.n, Checksum: hex.EncodeToString(h.Sum(nil)), StorageClass: "standard",
+			ScanStatus: ports.MalwareStatusUnknown,
+		}, key)
+		return nil
+	}
 	if s.publications != nil {
-		err = s.publications.WriteGeneration(ctx, stagePath, tr, "stage:"+stageID)
-	} else {
-		err = s.st.AtomicWrite(ctx, stagePath, tr)
+		store, ok := s.publications.(storage.StageOwnerStore)
+		if !ok {
+			return nil, errors.New("publication store lacks stage ownership")
+		}
+		stage.lease, err = store.WriteOwnedStage(ctx, stagePath, tr, stageID, func() ([]byte, error) {
+			if err := describe(); err != nil {
+				return nil, err
+			}
+			return json.Marshal(stage.stageOwner)
+		})
+	} else if err = s.st.AtomicWrite(ctx, stagePath, tr); err == nil {
+		if err = describe(); err != nil {
+			_ = s.st.Delete(ctx, stagePath)
+		}
 	}
 	if err != nil {
-		return UploadMetadata{}, fmt.Errorf("write staged object %q: %w", stagePath, err)
+		if errors.Is(err, storage.ErrStageCapacity) {
+			observability.DefaultMetrics.IncRateLimitBlock("upload", "stage_capacity")
+			return nil, storage.ErrStageCapacity
+		}
+		return nil, fmt.Errorf("write staged object %q: %w", stagePath, err)
 	}
-	if s.policy.MaxObjectSizeBytes > 0 && cr.n > s.policy.MaxObjectSizeBytes {
-		_ = s.st.Delete(ctx, stagePath)
-		return UploadMetadata{}, errors.New("max object size exceeded")
+	return stage, nil
+}
+
+func (s *UploadService) checkStageSize(tenantID, normalized string, quotaBytes, size int64) error {
+	if s.policy.MaxObjectSizeBytes > 0 && size > s.policy.MaxObjectSizeBytes {
+		return errors.New("max object size exceeded")
 	}
 	if quotaBytes > 0 {
 		used, _ := s.tenantUsage(tenantID)
-		if used+cr.n > quotaBytes {
-			_ = s.st.Delete(ctx, stagePath)
+		if used+size > quotaBytes {
 			s.mu.Lock()
 			s.appendGovernanceEventLocked("system", tenantID, "upload", normalized, "deny", "quota_bytes")
 			s.mu.Unlock()
-			return UploadMetadata{}, errors.New("tenant quota exceeded")
+			return errors.New("tenant quota exceeded")
 		}
 	}
 
-	return UploadMetadata{
-		OperationID: stageID, TenantID: tenantID, Path: normalized, StagePath: stagePath,
-		Size: cr.n, Checksum: hex.EncodeToString(h.Sum(nil)), StorageClass: "standard",
-		ScanStatus: ports.MalwareStatusUnknown,
-	}, nil
+	return nil
 }
 
 func (s *UploadService) scanStagedUpload(ctx context.Context, meta *UploadMetadata, snapshot *os.File, snapshotErr error) (int, string) {
@@ -642,7 +700,7 @@ func (s *UploadService) scanStagedUpload(ctx context.Context, meta *UploadMetada
 	return attempts, message
 }
 
-func (s *UploadService) recordQuarantine(meta UploadMetadata, idempotencyKey string, attempts int, scanErr string) error {
+func (s *UploadService) recordQuarantine(meta UploadMetadata, keys uploadKeys, attempts int, scanErr string) error {
 	const blocked = "malware scan gate blocked commit"
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -650,9 +708,7 @@ func (s *UploadService) recordQuarantine(meta UploadMetadata, idempotencyKey str
 		s.enqueueScanDLQLocked(meta, "scanner_error", attempts, scanErr)
 	}
 	s.metadata[meta.Path] = meta
-	if idempotencyKey != "" {
-		s.idempotency[idempotencyKey] = idempotencyRecord{Path: meta.Path, Meta: meta, ErrMessage: blocked}
-	}
+	s.cacheReplayLocked(keys, meta, blocked)
 	s.updateOperationalMetricsLocked()
 	return errors.New(blocked)
 }
@@ -675,6 +731,12 @@ func (s *UploadService) snapshotStagedContent(ctx context.Context, meta UploadMe
 	snapshot, err := os.CreateTemp("", "fsm-scan-*")
 	if err != nil {
 		return nil, fmt.Errorf("create scan snapshot: %w", err)
+	}
+	// Both consumers use this descriptor. Unlink before copying any bytes
+	// so an interrupted scan cannot leave a named payload behind.
+	if err := os.Remove(snapshot.Name()); err != nil {
+		closeScanSnapshot(snapshot)
+		return nil, fmt.Errorf("unlink private scan snapshot: %w", err)
 	}
 	h := sha256.New()
 	if _, err := io.CopyN(io.MultiWriter(snapshot, h), source, meta.Size); err != nil {
@@ -700,7 +762,6 @@ func (s *UploadService) snapshotStagedContent(ctx context.Context, meta UploadMe
 
 func closeScanSnapshot(snapshot *os.File) {
 	_ = snapshot.Close()
-	_ = os.Remove(snapshot.Name())
 }
 
 // publishSnapshot writes the same verified snapshot, never a second read of
@@ -709,7 +770,6 @@ func (s *UploadService) publishSnapshot(ctx context.Context, meta *UploadMetadat
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	meta.terminalQuarantine = false
 	body := io.NewSectionReader(snapshot, 0, meta.Size)
 	if s.publications != nil {
 		return s.publishRecorded(ctx, meta, body, key)
@@ -807,13 +867,11 @@ func (s *UploadService) tenantUsage(tenantID string) (int64, int64) {
 	return total, count
 }
 
-func (s *UploadService) storeMeta(m UploadMetadata, idempotencyKey, errMessage string) {
+func (s *UploadService) storeMeta(m UploadMetadata, keys uploadKeys, errMessage string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.metadata[m.Path] = m
-	if idempotencyKey != "" {
-		s.idempotency[idempotencyKey] = idempotencyRecord{Path: m.Path, Meta: m, ErrMessage: errMessage}
-	}
+	s.cacheReplayLocked(keys, m, errMessage)
 	s.updateOperationalMetricsLocked()
 }
 
@@ -882,6 +940,11 @@ func (s *UploadService) RetryScanDLQ(ctx context.Context, id string) (UploadMeta
 		return UploadMetadata{}, pinErr
 	}
 	defer unpin()
+	stage, pinErr := s.pinRescan(tctx, original)
+	if pinErr != nil {
+		return UploadMetadata{}, pinErr
+	}
+	defer stage.release()
 	snapshot, scanErr := s.snapshotStagedContent(tctx, original)
 	var result ports.MalwareScanResult
 	attempts := 0
@@ -942,37 +1005,42 @@ func (s *UploadService) finishScanRetry(id string, meta UploadMetadata, attempts
 // Preserve lifecycle changes made while publishing under the path reservation.
 func (s *UploadService) recordRescanLocked(meta UploadMetadata) UploadMetadata {
 	current := s.metadata[meta.Path]
-	current.terminalQuarantine = false
 	current.CleanupPending = meta.CleanupPending
 	current.ScanStatus, current.ScannedBy = meta.ScanStatus, meta.ScannedBy
 	s.metadata[meta.Path] = current
 	return current
 }
 
-func (s *UploadService) ResolveScanDLQ(id string) bool {
+func (s *UploadService) ResolveScanDLQ(ctx context.Context, actor, id string) (bool, error) {
+	s.mu.RLock()
+	entry, ok := s.dlq[id]
+	s.mu.RUnlock()
+	if !ok || entry.Resolved {
+		return ok, nil
+	}
+	release, err := s.beginCommit(ctx, entry.Path, entry.StagePath)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	s.mu.RLock()
+	entry = s.dlq[id]
+	s.mu.RUnlock()
+	if entry.Resolved {
+		return true, nil
+	}
+	if s.publications != nil {
+		if err := s.resolveDLQStage(ctx, actor, entry); err != nil {
+			return false, err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for {
-		e, ok := s.dlq[id]
-		if !ok || e.Resolved {
-			return ok
-		}
-		if pending := s.committing[e.Path]; pending != nil {
-			s.mu.Unlock()
-			<-pending
-			s.mu.Lock()
-			continue
-		}
-		e.Resolved = true
-		e.ResolvedAt = time.Now().UTC()
-		s.dlq[id] = e
-		if m, ok := s.metadata[e.Path]; ok && m.StagePath == e.StagePath && m.ScanStatus == ports.MalwareStatusQuarantined {
-			m.terminalQuarantine = true
-			s.metadata[e.Path] = m
-		}
-		s.updateOperationalMetricsLocked()
-		return true
-	}
+	entry.Resolved = true
+	entry.ResolvedAt = time.Now().UTC()
+	s.dlq[id] = entry
+	s.updateOperationalMetricsLocked()
+	return true, nil
 }
 
 func (s *UploadService) CleanupQuarantine(ctx context.Context, ttl time.Duration) (CleanupReport, error) {
@@ -1062,6 +1130,11 @@ func (s *UploadService) RestoreQuarantinedObject(ctx context.Context, actorID, o
 		return UploadMetadata{}, pinErr
 	}
 	defer unpin()
+	stage, pinErr := s.pinRescan(tctx, meta)
+	if pinErr != nil {
+		return UploadMetadata{}, pinErr
+	}
+	defer stage.release()
 	snapshot, err := s.snapshotStagedContent(tctx, meta)
 	if err != nil {
 		return deny("scan_error", fmt.Errorf("snapshot %q: %w", meta.StagePath, err))
@@ -1289,7 +1362,7 @@ func (s *UploadService) cleanupPrefix(ctx context.Context, prefix string, ttl ti
 		if obj.IsDir {
 			continue
 		}
-		if s.cleanupExpiredObject(ctx, obj, prefix, cutoff, targets) {
+		if s.cleanupExpiredObject(ctx, obj, prefix, cutoff) {
 			report.Deleted++
 		} else {
 			report.Skipped++
@@ -1298,7 +1371,7 @@ func (s *UploadService) cleanupPrefix(ctx context.Context, prefix string, ttl ti
 	return report, nil
 }
 
-func (s *UploadService) cleanupExpiredObject(ctx context.Context, obj storage.ObjectInfo, prefix string, cutoff time.Time, targets map[string]string) bool {
+func (s *UploadService) cleanupExpiredObject(ctx context.Context, obj storage.ObjectInfo, prefix string, cutoff time.Time) bool {
 	if !strings.HasPrefix(obj.Path, prefix+"/") {
 		return false
 	}
@@ -1310,7 +1383,7 @@ func (s *UploadService) cleanupExpiredObject(ctx context.Context, obj storage.Ob
 		return false
 	}
 	if managedStage(obj.Path) {
-		return s.discardTerminalStage(ctx, targets[obj.Path], obj.Path)
+		return s.discardTerminalStage(ctx, obj.Path, cutoff)
 	}
 	return s.st.Delete(ctx, obj.Path) == nil
 }

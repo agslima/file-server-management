@@ -53,7 +53,7 @@ func TestTerminalStageSweep(t *testing.T) {
 			lifecycle := name == "lifecycle"
 			expireStage(t, root, m)
 			sweepStage(t, svc, lifecycle, CleanupReport{Skipped: 1})
-			if !svc.ResolveScanDLQ(svc.ListScanDLQ(false)[0].ID) {
+			if ok, err := svc.ResolveScanDLQ(t.Context(), "operator", svc.ListScanDLQ(false)[0].ID); err != nil || !ok {
 				t.Fatal("resolution failed")
 			}
 			policy.PathHolds = []string{m.Path}
@@ -101,7 +101,7 @@ func TestDiscardInfectedStageDuringRestore(t *testing.T) {
 }
 
 func TestSweepRejectsUnownedStage(t *testing.T) {
-	for _, reason := range []string{"replacement", "restart", "published head", "retention", "unknown verdict"} {
+	for _, reason := range []string{"replacement", "unowned", "published head", "retention", "unknown verdict"} {
 		t.Run(reason, func(t *testing.T) {
 			root := t.TempDir()
 			st := local.New(root)
@@ -117,7 +117,8 @@ func TestSweepRejectsUnownedStage(t *testing.T) {
 			switch reason {
 			case "replacement":
 				err = st.AtomicWrite(t.Context(), m.StagePath, strings.NewReader("payload"))
-			case "restart":
+			case "unowned":
+				err = st.WriteGeneration(t.Context(), m.StagePath, strings.NewReader("payload"), "stage:"+m.OperationID)
 				svc = recordingService(st)
 			case "published head":
 				err = st.WriteGeneration(t.Context(), m.Path, strings.NewReader("payload"), "head:"+m.OperationID)

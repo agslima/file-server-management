@@ -158,6 +158,14 @@ the bytes again. The JSON response includes these string fields.
 | `path`, `checksum`, `scan_status`, `correlation_id` | Published object and request details |
 | `upload_id`, `stage_path` | Additional fields for resumable completion |
 
+Upload idempotency keys are scoped to the tenant of the authorized path
+and the authenticated effective actor. Initiation has a separate namespace.
+Direct upload and completion share the publication namespace. Reuse within
+that scope requires the same normalized destination and, for completion,
+the same upload ID. A direct upload cannot replay a completion. Different
+tenants or actors can use the same key independently. Keep the original
+identity across retries and use a fresh key for each new publication.
+
 With the local publication journal, an authorized replay of the same direct
 request or completion can retry retirement after a restart on the same volume.
 Use the original actor, target, `X-Idempotency-Key` and, for resumable
@@ -173,6 +181,37 @@ without uploading data, send `POST` to the same endpoint with JSON fields
 `operation_id` and `path`. The caller also needs current tenant membership
 and write permission on the target. HTTP 200 confirms retirement, 202 leaves
 it pending, and 409 requires reconciliation. This does not retry scanning.
+
+### Local publication reconciliation
+
+Use `PATCH /admin/v1/upload-retirements` on the affected volume. All actions
+require admin privileges, current tenant membership and write access to
+the normalized destination. Supply a JSON object with `path` and `action`.
+Omit `operation_id` for `inspect` and `inspect_stages`. Never supply a stage path.
+
+| Action | Required evidence and effect |
+| --- | --- |
+| `inspect` | Return `operation_ids` for uncertain receipts at this exact path. An empty list does not establish publication. |
+| `confirm` | Verify the clean receipt and exact stage and destination generations, sizes and digests. Record publication without removing either copy. |
+| `close_unpublished` | Require a still-unclaimed write, an exact stage and an absent destination. Fence the writer and permanently close the receipt without releasing its key. |
+| `retire_unpublished` | Request conditional stage removal only after closure. Holds, retention, policy drift and retry limits still apply. |
+| `stage_usage` | Omit `operation_id`. Return [tenant and shared capacity totals](runbooks/malware-gate-operations.md#staging-capacity) without filenames or other tenant identities. |
+| `inspect_stages` | List available local stage owners for this destination outside the publication journal. Busy, missing and unverifiable owners are omitted. |
+| `abandon_stage` | Mark a verified pending local stage abandoned. Require an absent destination and no publication intent. This permanently blocks retry and restore of that stage. |
+
+Stage inspection returns `stages` with `operation_id`, `state`, `size`,
+`checksum`, `created_at`, `cleanup_attempts` and up to five `recent_attempts`
+timestamps. An empty list cannot prove absence. Abandonment returns HTTP 200
+with `operation_id` and `state: abandoned`. Only a subsequent eligible TTL
+sweep can reclaim these bytes. See [local stage recovery](runbooks/malware-gate-operations.md#local-stage-recovery).
+
+Publication decision responses contain `operation_id`, `resolution` (`confirmed` or
+`closed_unpublished`) and `cleanup_pending`. HTTP 200 for a decision does
+not imply deletion. A repeated decision returns the recorded outcome.
+Pending unpublished cleanup returns 202. Use the existing POST retirement
+for a confirmed publication. Invalid requests return 400, missing credentials
+401, insufficient privileges 403 and unsupported or conflicting evidence
+409. An unavailable pipeline or audit emitter returns 503.
 
 S3 and GCS retain process-local replay without automatic cleanup retries.
 The operation ID grants no access. Unary gRPC UploadObject reports publication

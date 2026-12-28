@@ -25,7 +25,8 @@ git push origin vX.Y.Z
 
 ## Rollback procedure (documented + drill)
 
-Kubernetes rollback drill script:
+Run the Kubernetes revision drill only in an isolated test namespace.
+It changes the live Deployment and exercises the previous revision.
 
 ```bash
 ./scripts/drills/k8s_rollback_drill.sh
@@ -37,9 +38,32 @@ What it proves:
 - rollback action is executable,
 - rolled-back template removes the injected probe env mutation.
 
-For a bad rollout, run:
+### File Engine traffic gate
+
+The revision drill does not exercise scanner compatibility or receipt recovery.
+Before cutover, attach the [scanner rollback rehearsal](../runbooks/malware-gate-operations.md#scanner-rollback-gate)
+to the release record. For an incident, pause traffic and drain writers as
+described there before changing revisions. Inspect the intended revision and
+verify its image digest, configuration references and mounts against the rehearsal.
+ConfigMaps, Secrets and external listeners can change independently of the revision.
 
 ```bash
-kubectl -n file-platform rollout undo deployment/file-engine
-kubectl -n file-platform rollout status deployment/file-engine --timeout=180s
+kubectl -n file-platform rollout history deployment/file-engine
+kubectl -n file-platform rollout history deployment/file-engine --revision="${ROLLBACK_REVISION:?set the verified positive revision number}"
 ```
+
+Only proceed with a verified revision while ingress remains paused.
+
+```bash
+if [[ ${ROLLBACK_REVISION:-} =~ ^[1-9][0-9]*$ ]]; then
+  kubectl -n file-platform rollout undo deployment/file-engine --to-revision="$ROLLBACK_REVISION" &&
+    kubectl -n file-platform rollout status deployment/file-engine --timeout=180s
+else
+  echo "Stop. Set ROLLBACK_REVISION to the verified positive revision number." >&2
+  false
+fi
+```
+
+Confirm the running image digest and complete the post-rollback checks in
+the runbook before reopening traffic. If any check fails, keep writes paused
+and deploy a compatible corrective release.

@@ -114,7 +114,8 @@ expectations cover INV-LIFECYCLE, INV-MUTATION and INV-AUDIT.
 
 | Last completed step before exit | Expected replay |
 | --- | --- |
-| Intent persisted | Preserve the stage and leave the destination absent. Require reconciliation. |
+| Intent persisted before write claim | Preserve the stage. Only explicit closure can fence the original writer. |
+| Write claimed before destination write | Preserve the stage and block both decisions if the destination is absent. |
 | Destination renamed | Preserve both copies. Require reconciliation because publication evidence is missing. |
 | Publication recorded | Retire the exact stage once. |
 | Attempt recorded | Respect the retry deadline and recover the outstanding attempt. |
@@ -127,6 +128,109 @@ dead-letter event identity, and verifies one byte charge across pending
 and completed replays. This does not demonstrate delivery to an external
 audit system. Power loss, raw storage writers, distributed policy changes
 and cloud adapter fencing still require separate evidence.
+
+## Local reconciliation verification for issue #524
+
+For INV-MUTATION and INV-LIFECYCLE, the writer must replace its exact
+unclaimed intent under the same receipt lock used for closure. Either the
+claim wins and closure is forbidden, or closure wins and the writer cannot
+claim. Missing destinations alone cannot distinguish a crash from a later
+deletion. Legacy intents have no positive proof of an unclaimed write.
+Confirmation requires both generations and digests under the namespace
+lock until the receipt is saved. The lock order is journal then namespace.
+No decision publishes or deletes data. Cleanup rechecks the generations.
+
+For INV-AUTHZ, INV-TENANT and INV-AUDIT, inspect and mutation require
+admin access plus current membership and destination authorization. A
+successful decision persists the actor, correlation ID and time separately
+from later retirement attempts. The event emitter does not acknowledge
+external delivery. These checks assume a trusted journal, cooperating
+writers, filesystem locks and generation attributes on the same local
+volume. They do not establish cloud, raw-writer or power-loss guarantees.
+
+Run in `file-engine` for process exits, concurrent decisions, failed saves,
+substituted generations, holds and HTTP authorization.
+
+```sh
+go test -race ./internal/services ./internal/server -run 'TestPublicationProcessRestart|TestReconciliation|TestAdminPublicationReconciliation' -count=1
+```
+
+## Scoped replay verification for issue #524
+
+**R3 / L4 assurance argument.** Under INV-TENANT and INV-AUTHZ, a client key
+alone cannot select another tenant's or actor's result. The HTTP and gRPC
+boundaries supply the authenticated effective actor and authorize the
+normalized target. For a completed session, the actor, session and key
+locate a candidate receipt. The service checks the receipt identity before
+returning a path for current write and membership checks. A stale index
+without a matching receipt grants no authority.
+
+For INV-LIFECYCLE and INV-MUTATION, the publication key uses the same
+tenant, actor and client key for both direct and resumable requests.
+The target and session are checked separately so changing them cannot
+turn a conflicting retry into a new write. Lookup runs again under the
+journal lock before saving intent. A matching legacy receipt keeps its
+original key for retirement updates. An unconfirmed intent in either
+format blocks publication in that scope. An unrelated scope can proceed.
+
+This assumes stable actor identifiers, unique generated session IDs, a
+trusted private journal and cooperating writers. A legacy writer would
+miss a v2 intent, so follow the [coordinated rollout](../runbooks/malware-gate-operations.md#scoped-receipt-rollout).
+Process-local caches provide no cross-instance exclusion on cloud stores.
+
+Run from `file-engine` to exercise scope collisions, interrupted index
+writes, legacy receipts, concurrent writers and revocation after restart.
+
+```sh
+go test -race ./internal/services -run 'Test(Scoped|Legacy|PublicationKey|Dangling|ConcurrentRetirement|ReceiptPersistence|ResumableRetirement)' -count=1
+go test ./internal/server -run TestScopedCompletionReauthorizesAfterRestart -count=1
+```
+
+## Local stage capacity verification for issue #524
+
+R3 / L4 covers CL-025, CL-033, CL-037, CL-043, CL-045, CL-046 and CL-080.
+Under INV-MUTATION and INV-LIFECYCLE, cooperating local writers serialize
+slot creation, sparse growth, rename and unlink under the namespace lock.
+Writes fit within reserved size. Truncating unused space and dropping failed
+copies only decrease usage. Rename exchanges a private charge for a visible
+one. A lost scan verdict or failed removal cannot erase a file charge.
+INV-TENANT and INV-PATH require the normalized tenant and descriptor-relative
+inventory. INV-AUTHZ and INV-AUDIT reuse the authorized reconciliation path.
+Session admission uses a separate mutex and retains buffered charges until
+completion returns. Neither inventory proves physical free space or cloud
+object deletion. Verify equal limits and filesystem locking before rollout.
+
+Run `go test -race ./internal/adapters/storage/local ./internal/services ./internal/server -run 'TestStageReservation|TestStageCapacity|TestSessionCapacity|TestAdminDurableStageRecovery'`
+from `file-engine`.
+
+## Local stage ownership verification for issue #524
+
+For INV-LIFECYCLE and INV-MUTATION, the local adapter stamps ownership and
+the generation on a private file before rename. An exclusive file lock
+survives rename and remains held through the scan and publication handoff.
+Exit releases the lock but leaves an interrupted stage pending. Retry,
+restore, abandonment and both TTL paths claim that same inode. An older
+listing cannot authorize a replacement even if the name and digest match.
+
+For INV-TENANT, INV-PATH and INV-AUTHZ, the service validates the tenant,
+normalized destination, operation, stage name and durable state. Admin actions
+authorize the destination first. A retry or restore must reacquire ownership
+and cannot revive an abandoned stage. Cleanup checks the operation and
+scoped publication keys under the journal lock, then the policy gate and
+namespace lock. The adapter rechecks inode, expiry, head, generation, link
+count, size and digest before recording an attempt and unlinking. Under
+INV-AUDIT, the record retains the decision actor and time and bounded
+attempt history while the stage exists. External audit delivery and the
+survival of file attributes through backup or power loss need separate evidence.
+
+The argument assumes trusted storage, consistent policy across replicas and
+cooperating writers. No cross-host lease, recovery of an active scan session,
+legacy backfill or cloud deletion guarantee follows from the local tests.
+Run from `file-engine` for the crash, race and authorization cases.
+
+```sh
+go test -race ./internal/services ./internal/server -run 'TestStageOwner|TestTerminalStageSweep|TestSweep|TestDiscardInfectedStageDuringRestore|TestAdminDurableStageRecovery' -count=1
+```
 
 ## Release gates and boundaries
 

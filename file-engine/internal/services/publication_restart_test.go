@@ -77,8 +77,10 @@ func (j interruptedJournal) Replace(key string, data []byte) error {
 		j.interrupt("attempt")
 	case !r.PublishedAt.IsZero():
 		j.interrupt("published")
-	default:
+	case r.AwaitingWrite:
 		j.interrupt("intent")
+	default:
+		j.interrupt("claimed")
 	}
 	return nil
 }
@@ -90,7 +92,7 @@ func TestPublicationProcessRestart(t *testing.T) {
 		_, err := svc.UploadStream(actorContext(t), receiptPath, strings.NewReader("payload"), replayKey)
 		t.Fatalf("interruption not reached: %v", err)
 	}
-	for _, point := range []string{"intent", "renamed", "published", "attempt", "unlinked", "retired"} {
+	for _, point := range []string{"intent", "claimed", "renamed", "published", "attempt", "unlinked", "retired"} {
 		t.Run(point, func(t *testing.T) {
 			root := t.TempDir()
 			ctx, cancel := context.WithTimeout(actorContext(t), 30*time.Second)
@@ -118,18 +120,18 @@ func verifyRestart(t *testing.T, ctx context.Context, root, point string) {
 	var saved *publicationReceipt
 	err := st.WithReceipts(ctx, func(j storage.Receipts) error {
 		var readErr error
-		saved, readErr = readReceipt(j, receiptKey(replayKey, ""))
+		saved, readErr = readReceipt(j, requestKeys(actorContext(t), receiptPath, replayKey).current)
 		return readErr
 	})
 	if err != nil || saved == nil {
 		t.Fatalf("missing receipt after exit: %v", err)
 	}
-	assertRestartCopy(t, st, receiptPath, point != "intent")
+	assertRestartCopy(t, st, receiptPath, point != "intent" && point != "claimed")
 	assertRestartCopy(t, st, saved.Meta.StagePath, point != "unlinked" && point != "retired")
 	if point == "attempt" || point == "unlinked" {
 		allowRetry(t, st)
 	}
-	ambiguous := point == "intent" || point == "renamed"
+	ambiguous := point == "intent" || point == "claimed" || point == "renamed"
 	for range 2 {
 		assertRestartReplay(t, ctx, svc, saved.Meta.OperationID, ambiguous)
 	}
@@ -140,8 +142,11 @@ func verifyRestart(t *testing.T, ctx context.Context, root, point string) {
 	if st.writes.Load() != 0 || st.removals.Load() != wantRemovals {
 		t.Fatalf("replay writes=%d removals=%d", st.writes.Load(), st.removals.Load())
 	}
-	assertRestartCopy(t, st, receiptPath, point != "intent")
+	assertRestartCopy(t, st, receiptPath, point != "intent" && point != "claimed")
 	assertRestartCopy(t, st, saved.Meta.StagePath, ambiguous)
+	if ambiguous {
+		verifyReconciliationAfterExit(t, svc, st, saved.Meta, point)
+	}
 }
 
 func assertRestartReplay(t *testing.T, ctx context.Context, svc *UploadService, operationID string, ambiguous bool) {

@@ -84,7 +84,7 @@ func actorContext(t *testing.T) context.Context {
 func allowRetry(t *testing.T, st storage.PublicationStore) {
 	t.Helper()
 	err := st.WithReceipts(t.Context(), func(j storage.Receipts) error {
-		key := receiptKey(replayKey, "")
+		key := requestKeys(actorContext(t), receiptPath, replayKey).current
 		r, err := readReceipt(j, key)
 		if err != nil {
 			return err
@@ -179,11 +179,11 @@ func assertReplacementSurvivesRetries(t *testing.T, f *retirementFault, stagePat
 }
 
 func TestReceiptPersistenceFailure(t *testing.T) {
-	for _, step := range []int{1, 2, 3, 4} {
+	for _, step := range []int{1, 2, 3, 4, 5} {
 		t.Run(string(rune('0'+step)), func(t *testing.T) {
 			f := &retirementFault{LocalStorage: local.New(t.TempDir()), failSave: step}
 			m, err := recordingService(f).UploadStream(actorContext(t), receiptPath, strings.NewReader("payload"), replayKey)
-			if step == 1 {
+			if step <= 2 {
 				if err == nil || f.writes.Load() != 0 {
 					t.Fatal("published without intent")
 				}
@@ -200,11 +200,11 @@ func TestReceiptPersistenceFailure(t *testing.T) {
 func assertReplayAfterReceiptFailure(t *testing.T, f *retirementFault, step int) {
 	t.Helper()
 	f.failSave = 0
-	if step == 4 {
+	if step == 5 {
 		allowRetry(t, f)
 	}
 	replay, err := recordingService(f).UploadStream(actorContext(t), receiptPath, nil, replayKey)
-	if step == 2 {
+	if step == 3 {
 		if !errors.Is(err, ErrPublicationUncertain) || f.removals.Load() != 0 {
 			t.Fatal("ambiguous intent allowed deletion", err)
 		}
@@ -233,7 +233,7 @@ func TestResumableRetirementAfterLostDeleteResponse(t *testing.T) {
 	}
 	allowRetry(t, f)
 	svc = recordingService(local.New(root))
-	if p, err := svc.ResolveResumablePath(t.Context(), id, replayKey); err != nil || p != receiptPath {
+	if p, err := svc.ResolveResumablePath(actorContext(t), id, replayKey); err != nil || p != receiptPath {
 		t.Fatal(p, err)
 	}
 	if _, err := svc.FinalizeResumableUpload(WithPublicationActor(t.Context(), "bob"), id, replayKey); !errors.Is(err, errReceiptMismatch) {
