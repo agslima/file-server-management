@@ -20,8 +20,8 @@ This policy defines compatibility guarantees for external consumers of File Engi
 The two declared gateway bindings and direct endpoints retain their supported
 methods and payloads. Unknown routes no longer fall through to the gateway.
 Clients should expect 404 or 405 for unregistered paths or unsupported gateway
-verbs. Use the declared method directly. An encoded slash in a task ID or a
-method override is outside the supported gateway contract.
+verbs. Use the declared method directly. The gateway rejects method
+overrides and encoded slashes in any path parameter with 404.
 See the [authorization inventory](api_storage_authz.md#authorization-inventory-cl-083).
 
 ### Direct HTTP downloads

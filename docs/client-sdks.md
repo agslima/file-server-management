@@ -3,8 +3,10 @@
 ## Gateway dispatch
 
 Use POST /v1/folders and GET /v1/tasks/{task_id} with a bearer token.
-Send one task ID path segment and the actual HTTP method. A 404 or 405 on
-an unknown binding calls for checking the route and verb before retrying.
+Send the actual HTTP method. Keep each gateway path parameter, including
+the task ID, within one segment. Encoded slashes (`%2F` or `%2f`) in the
+path return 404. For a 404 or 405 on an unknown binding, check the route
+and verb before retrying.
 See the [File Engine route inventory](api_storage_authz.md#authorization-inventory-cl-083).
 
 ## Direct HTTP download callers
