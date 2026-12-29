@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import rollback as drill
 
@@ -163,6 +163,68 @@ class DrillTests(unittest.TestCase):
             ), self.assertRaises(RuntimeError):
                 drill.main()
             self.assertFalse(any(c[:2] == ("rollout", "undo") for c in self.calls))
+
+    def test_namespace_identity_is_rechecked_before_each_mutation(self):
+        for drift_at, expected_revision in ((2, 4), (3, 5)):
+            with self.subTest(drift_at=drift_at):
+                self.rev = 4
+                self.calls.clear()
+                reads = 0
+
+                def replaced_namespace(*args):
+                    nonlocal reads
+                    result = self.kubectl(*args)
+                    if args[3:5] == ("get", "namespace"):
+                        reads += 1
+                        if reads == drift_at:
+                            obj = json.loads(result)
+                            obj["metadata"]["uid"] = "replacement"
+                            return json.dumps(obj)
+                    return result
+
+                with patch.object(drill, "output", side_effect=replaced_namespace):
+                    with self.assertRaisesRegex(RuntimeError, "namespace not isolated"):
+                        drill.main()
+                self.assertEqual(self.rev, expected_revision)
+                self.assertFalse(any(c[:2] == ("rollout", "undo") for c in self.calls))
+                self.assertNotIn(
+                    call("revision-only"), drill.record.call_args_list
+                )
+
+    def test_ready_rejects_foreign_or_stale_replica_set(self):
+        for field, value in (
+            ("uid", "replacement-rs"),
+            ("ownerReferences", [dict(controller=True, uid="other-deployment")]),
+            ("annotations", {"deployment.kubernetes.io/revision": "3"}),
+        ):
+            with self.subTest(field=field):
+                def replica_set(*args):
+                    result = self.kubectl(*args)
+                    if args[3:5] == ("get", "rs/test"):
+                        obj = json.loads(result)
+                        obj["metadata"][field] = value
+                        return json.dumps(obj)
+                    return result
+
+                with patch.object(drill, "output", side_effect=replica_set):
+                    with self.assertRaisesRegex(RuntimeError, "foreign replica"):
+                        drill.main()
+                self.assertEqual(self.rev, 4)
+
+    def test_rollback_rejects_partial_template_restoration(self):
+        def change_restored_template(*args):
+            result = self.kubectl(*args)
+            if self.rev == 6 and args[3:5] == ("get", "deployment/file-engine"):
+                obj = json.loads(result)
+                obj["spec"]["template"]["spec"]["containers"][0]["args"] = ["changed"]
+                return json.dumps(obj)
+            return result
+
+        with patch.object(drill, "output", side_effect=change_restored_template):
+            with self.assertRaisesRegex(RuntimeError, "original template not restored"):
+                drill.main()
+        self.assertEqual(self.rev, 6)
+        self.assertNotIn(call("revision-only"), drill.record.call_args_list)
 
     def test_denial_requires_scan_gate_and_absence(self):
         session = json.dumps(dict(upload_id="upl_" + "0" * 32))

@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -155,6 +157,58 @@ func TestSessionCapacityQuotaRetry(t *testing.T) {
 	s.expireSessionsLocked(time.Now())
 	if len(s.buffers) != 0 || s.bufferTotal != (bufferUsage{}) {
 		t.Fatal(s.buffers, s.bufferTotal)
+	}
+}
+
+func TestSessionCapacityRateRetryKeepsSealedPayload(t *testing.T) {
+	s := stageService(t, t.TempDir())
+	ctx := actorContext(t)
+	const path = "/tenants/acme/docs/retry.txt"
+	const actor = "alice"
+	const key = "complete"
+	payload := []byte("sealed payload")
+	policy := GovernancePolicy{Default: TenantGovernancePolicy{RequestsPerMinute: 1}}
+	if err := s.SetGovernancePolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Upload(ctx, receiptPath, []byte("consume the rate window")); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.StartResumableUploadForActor(path, "init", actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UploadChunk(id, 0, payload); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := s.FinalizeResumableUpload(ctx, id, key); !IsAdmissionThrottle(err) || !errors.Is(err, errTenantRate) {
+			t.Fatalf("expected retryable rate limit, got %v", err)
+		}
+	}
+	if got, err := s.ResolveResumablePath(ctx, id, key); err != nil || got != path {
+		t.Fatalf("sealed path: %q, %v", got, err)
+	}
+	if err := s.UploadChunk(id, int64(len(payload)), []byte("extra")); !errors.Is(err, ErrSessionSealed) {
+		t.Fatalf("expected sealed session, got %v", err)
+	}
+	want := bufferUsage{Bytes: int64(len(payload)), Sessions: 1}
+	if got, err := s.StageCapacity(ctx, path); err != nil || got.ProcessBuffer != want || got.TenantBuffer != want {
+		t.Fatalf("sealed buffer should remain charged: %+v, %v", got, err)
+	}
+
+	s.mu.Lock()
+	window := s.rateByTenant["acme"]
+	window.WindowStart = time.Now().Add(-time.Minute)
+	s.rateByTenant["acme"] = window
+	s.mu.Unlock()
+
+	got, err := s.FinalizeResumableUpload(ctx, id, key)
+	if err != nil || got.Path != path || got.Checksum != fmt.Sprintf("%x", sha256.Sum256(payload)) {
+		t.Fatalf("retry did not publish the sealed payload: %+v, %v", got, err)
+	}
+	if capacity, err := s.StageCapacity(ctx, path); err != nil || capacity.ProcessBuffer != (bufferUsage{}) || capacity.TenantBuffer != (bufferUsage{}) {
+		t.Fatalf("completion should release the buffer: %+v, %v", capacity, err)
 	}
 }
 

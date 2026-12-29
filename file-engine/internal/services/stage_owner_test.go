@@ -220,10 +220,24 @@ func TestStageOwnerRecordsFailedRemoval(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal("unexpected removal", err)
 	}
-	restarted := stageService(t, root)
+	policy := GovernancePolicy{
+		Default:   TenantGovernancePolicy{ObjectLimit: 5},
+		Lifecycle: LifecyclePolicy{QuarantineTTLSeconds: 60},
+	}
+	reopen := func() *UploadService {
+		t.Helper()
+		next := stageService(t, root)
+		if err := next.SetGovernancePolicy(policy); err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	restarted := reopen()
+	sweepStage(t, restarted, false, CleanupReport{Skipped: 1})
 	if err := restarted.RebindStagePolicy(t.Context(), reconciliationRequest(m)); err != nil {
 		t.Fatal(err)
 	}
+	restarted = reopen()
 	items, err := restarted.InspectStages(t.Context(), m.Path)
 	if err != nil || len(items) != 1 || items[0].CleanupAttempts != 1 || len(items[0].RecentAttempts) != 1 {
 		t.Fatalf("lost attempt: %+v %v", items, err)
