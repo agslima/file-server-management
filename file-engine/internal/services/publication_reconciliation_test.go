@@ -152,6 +152,7 @@ func TestReconciliationConcurrentConfirmation(t *testing.T) {
 		t.Fatal("failed save reported success or changed receipt")
 	}
 	st.failSave = 0
+	before := st.saves.Load()
 	var wg sync.WaitGroup
 	for range 5 {
 		wg.Go(func() {
@@ -162,8 +163,8 @@ func TestReconciliationConcurrentConfirmation(t *testing.T) {
 	}
 	wg.Wait()
 	saved := loadIntent(t, st)
-	if saved.ResolvedBy != req.Actor || saved.ResolutionCorrelation != req.CorrelationID || saved.ResolvedAt.IsZero() || saved.Actor != r.Actor || st.saves.Load() != 5 {
-		t.Fatalf("missing or repeated decision: %+v saves=%d", saved, st.saves.Load())
+	if saved.ResolvedBy != req.Actor || saved.ResolutionCorrelation != req.CorrelationID || saved.ResolvedAt.IsZero() || saved.Actor != r.Actor || st.saves.Load() != before+5 {
+		t.Fatalf("lost attribution or missing durable acknowledgement: %+v saves=%d", saved, st.saves.Load())
 	}
 	if st.writes.Load() != 1 || st.removals.Load() != 0 {
 		t.Fatal("unexpected storage effects")

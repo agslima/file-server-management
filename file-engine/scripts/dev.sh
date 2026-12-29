@@ -51,6 +51,14 @@ go test -tags integration_authz ./tests/integration -run TestRoutePolicyUnmapped
 
 echo "[dev] checking recovery authorization and guarded stage cleanup"
 go test ./internal/server -run 'TestAdminPublicationReconciliation|TestAdminDurableStageRecovery|TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden' -count=1 -v
-go test ./internal/services -run 'TestTerminalStageSweep|TestDiscardInfectedStageDuringRestore|TestSweepRejectsUnownedStage|TestSweepPreservesUncertainRestore|TestReconciliation' -count=1 -v
+go test ./internal/services -run 'TestStageOwner|TestTerminalStageSweep|TestDiscardInfectedStageDuringRestore|TestSweepRejectsUnownedStage|TestSweepPreservesUncertainRestore|TestReconciliation|TestPublicationProcessRestart' -count=1 -v
+
+go test ./tests/integration -run '^TestRecoveryDecisionReopen$' -count=1 -v
+
+echo "[dev] checking resumable session capacity and completion"
+go test ./internal/services -run 'TestSessionCapacity|TestStageCapacity' -count=1 -v
+go test ./internal/server -run 'TestUploadInitiateIdempotencyAndCompleteReplay|TestUploadCompletionCapacity' -count=1 -v
+
+go test ./tests/integration -run '^TestSessionCapacityDuringScan$' -count=1 -v
 
 echo "[dev] all checks passed"

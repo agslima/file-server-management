@@ -172,6 +172,9 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	abandon := fmt.Sprintf(`{"action":"abandon_stage","path":%q,"operation_id":%q}`, target, m.OperationID)
+	rebind := strings.Replace(abandon, "abandon_stage", "rebind_stage_policy", 1)
+	call(admin, fmt.Sprintf(`{"action":"rebind_stage_policy","path":%q}`, target), http.StatusBadRequest)
+	call(admin, rebind, http.StatusConflict)
 	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
 	tenants := h.Tenants
 	h.Tenants = auth.NewDenyAllTenantResolver()
@@ -185,6 +188,21 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 	}
 	for range 2 {
 		call(admin, abandon, http.StatusOK)
+	}
+	emitter := h.UploadAuditor
+	h.UploadAuditor = nil
+	call(admin, rebind, http.StatusServiceUnavailable)
+	h.UploadAuditor = emitter
+	before := len(audit.events)
+	var result struct {
+		Operation string `json:"operation_id"`
+		Status    string `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(call(admin, rebind, http.StatusOK)), &result); err != nil || result.Operation != m.OperationID || result.Status != "rebound" {
+		t.Fatalf("unexpected rebind response: %+v, %v", result, err)
+	}
+	if len(audit.events) != before+1 || audit.events[before] != "upload.reconciliation" {
+		t.Fatal("missing rebind event")
 	}
 	restart()
 	if got := call(admin, inspect, http.StatusOK); !strings.Contains(got, "abandoned") {
@@ -200,7 +218,7 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 
 func TestAdminPublicationReconciliationDenials(t *testing.T) {
 	const target = "/tenants/acme/docs/report.txt"
-	for _, action := range []string{"inspect", "inspect_stages", "stage_usage", "confirm", "close_unpublished", "retire_unpublished", "abandon_stage"} {
+	for _, action := range []string{"inspect", "inspect_stages", "stage_usage", "confirm", "close_unpublished", "retire_unpublished", "abandon_stage", "rebind_stage_policy"} {
 		t.Run(action, func(t *testing.T) {
 			h, _, audit := pendingUploadServer(t)
 			router := h.Routes(runtime.NewServeMux())

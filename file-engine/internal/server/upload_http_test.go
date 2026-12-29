@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -396,4 +397,55 @@ func TestScopedCompletionReauthorizesAfterRestart(t *testing.T) {
 	complete("complete", http.StatusForbidden)
 	h.ACLStore = acl
 	complete("complete", http.StatusOK)
+}
+
+func TestUploadCompletionCapacity(t *testing.T) {
+	secret := "test-secret"
+	verifier, _ := auth.NewJWTVerifier(secret, "", "", "")
+	acl := auth.NewInMemoryACLStore()
+	_ = acl.SetACL(t.Context(), auth.ACL{Path: "/tenants/acme", PrincipalID: "role:viewer", Permissions: map[auth.Permission]bool{auth.PermWrite: true}})
+
+	st := localstorage.New(t.TempDir())
+	limits := storage.DefaultStageLimits()
+	limits.TenantBytes = 3
+	st.ConfigureStageLimits(limits)
+	uploads := services.NewUploadService(st, adaptersecurity.NewMalwareScannerStub(), services.UploadPolicy{MaxObjectSizeBytes: 4096, TenantQuotaBytes: 10 * 1024, RequestTimeout: time.Second, RequireCleanScan: true})
+	audit := &uploadAuditSpy{}
+	h := &HTTPServer{Verifier: verifier, ACLStore: acl, Uploads: uploads, UploadAuditor: audit, Tenants: auth.NewInMemoryTenantResolver(map[string][]string{"alice": {"acme"}}), MaxUploadBytes: 4096, UploadTimeout: time.Second, sem: make(chan struct{}, 1), rateByTenant: map[string]int{}, rateReset: time.Now().Add(time.Minute)}
+
+	id, err := uploads.StartResumableUploadForActor("/tenants/acme/docs/report.txt", "init", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := uploads.UploadChunk(id, 0, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	complete := func(key string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/v1/uploads/"+id+":complete", http.NoBody)
+		req.Header.Set("X-Idempotency-Key", key)
+		req.Header.Set("Authorization", signedToken(t, secret))
+		w := httptest.NewRecorder()
+		h.handleUploadComplete(w, req)
+		if w.Code != want {
+			t.Fatalf("want %d got %d %s", want, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	var response struct {
+		Error struct{ Retryable bool }
+	}
+	if err := json.Unmarshal([]byte(complete("finish", 429)), &response); err != nil || !response.Error.Retryable {
+		t.Fatal(response, err)
+	}
+	complete("other", 409)
+	if err := uploads.UploadChunk(id, 5, []byte("!")); !errors.Is(err, services.ErrSessionSealed) {
+		t.Fatal(err)
+	}
+	st.ConfigureStageLimits(storage.DefaultStageLimits())
+	complete("finish", 200)
+	complete("finish", 200)
+	if got := completionStatus(errors.New("late quota failure")); got != http.StatusFailedDependency {
+		t.Fatalf("terminal quota failure status = %d, want %d", got, http.StatusFailedDependency)
+	}
 }
