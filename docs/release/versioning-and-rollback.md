@@ -25,7 +25,7 @@ git push origin vX.Y.Z
 
 ## Rollback procedure (documented + drill)
 
-Use a dedicated disposable namespace named `fsm-*` and labelled
+Use a dedicated disposable namespace named `fsm-*` or `test-*` and labelled
 `fsm-rollback-drill=true`. Pin the expected context independently of the
 current kubectl selection. Never point this drill at the live deployment.
 Start with the verified fallback deployed. Use one replica, Recreate, a
@@ -34,7 +34,7 @@ Use platform-specific manifest digests, without tags.
 
 ```bash
 export EXPECTED_CONTEXT="${TEST_CONTEXT:?set the isolated context}"
-export K8S_NAMESPACE="${TEST_NAMESPACE:?set a dedicated fsm test namespace}"
+export K8S_NAMESPACE="${TEST_NAMESPACE:?set a dedicated test namespace}"
 export EXPECTED_NAMESPACE_UID="${TEST_NAMESPACE_UID:?pin the isolated namespace UID}"
 export FALLBACK_IMAGE="${VERIFIED_FALLBACK:?repository@sha256 digest required}"
 export CANDIDATE_IMAGE="${VERIFIED_CANDIDATE:?repository@sha256 digest required}"

@@ -31,9 +31,9 @@ def output(*args):
 def target():
     ns = os.environ["K8S_NAMESPACE"]
     ctx = os.environ["EXPECTED_CONTEXT"]
-    require(re.fullmatch(r"fsm-[a-z0-9][a-z0-9-]{0,57}[a-z0-9]", ns)
+    require(re.fullmatch(r"(?:fsm|test)-[a-z0-9][a-z0-9-]{0,56}[a-z0-9]", ns)
             and not re.search(r"(^|-)(prod|production|live|system)(-|$)", ns),
-            "use a dedicated fsm-* test namespace")
+            "use a dedicated fsm-* or test-* namespace")
     expected_uid = os.environ["EXPECTED_NAMESPACE_UID"]
     require(expected_uid, "namespace UID required")
     require(ctx and ctx == output("kubectl", "config", "current-context"),

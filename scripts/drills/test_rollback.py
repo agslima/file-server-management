@@ -12,7 +12,7 @@ import rollback as drill
 
 FALLBACK = "registry.test/engine@sha256:" + "a" * 64
 CANDIDATE = "registry.test/engine@sha256:" + "b" * 64
-ENV = dict(EXPECTED_NAMESPACE_UID="scope", EXPECTED_CONTEXT="kind-local", K8S_NAMESPACE="fsm-drill-ci",
+ENV = dict(EXPECTED_NAMESPACE_UID="scope", EXPECTED_CONTEXT="kind-local", K8S_NAMESPACE="test-namespace",
            FALLBACK_IMAGE=FALLBACK, CANDIDATE_IMAGE=CANDIDATE)
 
 
@@ -30,14 +30,14 @@ class DrillTests(unittest.TestCase):
     def kubectl(self, *args):
         if args == ("kubectl", "config", "current-context"):
             return "kind-local"
-        self.assertEqual(args[:3], ("kubectl", "--context=kind-local", "--namespace=fsm-drill-ci"))
+        self.assertEqual(args[:3], ("kubectl", "--context=kind-local", "--namespace=test-namespace"))
         action = args[3:]
         self.calls.append(action)
         image = CANDIDATE if self.rev == 5 else FALLBACK
         meta = dict(uid="engine", annotations={"deployment.kubernetes.io/revision": str(self.rev)},
                     resourceVersion="17")
         if action[:2] == ("get", "namespace"):
-            return json.dumps(dict(metadata=dict(name="fsm-drill-ci", uid="scope",
+            return json.dumps(dict(metadata=dict(name="test-namespace", uid="scope",
                                                  labels={"fsm-rollback-drill": self.label})))
         if action[:2] == ("get", "deployment/file-engine"):
             template = dict(spec=dict(containers=[dict(name="file-engine", image=image)]))
@@ -64,7 +64,7 @@ class DrillTests(unittest.TestCase):
 
     def test_refuse_before_mutation(self):
         for key, value in [("K8S_NAMESPACE", name) for name in
-                           ("", "file-platform", "default", "kube-system", "prod", "fsm-prod", "fsm-live", "../bad")] + [
+                           ("", "file-platform", "default", "kube-system", "prod", "fsm-prod", "test-prod", "fsm-live", "../bad")] + [
                                ("EXPECTED_NAMESPACE_UID", "other"), ("EXPECTED_CONTEXT", "foreign"), ("CANDIDATE_IMAGE", "engine:latest"),
                                ("FALLBACK_IMAGE", CANDIDATE)]:
             with self.subTest(value=value), patch.dict(os.environ, {key: value}):
