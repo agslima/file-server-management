@@ -107,6 +107,7 @@ type UploadService struct {
 	initIdempotency  map[string]initIdempotencyRecord
 	dlq              map[string]ScanDLQEntry
 	dlqSeq           int64
+	sweepScheduled   bool
 	resumable        map[string]*resumableUpload
 	rateByTenant     map[string]tenantRateWindow
 	governanceEvents []GovernanceEvent
@@ -117,6 +118,11 @@ type UploadService struct {
 }
 
 type resumableUpload struct {
+	InitKey    string
+	RetryKey   string
+	Sealed     bool
+	Finalizing bool
+	ExpiresAt  time.Time
 	Actor      string
 	TargetPath string
 	Buffer     bytes.Buffer
@@ -183,7 +189,7 @@ func (s *UploadService) StartResumableUploadForActor(targetPath, idempotencyKey,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if idempotencyKey != "" {
-		if existing, ok := s.initIdempotency[idempotencyKey]; ok {
+		if existing, ok := s.initIdempotency[idempotencyKey]; ok && !s.expireSessionLocked(existing.SessionID, time.Now()) {
 			if existing.Path != normalized {
 				return "", errors.New("idempotency key already used for a different target path")
 			}
@@ -206,7 +212,8 @@ func (s *UploadService) StartResumableUploadForActor(targetPath, idempotencyKey,
 	if err := s.reserveBufferLocked(tenantFromPath(normalized), 0, 1); err != nil {
 		return "", err
 	}
-	s.resumable[id] = &resumableUpload{TargetPath: normalized, Actor: actor}
+	s.resumable[id] = &resumableUpload{TargetPath: normalized, Actor: actor, InitKey: idempotencyKey, ExpiresAt: time.Now().Add(sessionIdleLimit)}
+	s.scheduleSessionSweepLocked()
 	if idempotencyKey != "" {
 		s.initIdempotency[idempotencyKey] = initIdempotencyRecord{Path: normalized, SessionID: id}
 	}
@@ -222,16 +229,18 @@ func newResumableSessionID() (string, error) {
 }
 
 func (s *UploadService) ResolveResumablePath(ctx context.Context, sessionID, idempotencyKey string) (string, error) {
-	s.mu.RLock()
+	s.mu.Lock()
+	s.expireSessionLocked(sessionID, time.Now())
 	session, active := s.resumable[sessionID]
 	existing, cached := s.idempotency[scopedKey("session", sessionID, publicationActor(ctx), idempotencyKey)]
-	s.mu.RUnlock()
 	if active {
-		if session.Actor != "" && session.Actor != publicationActor(ctx) {
+		defer s.mu.Unlock()
+		if (session.Actor != "" || session.Sealed) && session.Actor != publicationActor(ctx) {
 			return "", errReceiptMismatch
 		}
 		return session.TargetPath, nil
 	}
+	s.mu.Unlock()
 	if idempotencyKey != "" && cached {
 		return existing.Path, nil
 	}
@@ -241,9 +250,13 @@ func (s *UploadService) ResolveResumablePath(ctx context.Context, sessionID, ide
 func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireSessionLocked(sessionID, time.Now())
 	r, ok := s.resumable[sessionID]
 	if !ok {
 		return errors.New("resumable session not found")
+	}
+	if r.Sealed {
+		return ErrSessionSealed
 	}
 	if offset != r.Offset {
 		return errors.New("invalid chunk offset")
@@ -257,12 +270,16 @@ func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte)
 	}
 	n, err := r.Buffer.Write(data)
 	r.Offset += int64(n)
+	if n > 0 {
+		r.ExpiresAt = time.Now().Add(sessionIdleLimit)
+	}
 	return err
 }
 
 func (s *UploadService) FinalizeResumableUpload(ctx context.Context, sessionID, idempotencyKey string) (UploadMetadata, error) {
 	ctx = context.WithValue(ctx, publicationSessionKey{}, sessionID)
 	s.mu.Lock()
+	s.expireSessionLocked(sessionID, time.Now())
 	r, ok := s.resumable[sessionID]
 	if !ok {
 		s.mu.Unlock()
@@ -279,16 +296,32 @@ func (s *UploadService) FinalizeResumableUpload(ctx context.Context, sessionID, 
 		}
 		return UploadMetadata{}, errReceiptMismatch
 	}
-	if r.Actor != "" && r.Actor != publicationActor(ctx) {
+	if (r.Actor != "" || r.Sealed) && r.Actor != publicationActor(ctx) {
 		s.mu.Unlock()
 		return UploadMetadata{}, errReceiptMismatch
 	}
-	payload := r.Buffer.Bytes()
-	defer s.releaseBuffer(tenantFromPath(r.TargetPath), r.Offset)
-	target := r.TargetPath
-	delete(s.resumable, sessionID)
+	key := scopedKey("session", sessionID, publicationActor(ctx), idempotencyKey)
+	if r.Finalizing || (r.Sealed && r.RetryKey != key) {
+		s.mu.Unlock()
+		return UploadMetadata{}, ErrSessionSealed
+	}
+	if !r.Sealed {
+		r.Sealed = true
+		r.Actor = publicationActor(ctx)
+		r.RetryKey = key
+		r.ExpiresAt = time.Now().Add(sessionIdleLimit)
+	}
+	r.Finalizing = true
 	s.mu.Unlock()
-	return s.UploadStream(ctx, target, bytes.NewReader(payload), idempotencyKey)
+
+	meta, err := s.UploadStream(ctx, r.TargetPath, bytes.NewReader(r.Buffer.Bytes()), idempotencyKey)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r.Finalizing = false
+	if !IsAdmissionThrottle(err) {
+		s.removeSessionLocked(sessionID, r)
+	}
+	return meta, err
 }
 
 func (s *UploadService) SetGovernancePolicy(p GovernancePolicy) error {
@@ -411,7 +444,7 @@ func (s *UploadService) enforceTenantRateLimitLocked(tenantID string, maxPerMinu
 		window = tenantRateWindow{WindowStart: now}
 	}
 	if window.Count >= maxPerMinute {
-		return errors.New("tenant upload rate limit exceeded")
+		return errTenantRate
 	}
 	window.Count++
 	s.rateByTenant[tenantID] = window
@@ -495,14 +528,14 @@ func (s *UploadService) UploadStream(ctx context.Context, targetPath string, con
 	}
 	policy := s.uploadPolicyForTenant(tenantID)
 	if err := s.checkUploadLimits(tenantID, normalized, policy); err != nil {
-		return UploadMetadata{}, err
+		return UploadMetadata{}, admissionError(err)
 	}
 
 	tctx, cancel := context.WithTimeout(ctx, s.policy.RequestTimeout)
 	defer cancel()
 	stage, err := s.stageUpload(tctx, tenantID, normalized, content, policy.QuotaBytes, keys.current)
 	if err != nil {
-		return UploadMetadata{}, err
+		return UploadMetadata{}, admissionError(err)
 	}
 	defer stage.release()
 	meta := stage.Meta
@@ -599,7 +632,7 @@ func (s *UploadService) checkUploadLimits(tenantID, normalized string, tenantPol
 			s.mu.Lock()
 			s.appendGovernanceEventLocked("system", tenantID, "upload", normalized, "deny", "quota_bytes")
 			s.mu.Unlock()
-			return errors.New("tenant quota exceeded")
+			return errTenantQuota
 		}
 	}
 	return nil
@@ -662,7 +695,7 @@ func (s *UploadService) checkStageSize(tenantID, normalized string, quotaBytes, 
 			s.mu.Lock()
 			s.appendGovernanceEventLocked("system", tenantID, "upload", normalized, "deny", "quota_bytes")
 			s.mu.Unlock()
-			return errors.New("tenant quota exceeded")
+			return errTenantQuota
 		}
 	}
 

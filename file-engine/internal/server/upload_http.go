@@ -201,7 +201,7 @@ func (h *HTTPServer) handleUploadComplete(w http.ResponseWriter, r *http.Request
 		if tenantID == "" {
 			tenantID = authn.tenantID
 		}
-		h.writeUploadError(w, r, mapUploadServiceErrorToStatus(err), "complete_failed", err.Error(), tenantID)
+		h.writeUploadError(w, r, completionStatus(err), "complete_failed", err.Error(), tenantID)
 		return
 	}
 	correlationID := requestCorrelationID(r)
@@ -350,13 +350,24 @@ func (h *HTTPServer) writeUploadError(w http.ResponseWriter, r *http.Request, st
 	})
 }
 
+func completionStatus(err error) int {
+	if services.IsAdmissionThrottle(err) {
+		return http.StatusTooManyRequests
+	}
+	status := mapUploadServiceErrorToStatus(err)
+	if status == http.StatusTooManyRequests {
+		return http.StatusFailedDependency
+	}
+	return status
+}
+
 func mapUploadServiceErrorToStatus(err error) int {
 	if err == nil {
 		return http.StatusOK
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
-	case errors.Is(err, services.ErrPublicationUncertain), errors.Is(err, services.ErrPublicationClosed):
+	case errors.Is(err, services.ErrSessionSealed), errors.Is(err, services.ErrPublicationUncertain), errors.Is(err, services.ErrPublicationClosed):
 		return http.StatusConflict
 	case strings.Contains(msg, "not found"):
 		return http.StatusNotFound

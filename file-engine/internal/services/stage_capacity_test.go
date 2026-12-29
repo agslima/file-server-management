@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	local "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
@@ -92,5 +93,67 @@ func TestStageCapacityFailedRetirement(t *testing.T) {
 	next.ConfigureStageLimits(limits)
 	if _, err := recordingService(next).Upload(actorContext(t), receiptPath, []byte("a")); !errors.Is(err, storage.ErrStageCapacity) {
 		t.Fatal(err)
+	}
+}
+
+func TestSessionCapacityExpiration(t *testing.T) {
+	s := stageService(t, t.TempDir())
+	s.policy.StageLimits.VolumeCount = 1
+	id, err := s.StartResumableUpload(receiptPath, "init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UploadChunk(id, 0, []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartResumableUpload("/tenants/other/docs/b", ""); !errors.Is(err, storage.ErrStageCapacity) {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	r := s.resumable[id]
+	r.ExpiresAt = time.Now()
+	s.mu.Unlock()
+	next, err := s.StartResumableUpload(receiptPath, "init")
+	if err != nil || next == id {
+		t.Fatal(next, err)
+	}
+	if err := s.UploadChunk(id, 4, []byte("x")); err == nil {
+		t.Fatal("expired session accepted a chunk")
+	}
+	if _, err := s.FinalizeResumableUpload(actorContext(t), id, ""); err == nil {
+		t.Fatal("expired session completed")
+	}
+	u, err := s.StageCapacity(t.Context(), receiptPath)
+	if err != nil || u.ProcessBuffer != (bufferUsage{Sessions: 1}) || u.TenantBuffer != u.ProcessBuffer {
+		t.Fatal(u, err)
+	}
+	if _, err := s.StageCapacity(t.Context(), "/invalid"); err == nil || err.Error() != "invalid tenant path" {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionCapacityQuotaRetry(t *testing.T) {
+	s := stageService(t, t.TempDir())
+	ctx := actorContext(t)
+	s.governance.Default.QuotaBytes = 1
+	id, err := s.StartResumableUpload(receiptPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UploadChunk(id, 0, []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinalizeResumableUpload(ctx, id, "finish"); !IsAdmissionThrottle(err) {
+		t.Fatal(err)
+	}
+	if _, err := s.FinalizeResumableUpload(WithPublicationActor(ctx, "other"), id, "finish"); err == nil {
+		t.Fatal("retry changed actor")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireSessionsLocked(s.resumable[id].ExpiresAt)
+	s.expireSessionsLocked(time.Now())
+	if len(s.buffers) != 0 || s.bufferTotal != (bufferUsage{}) {
+		t.Fatal(s.buffers, s.bufferTotal)
 	}
 }
