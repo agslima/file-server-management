@@ -456,3 +456,80 @@ func TestStageOwnerClosureStillRequiresAbsence(t *testing.T) {
 	assertRestartCopy(t, st, r.Meta.Path, true)
 	assertRestartCopy(t, st, r.Meta.StagePath, true)
 }
+
+func TestResolveScanDLQAfterAbandonment(t *testing.T) {
+	for _, state := range []string{"abandoned", "retired"} {
+		t.Run(state, func(t *testing.T) {
+			root := t.TempDir()
+			svc, peer := stageService(t, root), stageService(t, root)
+			svc.scanner = alwaysFailScanner{}
+			m := quarantineForRestore(t, svc, "payload")
+			id := svc.ListScanDLQ(false)[0].ID
+			if err := peer.AbandonStage(t.Context(), reconciliationRequest(m)); err != nil {
+				t.Fatal(err)
+			}
+			before := readAbandonedOwner(t, svc, m)
+			if state == "retired" {
+				expireStage(t, root, m)
+				sweepStage(t, peer, false, CleanupReport{Deleted: 1})
+			}
+			if state == "retired" {
+				// A peer's deletion leaves no local decision evidence.
+				if ok, err := svc.ResolveScanDLQ(t.Context(), "reviewer", id); ok || err == nil || len(svc.ListScanDLQ(false)) != 1 {
+					t.Fatal("missing stage acknowledged without decision evidence")
+				}
+				assertRestartCopy(t, svc.st, m.StagePath, false)
+				return
+			}
+			checkDLQAcknowledgment(t, svc, id)
+			if after := readAbandonedOwner(t, svc, m); after.ResolvedBy != before.ResolvedBy || !after.ResolvedAt.Equal(before.ResolvedAt) {
+				t.Fatal("abandonment decision changed")
+			}
+			assertRestartCopy(t, svc.st, m.Path, false)
+		})
+	}
+}
+
+func checkDLQAcknowledgment(t *testing.T, svc *UploadService, id string) {
+	t.Helper()
+	for range 2 {
+		if ok, err := svc.ResolveScanDLQ(t.Context(), "reviewer", id); err != nil || !ok {
+			t.Fatalf("resolve: %v, %v", ok, err)
+		}
+	}
+	entries := svc.ListScanDLQ(true)
+	if len(svc.ListScanDLQ(false)) != 0 || len(entries) != 1 || !entries[0].Resolved || entries[0].ResolvedAt.IsZero() {
+		t.Fatal("expected a single acknowledged entry")
+	}
+	if _, err := svc.RetryScanDLQ(actorContext(t), id); err == nil {
+		t.Fatal("acknowledged entry allowed retry")
+	}
+}
+
+func TestResolveScanDLQRejectsBusyStage(t *testing.T) {
+	svc := stageService(t, t.TempDir())
+	svc.scanner = alwaysFailScanner{}
+	m := quarantineForRestore(t, svc, "payload")
+	id := svc.ListScanDLQ(false)[0].ID
+	owner, err := svc.claimStage(t.Context(), m.StagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.release()
+	if ok, err := svc.ResolveScanDLQ(t.Context(), "reviewer", id); err == nil || ok || len(svc.ListScanDLQ(false)) != 1 {
+		t.Fatal("busy stage must remain unresolved")
+	}
+}
+
+func readAbandonedOwner(t *testing.T, svc *UploadService, m UploadMetadata) stageOwner {
+	t.Helper()
+	o, err := svc.claimStage(t.Context(), m.StagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.release()
+	if o.State != stageAbandoned {
+		t.Fatalf("stage state %q", o.State)
+	}
+	return o.stageOwner
+}

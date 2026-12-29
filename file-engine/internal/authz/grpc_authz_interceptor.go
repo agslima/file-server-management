@@ -14,6 +14,8 @@ import (
 // an authenticated context. Centralized to avoid duplicating the literal.
 const errMissingAuthContext = "missing auth context"
 
+const errAccessDenied = "access denied"
+
 func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		a, ok := auth.FromContext(ctx)
@@ -23,7 +25,7 @@ func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 
 		policy := rpcPolicies[info.FullMethod]
 		if !policy.valid(false) {
-			return nil, status.Error(codes.PermissionDenied, "access denied")
+			return nil, status.Error(codes.PermissionDenied, errAccessDenied)
 		}
 		path, err := ExtractPath(req)
 		if err != nil {
@@ -31,7 +33,7 @@ func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 		}
 
 		if !auth.CanAccess(ctx, a, path, policy.permission, store) {
-			return nil, status.Error(codes.PermissionDenied, "access denied")
+			return nil, status.Error(codes.PermissionDenied, errAccessDenied)
 		}
 
 		return handler(ctx, req)
@@ -70,7 +72,7 @@ func (s *authzServerStream) RecvMsg(m any) error {
 			if s.auditor != nil {
 				s.auditor.AuditStreamRejection(s.Context(), s.method, path, "access")
 			}
-			return status.Error(codes.PermissionDenied, "access denied")
+			return status.Error(codes.PermissionDenied, errAccessDenied)
 		}
 	}
 	return nil
@@ -85,7 +87,7 @@ func GRPCAuthZStreamInterceptor(store auth.ACLStore) grpc.StreamServerIntercepto
 
 		policy := rpcPolicies[info.FullMethod]
 		if info.IsClientStream || !policy.valid(true) {
-			return status.Error(codes.PermissionDenied, "access denied")
+			return status.Error(codes.PermissionDenied, errAccessDenied)
 		}
 		auditor, _ := srv.(auth.StreamRejectionAuditor)
 		wrapped := &authzServerStream{

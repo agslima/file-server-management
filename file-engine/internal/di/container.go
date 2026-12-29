@@ -111,7 +111,9 @@ func (c *Container) Servers() *Servers {
 	grpcHandler := handlers.NewGRPCHandler(q, objSvc, uploadSvc, aclStore, tenantResolver, c.Logger, auditor)
 
 	grpcSrv := server.NewGRPCServer(c.Config.GRPCAddr, c.Logger, verifier, aclStore, grpcHandler)
-	httpSrv := server.NewHTTPServer(c.Config.HTTPAddr, c.Config.GRPCAddr, c.Logger, verifier, st, aclStore, uploadSvc, tenantResolver)
+	httpSrv := server.NewHTTPServer(c.Config.HTTPAddr, c.Config.GRPCAddr, c.Logger, server.HTTPAuthorization{
+		Verifier: verifier, ACLStore: aclStore, Tenants: tenantResolver,
+	}, st, uploadSvc)
 	httpSrv.Identity = identity.NewStore(pgPool)
 	httpSrv.UploadAuditor = auditor
 	httpSrv.DownloadAuditor = auditor
