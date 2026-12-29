@@ -87,15 +87,28 @@ class DrillTests(unittest.TestCase):
     def test_no_undo_on_drift(self):
         real = drill.ready
 
-        def drift(*args):
-            obj, pod = real(*args)
-            if sum(c[0] == "patch" for c in self.calls) and self.rev == 5:
-                self.rev = 7
-            return obj, pod
+        for change in ("revision", "pod", "uid", "spec"):
+            self.rev = 4
+            seen = 0
 
-        with patch.object(drill, "ready", drift), self.assertRaises(RuntimeError):
-            drill.main()
-        self.assertFalse(any(c[:2] == ("rollout", "undo") for c in self.calls))
+            def drift(*args):
+                nonlocal seen
+                obj, pod = real(*args)
+                seen += 1
+                if seen == 3:
+                    if change == "revision":
+                        obj["metadata"]["annotations"]["deployment.kubernetes.io/revision"] = "6"
+                    elif change == "pod":
+                        pod["uid"] = "replacement"
+                    elif change == "uid":
+                        obj["metadata"]["uid"] = "replacement"
+                    else:
+                        obj["spec"]["paused"] = True
+                return obj, pod
+
+            with self.subTest(change=change), patch.object(drill, "ready", drift), self.assertRaises(RuntimeError):
+                drill.main()
+            self.assertFalse(any(c[:2] == ("rollout", "undo") for c in self.calls))
 
     def test_denial_requires_scan_gate_and_absence(self):
         session = json.dumps(dict(upload_id="upl_" + "0" * 32))
@@ -119,7 +132,7 @@ class DrillTests(unittest.TestCase):
         for field in list(body) + ["bytes", None]:
             changed = dict(body)
             if field:
-                changed[field] = "different"
+                changed[field] = "/quarantine/acme/upl_b" if field == "stage_path" else "different"
             replies = [(200, json.dumps(changed)), (200, b"bad" if field == "bytes" else b"x")]
             with patch.object(drill, "request", side_effect=replies):
                 if field:
