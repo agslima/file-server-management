@@ -88,14 +88,15 @@ type IntegrityReport struct {
 }
 
 type UploadService struct {
-	buffers      map[string]bufferUsage
-	bufferTotal  bufferUsage
-	publications storage.PublicationStore
-	st           storage.Storage
-	scanner      ports.MalwareScanner
-	policy       UploadPolicy
-	governance   GovernancePolicy
-	log          *logger.Logger
+	sweepScheduled bool
+	buffers        map[string]bufferUsage
+	bufferTotal    bufferUsage
+	publications   storage.PublicationStore
+	st             storage.Storage
+	scanner        ports.MalwareScanner
+	policy         UploadPolicy
+	governance     GovernancePolicy
+	log            *logger.Logger
 
 	// Policy writers take policyGate before mu. Retirement keeps policy
 	// stable without holding the metadata lock during storage operations.
@@ -117,6 +118,8 @@ type UploadService struct {
 }
 
 type resumableUpload struct {
+	InitKey    string
+	ExpiresAt  time.Time
 	Actor      string
 	TargetPath string
 	Buffer     bytes.Buffer
@@ -182,6 +185,7 @@ func (s *UploadService) StartResumableUploadForActor(targetPath, idempotencyKey,
 	idempotencyKey = scopedKey("init", tenantFromPath(normalized), actor, idempotencyKey)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireSessionsLocked(time.Now())
 	if idempotencyKey != "" {
 		if existing, ok := s.initIdempotency[idempotencyKey]; ok {
 			if existing.Path != normalized {
@@ -206,7 +210,8 @@ func (s *UploadService) StartResumableUploadForActor(targetPath, idempotencyKey,
 	if err := s.reserveBufferLocked(tenantFromPath(normalized), 0, 1); err != nil {
 		return "", err
 	}
-	s.resumable[id] = &resumableUpload{TargetPath: normalized, Actor: actor}
+	s.resumable[id] = &resumableUpload{TargetPath: normalized, Actor: actor, InitKey: idempotencyKey, ExpiresAt: time.Now().Add(sessionIdleLimit)}
+	s.scheduleSessionSweepLocked()
 	if idempotencyKey != "" {
 		s.initIdempotency[idempotencyKey] = initIdempotencyRecord{Path: normalized, SessionID: id}
 	}
@@ -222,10 +227,11 @@ func newResumableSessionID() (string, error) {
 }
 
 func (s *UploadService) ResolveResumablePath(ctx context.Context, sessionID, idempotencyKey string) (string, error) {
-	s.mu.RLock()
+	s.mu.Lock()
+	s.expireSessionsLocked(time.Now())
 	session, active := s.resumable[sessionID]
 	existing, cached := s.idempotency[scopedKey("session", sessionID, publicationActor(ctx), idempotencyKey)]
-	s.mu.RUnlock()
+	s.mu.Unlock()
 	if active {
 		if session.Actor != "" && session.Actor != publicationActor(ctx) {
 			return "", errReceiptMismatch
@@ -241,6 +247,7 @@ func (s *UploadService) ResolveResumablePath(ctx context.Context, sessionID, ide
 func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireSessionsLocked(time.Now())
 	r, ok := s.resumable[sessionID]
 	if !ok {
 		return errors.New("resumable session not found")
@@ -257,12 +264,16 @@ func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte)
 	}
 	n, err := r.Buffer.Write(data)
 	r.Offset += int64(n)
+	if n > 0 {
+		r.ExpiresAt = time.Now().Add(sessionIdleLimit)
+	}
 	return err
 }
 
 func (s *UploadService) FinalizeResumableUpload(ctx context.Context, sessionID, idempotencyKey string) (UploadMetadata, error) {
 	ctx = context.WithValue(ctx, publicationSessionKey{}, sessionID)
 	s.mu.Lock()
+	s.expireSessionsLocked(time.Now())
 	r, ok := s.resumable[sessionID]
 	if !ok {
 		s.mu.Unlock()

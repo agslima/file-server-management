@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -100,6 +101,9 @@ func TestSessionExpiryRequiresProgress(t *testing.T) {
 func TestSessionExpiryDuringCompletion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		resume := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(resume) }) }
+		defer release()
 		scanner := contentScanFunc(func(_ context.Context, _ string, body io.Reader) (ports.MalwareScanResult, error) {
 			<-resume
 			_, err := io.Copy(io.Discard, body)
@@ -123,7 +127,7 @@ func TestSessionExpiryDuringCompletion(t *testing.T) {
 		if got := startSession(t, svc, sessionPath, "init", "alice"); got != id {
 			t.Fatal("lost in-flight initiation")
 		}
-		close(resume)
+		release()
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
