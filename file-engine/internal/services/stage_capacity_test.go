@@ -157,3 +157,29 @@ func TestSessionCapacityQuotaRetry(t *testing.T) {
 		t.Fatal(s.buffers, s.bufferTotal)
 	}
 }
+
+func TestSessionCapacityPressureSweep(t *testing.T) {
+	s := stageService(t, t.TempDir())
+	s.policy.StageLimits.VolumeBytes = 4
+	a, err := s.StartResumableUpload(receiptPath, "init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.StartResumableUpload("/tenants/other/docs/b", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UploadChunk(a, 0, []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.resumable[a].ExpiresAt = time.Now()
+	s.mu.Unlock()
+	if err := s.UploadChunk(b, 0, []byte("next")); err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.StageCapacity(t.Context(), receiptPath)
+	if err != nil || u.TenantBuffer != (bufferUsage{}) || u.ProcessBuffer != (bufferUsage{Bytes: 4, Sessions: 1}) {
+		t.Fatal(u, err)
+	}
+}

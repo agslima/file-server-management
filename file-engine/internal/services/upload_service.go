@@ -209,7 +209,7 @@ func (s *UploadService) StartResumableUploadForActor(targetPath, idempotencyKey,
 			return "", err
 		}
 	}
-	if err := s.reserveBufferLocked(tenantFromPath(normalized), 0, 1); err != nil {
+	if err := s.reserveBufferLocked(tenantFromPath(normalized), 0, 1, time.Now()); err != nil {
 		return "", err
 	}
 	s.resumable[id] = &resumableUpload{TargetPath: normalized, Actor: actor, InitKey: idempotencyKey, ExpiresAt: time.Now().Add(sessionIdleLimit)}
@@ -250,7 +250,9 @@ func (s *UploadService) ResolveResumablePath(ctx context.Context, sessionID, ide
 func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.expireSessionLocked(sessionID, time.Now())
+	// Admission and any pressure sweep must use the same expiry boundary.
+	now := time.Now()
+	s.expireSessionLocked(sessionID, now)
 	r, ok := s.resumable[sessionID]
 	if !ok {
 		return errors.New("resumable session not found")
@@ -265,7 +267,7 @@ func (s *UploadService) UploadChunk(sessionID string, offset int64, data []byte)
 	if limit := s.policy.MaxObjectSizeBytes; limit > 0 && size > limit-r.Offset {
 		return errors.New("max object size exceeded")
 	}
-	if err := s.reserveBufferLocked(tenantFromPath(r.TargetPath), size, 0); err != nil {
+	if err := s.reserveBufferLocked(tenantFromPath(r.TargetPath), size, 0, now); err != nil {
 		return err
 	}
 	n, err := r.Buffer.Write(data)
@@ -320,6 +322,8 @@ func (s *UploadService) FinalizeResumableUpload(ctx context.Context, sessionID, 
 	r.Finalizing = false
 	if !IsAdmissionThrottle(err) {
 		s.removeSessionLocked(sessionID, r)
+	} else if s.expireSessionLocked(sessionID, time.Now()) {
+		return UploadMetadata{}, errors.New("resumable session not found")
 	}
 	return meta, err
 }

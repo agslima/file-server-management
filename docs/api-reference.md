@@ -219,5 +219,18 @@ The operation ID grants no access. Unary gRPC UploadObject reports publication
 success and supplies `upload-status` and `operation-id` trailers when cleanup
 is pending. See the [operator procedure](runbooks/malware-gate-operations.md#published-uploads-awaiting-cleanup).
 
+### Resumable session lifetime
+
+An unfinished session expires after 30 minutes without a successful nonempty
+chunk. The first authorized completion seals its bytes and starts a fixed
+30-minute retry window. A staging capacity, tenant byte quota or service rate
+denial during admission returns HTTP 429 with `retryable: true`. Retry completion
+on the same instance with the same actor, upload ID and idempotency key
+(including an omitted key). Repeated denials do not extend the window.
+Appending after sealing, changing the completion key or overlapping an active
+completion returns 409 for the authorized owner. In-flight completion retains
+its reservation until it exits. An expired unfinished session cannot publish.
+Initiate again and resend from offset zero. Completed receipt replay is unchanged.
+
 ## Errors
 See `docs/errors.md`.

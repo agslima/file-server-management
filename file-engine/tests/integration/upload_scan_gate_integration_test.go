@@ -222,7 +222,7 @@ func TestSessionCapacityDuringScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	if data, err := io.ReadAll(r); err != nil || string(data) != "data" {
 		t.Fatal(string(data), err)
 	}

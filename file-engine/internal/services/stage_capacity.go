@@ -41,7 +41,7 @@ func (s *UploadService) StageCapacity(ctx context.Context, target string) (Stage
 
 // Session buffers are process-local. Keep the charge through completion
 // because the upload reader still references the same backing array.
-func (s *UploadService) reserveBufferLocked(tenant string, size, sessions int64) error {
+func (s *UploadService) reserveBufferLocked(tenant string, size, sessions int64, now time.Time) error {
 	limits := s.policy.StageLimits
 	exceeded := func() bool {
 		usage := s.buffers[tenant]
@@ -49,7 +49,7 @@ func (s *UploadService) reserveBufferLocked(tenant string, size, sessions int64)
 			sessions > limits.TenantCount-usage.Sessions || sessions > limits.VolumeCount-s.bufferTotal.Sessions
 	}
 	if exceeded() {
-		s.expireSessionsLocked(time.Now())
+		s.expireSessionsLocked(now)
 	}
 	if exceeded() {
 		observability.DefaultMetrics.IncRateLimitBlock("upload", "session_capacity")

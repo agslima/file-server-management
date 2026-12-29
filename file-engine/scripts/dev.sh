@@ -59,8 +59,7 @@ echo "[dev] checking resumable session capacity and completion"
 go test ./internal/services -run 'TestSessionCapacity|TestStageCapacity' -count=1 -v
 go test ./internal/server -run 'TestUploadInitiateIdempotencyAndCompleteReplay|TestUploadCompletionCapacity' -count=1 -v
 
-go test ./tests/integration -run '^TestSessionCapacityDuringScan
- -count=1 -v
+go test ./tests/integration -run '^TestSessionCapacityDuringScan$' -count=1 -v
 
 gofmt -l internal/services/{upload_service,stage_capacity,stage_capacity_test}.go internal/server/{upload_http,upload_http_test}.go tests/integration/upload_scan_gate_integration_test.go
 go test -race ./internal/services ./tests/integration ./internal/server -run 'TestSessionCapacity|TestUploadCompletionCapacity' -count=1 -v

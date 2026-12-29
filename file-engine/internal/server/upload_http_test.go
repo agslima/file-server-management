@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -438,13 +439,13 @@ func TestUploadCompletionCapacity(t *testing.T) {
 		t.Fatal(response, err)
 	}
 	complete("other", 409)
-	if err := uploads.UploadChunk(id, 5, []byte("!")); err != services.ErrSessionSealed {
+	if err := uploads.UploadChunk(id, 5, []byte("!")); !errors.Is(err, services.ErrSessionSealed) {
 		t.Fatal(err)
 	}
 	st.ConfigureStageLimits(storage.DefaultStageLimits())
 	complete("finish", 200)
 	complete("finish", 200)
-	if completionStatus(fmt.Errorf("late quota failure")) == 429 {
+	if completionStatus(errors.New("late quota failure")) == 429 {
 		t.Fatal("terminal error advertised as retryable")
 	}
 }
