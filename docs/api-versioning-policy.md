@@ -44,6 +44,12 @@ distinguishes attempts, failures and denials.
 
 ### Upload completion responses
 
+The v1 [session lifetime](api-reference.md#resumable-session-lifetime) bounds
+previously indefinite idle retention. Clients that pause for 30 minutes must
+handle session loss. Sealed sessions reject conflicting writes with 409.
+Admission throttles retain the existing 429 envelope. No route, protobuf
+field or success payload changes.
+
 Direct upload (`/v1/objects:upload`) retains HTTP 201 and resumable completion
 (`/v1/uploads/{id}:complete`) retains HTTP 200 with `status: completed` when
 publication and staging cleanup both succeed.

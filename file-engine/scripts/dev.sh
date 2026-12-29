@@ -55,4 +55,10 @@ go test ./internal/services -run 'TestStageOwner|TestTerminalStageSweep|TestDisc
 
 go test ./tests/integration -run '^TestRecoveryDecisionReopen$' -count=1 -v
 
+echo "[dev] checking resumable session capacity and completion"
+go test ./internal/services -run 'TestSessionCapacity|TestStageCapacity' -count=1 -v
+go test ./internal/server -run 'TestUploadInitiateIdempotencyAndCompleteReplay|TestUploadCompletionCapacity' -count=1 -v
+
+go test ./tests/integration -run '^TestSessionCapacityDuringScan$' -count=1 -v
+
 echo "[dev] all checks passed"

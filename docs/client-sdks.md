@@ -117,6 +117,14 @@ does not return a clean verdict, the object stays quarantined and the endpoint
 returns HTTP 409. Investigate the scan result before retrying. Changing the
 flag cannot override the verdict.
 
+### Retrying resumable completion
+
+Keep a local copy and use a stable completion key. After a retryable 429,
+back off and repeat completion with unchanged credentials for the same actor,
+session and key on the original instance. Do not append to a sealed session.
+After expiry or process loss, check for an existing publication before
+restarting. See [session lifetime](api-reference.md#resumable-session-lifetime).
+
 ## Compatibility tests
 
 Golden compatibility fixtures for stable public response contracts live in:
