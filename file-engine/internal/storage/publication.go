@@ -53,5 +53,7 @@ type StageOwnerStore interface {
 type StageLease interface {
 	io.Closer
 	SaveOwner([]byte) error
+	// Hold namespace ownership and verify the leased generation and absence of its own published head.
+	WithUnpublishedStage(context.Context, PublicationIdentity, func() error) error
 	DiscardExpired(context.Context, PublicationIdentity, time.Time, func() error) error
 }

@@ -3,6 +3,8 @@
 ## Gateway dispatch
 
 Use POST /v1/folders and GET /v1/tasks/{task_id} with a bearer token.
+Send one task ID path segment and the actual HTTP method. A 404 or 405 on
+an unknown binding calls for checking the route and verb before retrying.
 Send the actual HTTP method. Keep each gateway path parameter, including
 the task ID, within one segment. Encoded slashes (`%2F` or `%2f`) in the
 path return 404. For a 404 or 405 on an unknown binding, check the route
@@ -105,7 +107,7 @@ before starting another session.
 
 If the owning process is lost during scanning, an operator can
 [inspect local stages](runbooks/malware-gate-operations.md#local-stage-recovery)
-using the authorized destination. A stage marked abandoned cannot be retried
+using the authorized destination. After an approved policy change, administrators can use `rebind_stage_policy` on a verified terminal stage. Never retry a blocked rebind automatically. A stage marked abandoned cannot be retried
 or restored. A cleanup decision is never a successful upload response.
 
 For `POST /objects/restore` through the backend, supply a File Engine admin
@@ -114,6 +116,14 @@ field (`force_reprocess` on the File Engine admin endpoint). If a fresh scan
 does not return a clean verdict, the object stays quarantined and the endpoint
 returns HTTP 409. Investigate the scan result before retrying. Changing the
 flag cannot override the verdict.
+
+### Retrying resumable completion
+
+Keep a local copy and use a stable completion key. After a retryable 429,
+back off and repeat completion with unchanged credentials for the same actor,
+session and key on the original instance. Do not append to a sealed session.
+After expiry or process loss, check for an existing publication before
+restarting. See [session lifetime](api-reference.md#resumable-session-lifetime).
 
 ## Compatibility tests
 

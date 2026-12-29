@@ -44,6 +44,12 @@ distinguishes attempts, failures and denials.
 
 ### Upload completion responses
 
+The v1 [session lifetime](api-reference.md#resumable-session-lifetime) bounds
+previously indefinite idle retention. Clients that pause for 30 minutes must
+handle session loss. Sealed sessions reject conflicting writes with 409.
+Admission throttles retain the existing 429 envelope. No route, protobuf
+field or success payload changes.
+
 Direct upload (`/v1/objects:upload`) retains HTTP 201 and resumable completion
 (`/v1/uploads/{id}:complete`) retains HTTP 200 with `status: completed` when
 publication and staging cleanup both succeed.
@@ -59,11 +65,10 @@ An uncertain publication or a replay of a receipt closed without publication
 returns HTTP 409. The original key stays reserved. Administrative decisions
 use [PATCH on the local retirement endpoint](api-reference.md#local-publication-reconciliation).
 The existing GET inventory and POST retirement remain separate.
-The additive `inspect_stages` and `abandon_stage` actions use that same
+The additive `inspect_stages`, `abandon_stage` and `rebind_stage_policy` actions use that same
 administrative PATCH endpoint. They do not restore upload sessions or
-change public upload response fields. Manual scan DLQ resolution acknowledges
-an abandoned or absent local stage with 204. A busy or unverifiable owner
-on an existing stage still returns 409.
+change public upload response fields. Manual scan DLQ resolution can
+return 409 if local stage ownership cannot be established.
 
 The additive administrative `stage_usage` action uses the same authorization
 and audit checks. Staging limits reuse HTTP 429 for quota exhaustion.
