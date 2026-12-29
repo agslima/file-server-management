@@ -910,10 +910,18 @@ class VerificationPlanTests(unittest.TestCase):
         policy_test = "scripts/governance/test_branch_rules_policy.py"
         runner = "scripts/verification/run-upload-scan-gate-model.sh"
         cases: tuple[tuple[list[tuple[str, str]], set[str]], ...] = (
-            ([("D", "file-engine/internal/auth/jwt_test.go")], {"file_engine", "authz"}),
+            (
+                [("D", "file-engine/internal/auth/jwt_test.go")],
+                {"file_engine", "authz"},
+            ),
             ([("D", authz)], {"file_engine", "authz"}),
             (
-                [("D", "file-engine/tests/integration/read_list_authz_integration_test.go")],
+                [
+                    (
+                        "D",
+                        "file-engine/tests/integration/read_list_authz_integration_test.go",
+                    )
+                ],
                 {"file_engine", "authz"},
             ),
             ([("D", alerts)], {"monitoring"}),

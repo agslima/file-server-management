@@ -183,3 +183,28 @@ func TestSessionCapacityPressureSweep(t *testing.T) {
 		t.Fatal(u, err)
 	}
 }
+
+type failingStageInventory struct{ storage.Storage }
+
+func (failingStageInventory) StageUsage(context.Context, string) (storage.StageUsage, error) {
+	return storage.StageUsage{}, context.Canceled
+}
+
+func TestStageCapacityUnavailableInventory(t *testing.T) {
+	svc := NewUploadService(nil, nil, UploadPolicy{})
+	if _, err := svc.StageCapacity(t.Context(), "/tenants/acme/docs/report"); err == nil {
+		t.Fatal("missing inventory accepted")
+	}
+	svc.st = failingStageInventory{}
+	if _, err := svc.StageCapacity(t.Context(), "/tenants/acme/docs/report"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("inventory error lost: %v", err)
+	}
+}
+
+func TestAdmissionErrorPreservesNonThrottleFailure(t *testing.T) {
+	err := errors.New("storage write failed")
+	got := admissionError(err)
+	if !errors.Is(got, err) || IsAdmissionThrottle(got) {
+		t.Fatalf("storage failure became retryable: %v", got)
+	}
+}

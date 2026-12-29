@@ -56,7 +56,9 @@ jobs:
 
       - name: Validate CL-070 command
         run: |
-          bash -n scripts/check-runtime-wiring.sh scripts/k8s/kind_smoke.sh scripts/drills/k8s_rollback_drill.sh
+          bash -n scripts/check-runtime-wiring.sh
+          bash -n scripts/k8s/kind_smoke.sh
+          bash -n scripts/drills/k8s_rollback_drill.sh
           ./scripts/check-runtime-wiring.sh --profile prod
 
   cl072-security-posture:

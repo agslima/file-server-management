@@ -2,7 +2,6 @@
 
 ## Overview
 
-
 The File Engine exposes a **gRPC-first** API (source of truth). HTTP/JSON via gRPC-Gateway is baseline for `CreateFolder`, `GetTaskStatus`, and the upload lifecycle routes (`Initiate -> Upload chunk -> Complete`).
 Create-folder and async mutation flows return a **Task ID** you can poll. The upload lifecycle is session-based (`upload_id`) with deterministic complete/idempotency semantics.
 
