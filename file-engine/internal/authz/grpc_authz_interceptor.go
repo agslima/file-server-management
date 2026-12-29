@@ -14,30 +14,26 @@ import (
 // an authenticated context. Centralized to avoid duplicating the literal.
 const errMissingAuthContext = "missing auth context"
 
+const errAccessDenied = "access denied"
+
 func GRPCAuthZInterceptor(store auth.ACLStore) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		perm, ok := MethodPermission[info.FullMethod]
-		if !ok {
-			if _, ok := auth.FromContext(ctx); !ok {
-				return nil, status.Error(codes.Unauthenticated, errMissingAuthContext)
-			}
-			// Allow unmapped methods to proceed when auth is present.
-			// This avoids breaking existing clients when new RPCs are added.
-			return handler(ctx, req)
-		}
-
 		a, ok := auth.FromContext(ctx)
 		if !ok {
 			return nil, status.Error(codes.Unauthenticated, errMissingAuthContext)
 		}
 
+		policy := rpcPolicies[info.FullMethod]
+		if !policy.valid(false) {
+			return nil, status.Error(codes.PermissionDenied, errAccessDenied)
+		}
 		path, err := ExtractPath(req)
 		if err != nil {
 			return nil, status.Error(codes.InvalidArgument, "cannot extract path")
 		}
 
-		if !auth.CanAccess(ctx, a, path, perm, store) {
-			return nil, status.Error(codes.PermissionDenied, "access denied")
+		if !auth.CanAccess(ctx, a, path, policy.permission, store) {
+			return nil, status.Error(codes.PermissionDenied, errAccessDenied)
 		}
 
 		return handler(ctx, req)
@@ -76,7 +72,7 @@ func (s *authzServerStream) RecvMsg(m any) error {
 			if s.auditor != nil {
 				s.auditor.AuditStreamRejection(s.Context(), s.method, path, "access")
 			}
-			return status.Error(codes.PermissionDenied, "access denied")
+			return status.Error(codes.PermissionDenied, errAccessDenied)
 		}
 	}
 	return nil
@@ -84,28 +80,22 @@ func (s *authzServerStream) RecvMsg(m any) error {
 
 func GRPCAuthZStreamInterceptor(store auth.ACLStore) grpc.StreamServerInterceptor {
 	return func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		perm, ok := MethodPermission[info.FullMethod]
-		if !ok {
-			if _, ok := auth.FromContext(stream.Context()); !ok {
-				return status.Error(codes.Unauthenticated, errMissingAuthContext)
-			}
-			// Allow unmapped methods to proceed when auth is present.
-			// This avoids breaking existing clients when new RPCs are added.
-			return handler(srv, stream)
-		}
-
 		a, ok := auth.FromContext(stream.Context())
 		if !ok {
 			return status.Error(codes.Unauthenticated, errMissingAuthContext)
 		}
 
+		policy := rpcPolicies[info.FullMethod]
+		if info.IsClientStream || !policy.valid(true) {
+			return status.Error(codes.PermissionDenied, errAccessDenied)
+		}
 		auditor, _ := srv.(auth.StreamRejectionAuditor)
 		wrapped := &authzServerStream{
 			auditor:      auditor,
 			method:       info.FullMethod,
 			ServerStream: stream,
 			authCtx:      a,
-			perm:         perm,
+			perm:         policy.permission,
 			store:        store,
 		}
 		return handler(srv, wrapped)

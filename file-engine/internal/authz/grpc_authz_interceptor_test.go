@@ -146,7 +146,7 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 	})
 
 	interceptor := GRPCAuthZStreamInterceptor(store)
-	mappedInfo := &grpc.StreamServerInfo{FullMethod: "/fileengine.FileEngine/ListObjects"}
+	mappedInfo := &grpc.StreamServerInfo{FullMethod: pb.FileEngine_DownloadObject_FullMethodName, IsServerStream: true}
 
 	t.Run("rejects unauthenticated mapped stream", func(t *testing.T) {
 		ss := &mockServerStream{ctx: context.Background()}
@@ -156,24 +156,24 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 		}, codes.Unauthenticated)
 	})
 
-	t.Run("allows unmapped stream when authenticated", func(t *testing.T) {
+	t.Run("denies unmapped stream when authenticated", func(t *testing.T) {
 		ss := &mockServerStream{ctx: aliceCtx}
 		called := false
 		err := interceptor(nil, ss, &grpc.StreamServerInfo{FullMethod: "/fileengine.FileEngine/Unmapped"}, func(any, grpc.ServerStream) error {
 			called = true
 			return nil
 		})
-		if err != nil || !called {
-			t.Fatalf("expected allow for unmapped method, err=%v called=%v", err, called)
+		if status.Code(err) != codes.PermissionDenied || called {
+			t.Fatalf("expected denial for unmapped method, err=%v called=%v", err, called)
 		}
 	})
 
 	t.Run("denies access after stream cancellation", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(aliceCtx)
 		cancel()
-		ss := &mockServerStream{ctx: ctx, recvMsgs: []any{&pb.ListObjectsRequest{Prefix: "/tenants/acme/projects"}}}
+		ss := &mockServerStream{ctx: ctx, recvMsgs: []any{&pb.DownloadObjectRequest{Path: "/tenants/acme/projects"}}}
 		expectStreamCode(t, interceptor, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
-			return stream.RecvMsg(&pb.ListObjectsRequest{})
+			return stream.RecvMsg(&pb.DownloadObjectRequest{})
 		}, codes.PermissionDenied)
 	})
 
@@ -181,7 +181,7 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 		wantErr := errors.New("stream closed")
 		ss := &mockServerStream{ctx: aliceCtx, recvErr: wantErr}
 		err := interceptor(nil, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
-			return stream.RecvMsg(&pb.ListObjectsRequest{})
+			return stream.RecvMsg(&pb.DownloadObjectRequest{})
 		})
 		if !errors.Is(err, wantErr) {
 			t.Fatalf("expected %v, got %v", wantErr, err)
@@ -192,11 +192,11 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 		ss := &mockServerStream{
 			ctx: aliceCtx,
 			recvMsgs: []any{
-				&pb.ListObjectsRequest{Prefix: "/tenants/acme/../secrets"},
+				&pb.DownloadObjectRequest{Path: "/tenants/acme/../secrets"},
 			},
 		}
 		expectStreamCode(t, interceptor, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
-			return stream.RecvMsg(&pb.ListObjectsRequest{})
+			return stream.RecvMsg(&pb.DownloadObjectRequest{})
 		}, codes.InvalidArgument)
 	})
 
@@ -204,11 +204,11 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 		ss := &mockServerStream{
 			ctx: bobCtx,
 			recvMsgs: []any{
-				&pb.ListObjectsRequest{Prefix: "/tenants/acme/projects"},
+				&pb.DownloadObjectRequest{Path: "/tenants/acme/projects"},
 			},
 		}
 		expectStreamCode(t, interceptor, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
-			return stream.RecvMsg(&pb.ListObjectsRequest{})
+			return stream.RecvMsg(&pb.DownloadObjectRequest{})
 		}, codes.PermissionDenied)
 	})
 
@@ -216,12 +216,12 @@ func TestGRPCAuthZStreamInterceptorAndRecvMsg(t *testing.T) {
 		ss := &mockServerStream{
 			ctx: aliceCtx,
 			recvMsgs: []any{
-				&pb.ListObjectsRequest{Prefix: "/tenants/acme/projects"},
-				&pb.ListObjectsRequest{Prefix: "/tenants/acme/../ignored-after-first"},
+				&pb.DownloadObjectRequest{Path: "/tenants/acme/projects"},
+				&pb.DownloadObjectRequest{Path: "/tenants/acme/../ignored-after-first"},
 			},
 		}
 		err := interceptor(nil, ss, mappedInfo, func(_ any, stream grpc.ServerStream) error {
-			var req pb.ListObjectsRequest
+			var req pb.DownloadObjectRequest
 			if err := stream.RecvMsg(&req); err != nil {
 				return err
 			}
@@ -242,7 +242,8 @@ func TestGRPCAuthZRequiresIdentityBeforeDispatch(t *testing.T) {
 		want     codes.Code
 	}{
 		{unmapped, false, codes.Unauthenticated},
-		{unmapped, true, codes.OK},
+		{unmapped, true, codes.PermissionDenied},
+		{pb.FileEngine_DownloadObject_FullMethodName, true, codes.PermissionDenied},
 		{pb.FileEngine_ListObjects_FullMethodName, false, codes.Unauthenticated},
 	} {
 		ctx := t.Context()
@@ -254,7 +255,7 @@ func TestGRPCAuthZRequiresIdentityBeforeDispatch(t *testing.T) {
 			called = true
 			return nil, nil
 		})
-		if status.Code(err) != tc.want || called != tc.signedIn {
+		if status.Code(err) != tc.want || called {
 			t.Fatalf("%s: error %v, dispatched %t", tc.method, err, called)
 		}
 	}

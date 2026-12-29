@@ -15,6 +15,15 @@ This policy defines compatibility guarantees for external consumers of File Engi
   - changing stable error envelope fields (`error.code`, `error.reason`, `error.request_id`, `error.correlation_id`) for authz-deny paths.
 - Any breaking behavior requires a new API version namespace (for example `/v2`).
 
+### Route classification
+
+The two declared gateway bindings and direct endpoints retain their supported
+methods and payloads. Unknown routes no longer fall through to the gateway.
+Clients should expect 404 or 405 for unregistered paths or unsupported gateway
+verbs. Use the declared method directly. The gateway rejects method
+overrides and encoded slashes in any path parameter with 404.
+See the [authorization inventory](api_storage_authz.md#authorization-inventory-cl-083).
+
 ### Direct HTTP downloads
 
 `GET /v1/objects:download` retains its query parameter, binary success response

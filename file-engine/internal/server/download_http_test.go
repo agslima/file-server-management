@@ -197,7 +197,9 @@ func TestHandleDownloadMembership(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := &fakeStorage{}
-			h := NewHTTPServer("", "", nil, verifier, st, tc.store, nil, tc.tenants)
+			h := NewHTTPServer("", "", nil, HTTPAuthorization{
+				Verifier: verifier, ACLStore: tc.store, Tenants: tc.tenants,
+			}, st, nil)
 			events := make(downloadEvents, 4)
 			h.DownloadAuditor = events
 			router := h.Routes(runtime.NewServeMux())
@@ -254,7 +256,9 @@ func TestHandleDownloadMembershipStreamFailure(t *testing.T) {
 	resolver := auth.NewInMemoryTenantResolver(map[string][]string{"alice": {"acme"}})
 	for _, size := range []int{0, 64 << 10} {
 		st := failingDownloadStorage{&fakeStorage{}, bytes.Repeat([]byte("x"), size)}
-		h := NewHTTPServer("", "", logger.New("info"), verifier, st, auth.NewInMemoryACLStore(), nil, resolver)
+		h := NewHTTPServer("", "", logger.New("info"), HTTPAuthorization{
+			Verifier: verifier, ACLStore: auth.NewInMemoryACLStore(), Tenants: resolver,
+		}, st, nil)
 		events := make(downloadEvents, 4)
 		h.DownloadAuditor = events
 		srv := httptest.NewServer(h.Routes(runtime.NewServeMux()))

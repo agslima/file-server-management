@@ -1,5 +1,14 @@
 # Client SDKs (Thin)
 
+## Gateway dispatch
+
+Use POST /v1/folders and GET /v1/tasks/{task_id} with a bearer token.
+Send the actual HTTP method. Keep each gateway path parameter, including
+the task ID, within one segment. Encoded slashes (`%2F` or `%2f`) in the
+path return 404. For a 404 or 405 on an unknown binding, check the route
+and verb before retrying.
+See the [File Engine route inventory](api_storage_authz.md#authorization-inventory-cl-083).
+
 ## Direct HTTP download callers
 
 For `GET /v1/objects:download?path=/tenants/acme/docs/report`, use a bearer

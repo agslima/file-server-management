@@ -45,4 +45,8 @@ go test ./internal/adapters/storage/local -run TestLocalStorageListMetadata -v
 go test ./internal/authz -run "TestGRPCAuthZInterceptorListObjects" -v
 go test -tags integration_authz ./tests/integration -run "TestReadListBehaviorAndAuthzRejection|TestDownloadMembershipBeforeOpen" -v
 
+echo "[dev] checking authorization dispatch"
+go test ./internal/auth ./internal/authz ./internal/server -run 'TestRoutePolicy|TestGRPCAuthZ|TestDownloadStreamRejectionAudit' -count=1 -v
+go test -tags integration_authz ./tests/integration -run TestRoutePolicyUnmappedRPCs -count=1 -v
+
 echo "[dev] all checks passed"
