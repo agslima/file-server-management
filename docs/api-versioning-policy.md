@@ -20,8 +20,8 @@ This policy defines compatibility guarantees for external consumers of File Engi
 The two declared gateway bindings and direct endpoints retain their supported
 methods and payloads. Unknown routes no longer fall through to the gateway.
 Clients should expect 404 or 405 for unregistered paths or unsupported gateway
-verbs. Use the declared method directly. The gateway rejects method
-overrides and encoded slashes in any path parameter with 404.
+verbs. Use the declared method directly. An encoded slash in a task ID or a
+method override is outside the supported gateway contract.
 See the [authorization inventory](api_storage_authz.md#authorization-inventory-cl-083).
 
 ### Direct HTTP downloads
@@ -54,6 +54,19 @@ return HTTP 202 with `status: published_cleanup_pending` and a stable
 The scan verdict describes the content independently of cleanup. Clients
 that check for a single success code must also handle this outcome before
 rollout. See [upload client guidance](client-sdks.md#upload-and-quarantine-restore-compatibility).
+
+An uncertain publication or a replay of a receipt closed without publication
+returns HTTP 409. The original key stays reserved. Administrative decisions
+use [PATCH on the local retirement endpoint](api-reference.md#local-publication-reconciliation).
+The existing GET inventory and POST retirement remain separate.
+The additive `inspect_stages` and `abandon_stage` actions use that same
+administrative PATCH endpoint. They do not restore upload sessions or
+change public upload response fields. Manual scan DLQ resolution acknowledges
+an abandoned or absent local stage with 204. A busy or unverifiable owner
+on an existing stage still returns 409.
+
+The additive administrative `stage_usage` action uses the same authorization
+and audit checks. Staging limits reuse HTTP 429 for quota exhaustion.
 
 ## Proto/gRPC evolution rules
 

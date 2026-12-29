@@ -3,6 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	localstorage "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 type staticScanner struct {
@@ -36,6 +38,9 @@ func TestUploadScanGateDirtyPreventsPromotion(t *testing.T) {
 		RequireCleanScan:   true,
 	})
 
+	limits := storage.DefaultStageLimits()
+	limits.TenantCount = 1
+	st.ConfigureStageLimits(limits)
 	targetPath := "/tenants/acme/docs/eicar.txt"
 	meta, err := svc.UploadStream(ctx, targetPath, bytes.NewReader([]byte("eicar-test-content")), "dirty-case")
 	if err == nil {
@@ -60,6 +65,9 @@ func TestUploadScanGateDirtyPreventsPromotion(t *testing.T) {
 	stageExists, err := st.Exists(ctx, meta.StagePath)
 	if err != nil {
 		t.Fatalf("check stage exists: %v", err)
+	}
+	if _, err := svc.Upload(ctx, targetPath, []byte("retry")); !errors.Is(err, storage.ErrStageCapacity) {
+		t.Fatalf("retained stage must consume capacity: %v", err)
 	}
 	if !stageExists {
 		t.Fatalf("expected quarantined stage path %q to remain for dirty scan", meta.StagePath)

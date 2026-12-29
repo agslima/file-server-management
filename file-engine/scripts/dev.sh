@@ -49,4 +49,8 @@ echo "[dev] checking authorization dispatch"
 go test ./internal/auth ./internal/authz ./internal/server -run 'TestRoutePolicy|TestGRPCAuthZ|TestDownloadStreamRejectionAudit' -count=1 -v
 go test -tags integration_authz ./tests/integration -run TestRoutePolicyUnmappedRPCs -count=1 -v
 
+echo "[dev] checking recovery authorization and guarded stage cleanup"
+go test ./internal/server -run 'TestAdminPublicationReconciliation|TestAdminDurableStageRecovery|TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden' -count=1 -v
+go test ./internal/services -run 'TestTerminalStageSweep|TestDiscardInfectedStageDuringRestore|TestSweepRejectsUnownedStage|TestSweepPreservesUncertainRestore|TestReconciliation' -count=1 -v
+
 echo "[dev] all checks passed"

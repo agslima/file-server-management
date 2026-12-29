@@ -52,6 +52,7 @@ func TestRoutePolicyHTTPInventory(t *testing.T) {
 		{"DELETE", "/admin/v1/scan-dlq", adminRoute},
 		{"GET", "/admin/v1/upload-retirements", adminRoute},
 		{"POST", "/admin/v1/upload-retirements", adminRoute},
+		{"PATCH", "/admin/v1/upload-retirements", adminRoute},
 		{"POST", "/admin/v1/quarantine:cleanup", adminRoute},
 		{"POST", "/admin/v1/quarantine:restore", adminRoute},
 		{"POST", "/admin/v1/lifecycle:cleanup", adminRoute},

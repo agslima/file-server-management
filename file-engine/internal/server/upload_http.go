@@ -112,7 +112,7 @@ func (h *HTTPServer) handleUploadInitiate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	idk := strings.TrimSpace(r.Header.Get(headerIdempotencyKey))
-	uploadID, err := h.Uploads.StartResumableUpload(authn.normalized, idk)
+	uploadID, err := h.Uploads.StartResumableUploadForActor(authn.normalized, idk, authn.authCtx.EffectiveActorID())
 	if err != nil {
 		h.writeUploadError(w, r, mapUploadServiceErrorToStatus(err), "initiate_failed", err.Error(), authn.tenantID)
 		return
@@ -264,7 +264,7 @@ func (h *HTTPServer) authorizeUploadSessionRequest(r *http.Request, sessionID, i
 	if h.Uploads == nil {
 		return uploadAuthContext{}, errors.New(uploadUnavailableMessage)
 	}
-	targetPath, err := h.Uploads.ResolveResumablePath(r.Context(), sessionID, idempotencyKey)
+	targetPath, err := h.Uploads.ResolveResumablePath(services.WithPublicationActor(r.Context(), a.EffectiveActorID()), sessionID, idempotencyKey)
 	if err != nil {
 		return uploadAuthContext{}, errors.New("upload session not found")
 	}
@@ -355,7 +355,7 @@ func mapUploadServiceErrorToStatus(err error) int {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
-	case errors.Is(err, services.ErrPublicationUncertain):
+	case errors.Is(err, services.ErrPublicationUncertain), errors.Is(err, services.ErrPublicationClosed):
 		return http.StatusConflict
 	case strings.Contains(msg, "not found"):
 		return http.StatusNotFound

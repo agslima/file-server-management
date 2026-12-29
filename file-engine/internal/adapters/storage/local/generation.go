@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -102,13 +103,17 @@ func (l *LocalStorage) RetireGeneration(ctx context.Context, id storage.Publicat
 }
 
 func (l *LocalStorage) unlinkStage(ctx context.Context, stage string, id storage.PublicationIdentity) error {
+	return l.unlinkVerifiedStage(ctx, stage, id, nil)
+}
+
+func (l *LocalStorage) unlinkVerifiedStage(ctx context.Context, stage string, id storage.PublicationIdentity, beforeUnlink func() error) error {
 	dir, name, err := l.parent(stage, false)
 	if err != nil {
 		return err
 	}
 	defer closeReadHandle(dir)
 	err = checkGeneration(ctx, dir, name, "stage:"+id.Operation, id)
-	if errors.Is(err, os.ErrNotExist) {
+	if beforeUnlink == nil && errors.Is(err, os.ErrNotExist) {
 		return dir.Sync()
 	}
 	if err != nil {
@@ -116,6 +121,14 @@ func (l *LocalStorage) unlinkStage(ctx context.Context, stage string, id storage
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if beforeUnlink != nil {
+		if err := beforeUnlink(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	fd := int(dir.Fd())
 	if err := unix.Unlinkat(fd, name, 0); err != nil {
@@ -195,4 +208,60 @@ func (l *LocalStorage) excludePublishedHead(dst, operation string) error {
 		return errGeneration
 	}
 	return nil
+}
+
+// WithPublicationEvidence never writes an object. Keep the namespace stable
+// through persistence so a move or replacement cannot invalidate the proof.
+func (l *LocalStorage) WithPublicationEvidence(ctx context.Context, id storage.PublicationIdentity, expectAbsent bool, persist func() error) error {
+	stage, dst, err := generationPaths(id)
+	if err != nil {
+		return err
+	}
+	lock, err := l.lockNamespace(ctx)
+	if err != nil {
+		return err
+	}
+	defer closeReadHandle(lock)
+	dir, name, err := l.parent(stage, false)
+	if err != nil {
+		return err
+	}
+	defer closeReadHandle(dir)
+	if err := checkGeneration(ctx, dir, name, "stage:"+id.Operation, id); err != nil {
+		return err
+	}
+	if err := l.verifyPublicationHead(ctx, dst, id, expectAbsent); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return persist()
+}
+
+func (l *LocalStorage) verifyPublicationHead(ctx context.Context, dst string, id storage.PublicationIdentity, expectAbsent bool) error {
+	dir, name, err := l.parent(dst, false)
+	if expectAbsent && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer closeReadHandle(dir)
+	if expectAbsent {
+		var stat unix.Stat_t
+		err := unix.Fstatat(int(dir.Fd()), name, &stat, unix.AT_SYMLINK_NOFOLLOW)
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("fstatat publication head: %w", err)
+		}
+		return errGeneration
+	}
+	if err := checkGeneration(ctx, dir, name, "head:"+id.Operation, id); err != nil {
+		return err
+	}
+	// The original writer may have failed to sync the rename.
+	return dir.Sync()
 }

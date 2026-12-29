@@ -2,7 +2,6 @@ package local
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -21,11 +20,17 @@ import (
 )
 
 type LocalStorage struct {
-	base string
+	base   string
+	limits storage.StageLimits
 }
 
 func New(base string) *LocalStorage {
-	return &LocalStorage{base: base}
+	return &LocalStorage{base: base, limits: storage.DefaultStageLimits()}
+}
+
+// ConfigureStageLimits runs during startup before the adapter is shared.
+func (l *LocalStorage) ConfigureStageLimits(limits storage.StageLimits) {
+	l.limits = limits
 }
 
 func (l *LocalStorage) CreateFolder(_ context.Context, path string) error {
@@ -45,7 +50,12 @@ func (l *LocalStorage) AtomicWrite(ctx context.Context, path string, r io.Reader
 }
 
 func (l *LocalStorage) WriteGeneration(ctx context.Context, path string, r io.Reader, generation string) error {
-	if _, err := objectPath(path); err != nil {
+	return l.writeGeneration(ctx, path, r, generation, nil)
+}
+
+func (l *LocalStorage) writeGeneration(ctx context.Context, path string, r io.Reader, generation string, beforeRename func(*os.File) error) error {
+	p, err := objectPath(path)
+	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -56,15 +66,20 @@ func (l *LocalStorage) WriteGeneration(ctx context.Context, path string, r io.Re
 		return err
 	}
 	defer closeReadHandle(private)
-	tmpName := rand.Text()
-	tmp, err := openChild(private, tmpName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL, 0o600)
+	tmp, tenant, err := l.newScratchFile(ctx, private, p)
 	if err != nil {
 		return err
 	}
+	tmpName := filepath.Base(tmp.Name())
 	defer func() { _ = unix.Unlinkat(int(private.Fd()), tmpName, 0) }()
-	if _, err := io.Copy(tmp, r); err != nil {
+	if err := l.copyScratch(ctx, tmp, tenant, r); err != nil {
 		_ = tmp.Close()
 		return err
+	}
+	if beforeRename != nil {
+		if err := beforeRename(tmp); err != nil {
+			return errors.Join(err, tmp.Close())
+		}
 	}
 	if generation != "" {
 		if err := stampGeneration(tmp, generation); err != nil {

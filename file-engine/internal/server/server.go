@@ -204,7 +204,15 @@ func guardGatewayDispatch(mux http.Handler) http.Handler {
 // Routes mounts the File Engine endpoints alongside the supplied gateway.
 func (h *HTTPServer) Routes(mux *runtime.ServeMux) http.Handler {
 	root := h.directRoutes()
-	gateway := auth.HTTPAuthMiddleware(h.Verifier, guardGatewayDispatch(mux))
+	gateway := auth.HTTPAuthMiddleware(h.Verifier, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// ServeMux also matches HEAD for GET. Do not let the gateway reinterpret
+		// the admitted verb or split an escaped slash into extra path segments.
+		if r.Method == http.MethodHead || r.Header.Get("X-HTTP-Method-Override") != "" || strings.Contains(r.PathValue("task_id"), "/") {
+			http.NotFound(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	for pattern := range gatewayRPC {
 		root.mux.Handle(pattern, gateway)
 	}
