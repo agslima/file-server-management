@@ -9,6 +9,8 @@ use App\Http\Controllers\FolderController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UploadController;
 use App\Services\FileEngineService;
+use Illuminate\Config\Repository;
+use Illuminate\Container\Container;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\TestCase;
@@ -28,6 +30,7 @@ final class ControllersTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('queued', $response->getData(true)['status']);
+        self::assertSame('', $response->getData(true)['requestedBy']);
     }
 
     public function test_create_folder_validation_fails_without_required_fields(): void
@@ -114,11 +117,21 @@ final class ControllersTest extends TestCase
 
     public function test_auth_login_returns_token(): void
     {
-        $controller = new AuthController;
-        $response = $controller->login(Request::create('/login', 'POST', [
-            'email' => 'owner@example.com',
-            'password' => 'secret',
-        ]));
+        $previous = Container::getInstance();
+        $app = new Container;
+        Container::setInstance($app);
+        try {
+            $app->instance('config', new Repository(['services' => ['fileengine' => [
+                'profile' => 'dev', 'demo_auth' => true,
+            ]]]));
+            $controller = new AuthController;
+            $response = $controller->login(Request::create('/login', 'POST', [
+                'email' => 'owner@example.com',
+                'password' => 'secret',
+            ]));
+        } finally {
+            Container::setInstance($previous);
+        }
 
         self::assertSame(200, $response->getStatusCode());
         $payload = $response->getData(true);
