@@ -173,6 +173,7 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 	}
 	abandon := fmt.Sprintf(`{"action":"abandon_stage","path":%q,"operation_id":%q}`, target, m.OperationID)
 	rebind := strings.Replace(abandon, "abandon_stage", "rebind_stage_policy", 1)
+	call(admin, fmt.Sprintf(`{"action":"rebind_stage_policy","path":%q}`, target), http.StatusBadRequest)
 	call(admin, rebind, http.StatusConflict)
 	call(signedToken(t, pendingSecret), inspect, http.StatusForbidden)
 	tenants := h.Tenants
@@ -193,7 +194,13 @@ func TestAdminDurableStageRecovery(t *testing.T) {
 	call(admin, rebind, http.StatusServiceUnavailable)
 	h.UploadAuditor = emitter
 	before := len(audit.events)
-	call(admin, rebind, http.StatusOK)
+	var result struct {
+		Operation string `json:"operation_id"`
+		Status    string `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(call(admin, rebind, http.StatusOK)), &result); err != nil || result.Operation != m.OperationID || result.Status != "rebound" {
+		t.Fatalf("unexpected rebind response: %+v, %v", result, err)
+	}
 	if len(audit.events) != before+1 || audit.events[before] != "upload.reconciliation" {
 		t.Fatal("missing rebind event")
 	}

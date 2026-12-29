@@ -445,7 +445,7 @@ func TestUploadCompletionCapacity(t *testing.T) {
 	st.ConfigureStageLimits(storage.DefaultStageLimits())
 	complete("finish", 200)
 	complete("finish", 200)
-	if completionStatus(errors.New("late quota failure")) == 429 {
-		t.Fatal("terminal error advertised as retryable")
+	if got := completionStatus(errors.New("late quota failure")); got != http.StatusFailedDependency {
+		t.Fatalf("terminal quota failure status = %d, want %d", got, http.StatusFailedDependency)
 	}
 }
