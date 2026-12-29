@@ -1022,6 +1022,20 @@ func (s *UploadService) recordRescanLocked(meta UploadMetadata) UploadMetadata {
 	return current
 }
 
+func (s *UploadService) finishStageDLQLocked(m UploadMetadata) {
+	for id, entry := range s.dlq {
+		if entry.Resolved || entry.Path != m.Path || entry.StagePath != m.StagePath {
+			continue
+		}
+		entry.Resolved = true
+		entry.ResolvedAt = time.Now().UTC()
+		if m.CleanupPending {
+			entry.PendingCleanupID = m.OperationID
+		}
+		s.dlq[id] = entry
+	}
+}
+
 func (s *UploadService) ResolveScanDLQ(ctx context.Context, actor, id string) (bool, error) {
 	s.mu.RLock()
 	entry, ok := s.dlq[id]
@@ -1183,6 +1197,7 @@ func (s *UploadService) RestoreQuarantinedObject(ctx context.Context, actorID, o
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	meta = s.recordRescanLocked(meta)
+	s.finishStageDLQLocked(meta)
 	s.appendGovernanceEventLocked(actorID, tenantID, "restore_quarantine", normalized, "allow", "clean_rescan")
 	s.updateOperationalMetricsLocked()
 	return meta, nil

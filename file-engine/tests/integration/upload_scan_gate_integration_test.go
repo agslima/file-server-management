@@ -145,6 +145,9 @@ func TestRecoveryDecisionReopen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := open().RebindStagePolicy(ctx, req); err != nil {
+		t.Fatal(err)
+	}
 	stages, err := open().InspectStages(ctx, target)
 	if err != nil || len(stages) != 1 || stages[0].Operation != req.Operation || stages[0].State != "abandoned" || stages[0].CleanupAttempts != 0 {
 		t.Fatalf("unexpected stage after replay: %+v %v", stages, err)

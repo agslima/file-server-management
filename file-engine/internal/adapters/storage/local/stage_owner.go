@@ -119,6 +119,34 @@ func (l *stageLease) SaveOwner(raw []byte) error {
 // The list may be stale. Recheck the leased inode, TTL, publication head and
 // generation under the same lock as rename and unlink.
 func (l *stageLease) DiscardExpired(ctx context.Context, id storage.PublicationIdentity, cutoff time.Time, beforeUnlink func() error) error {
+	return l.withCurrentStage(ctx, id, func(stage string, info os.FileInfo) error {
+		if info.ModTime().IsZero() || info.ModTime().After(cutoff) {
+			return errGeneration
+		}
+		return l.store.unlinkVerifiedStage(ctx, stage, id, beforeUnlink)
+	})
+}
+
+// WithUnpublishedStage permits an unrelated destination. Receipt closure
+// still uses WithPublicationEvidence and requires an absent destination.
+func (l *stageLease) WithUnpublishedStage(ctx context.Context, id storage.PublicationIdentity, persist func() error) error {
+	return l.withCurrentStage(ctx, id, func(stage string, _ os.FileInfo) error {
+		dir, name, err := l.store.parent(stage, false)
+		if err != nil {
+			return err
+		}
+		defer closeReadHandle(dir)
+		if err := checkGeneration(ctx, dir, name, "stage:"+id.Operation, id); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return persist()
+	})
+}
+
+func (l *stageLease) withCurrentStage(ctx context.Context, id storage.PublicationIdentity, apply func(string, os.FileInfo) error) error {
 	stage, dst, err := generationPaths(id)
 	if err != nil {
 		return err
@@ -146,11 +174,11 @@ func (l *stageLease) DiscardExpired(ctx context.Context, id storage.PublicationI
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(info, pinned) || info.ModTime().IsZero() || info.ModTime().After(cutoff) {
+	if !os.SameFile(info, pinned) {
 		return errGeneration
 	}
 	if err := l.store.excludePublishedHead(dst, id.Operation); err != nil {
 		return err
 	}
-	return l.store.unlinkVerifiedStage(ctx, stage, id, beforeUnlink)
+	return apply(stage, info)
 }

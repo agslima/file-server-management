@@ -3,6 +3,8 @@
 ## Gateway dispatch
 
 Use POST /v1/folders and GET /v1/tasks/{task_id} with a bearer token.
+Send one task ID path segment and the actual HTTP method. A 404 or 405 on
+an unknown binding calls for checking the route and verb before retrying.
 Send the actual HTTP method. Keep each gateway path parameter, including
 the task ID, within one segment. Encoded slashes (`%2F` or `%2f`) in the
 path return 404. For a 404 or 405 on an unknown binding, check the route
@@ -105,7 +107,7 @@ before starting another session.
 
 If the owning process is lost during scanning, an operator can
 [inspect local stages](runbooks/malware-gate-operations.md#local-stage-recovery)
-using the authorized destination. A stage marked abandoned cannot be retried
+using the authorized destination. After an approved policy change, administrators can use `rebind_stage_policy` on a verified terminal stage. Never retry a blocked rebind automatically. A stage marked abandoned cannot be retried
 or restored. A cleanup decision is never a successful upload response.
 
 For `POST /objects/restore` through the backend, supply a File Engine admin
