@@ -25,18 +25,27 @@ git push origin vX.Y.Z
 
 ## Rollback procedure (documented + drill)
 
-Run the Kubernetes revision drill only in an isolated test namespace.
-It changes the live Deployment and exercises the previous revision.
+Use a dedicated disposable namespace named `fsm-drill-*` and labelled
+`fsm-rollback-drill=true`. Pin the expected context independently of the
+current kubectl selection. Never point this drill at the live deployment.
+Start with the verified fallback deployed. Use one replica, Recreate, a
+file-engine container and an exclusive local volume surviving replacement.
+Use platform-specific manifest digests, without tags.
 
 ```bash
-./scripts/drills/k8s_rollback_drill.sh
+export EXPECTED_CONTEXT="${TEST_CONTEXT:?set the isolated context}"
+export K8S_NAMESPACE="${TEST_NAMESPACE:?set a dedicated fsm-drill namespace}"
+export FALLBACK_IMAGE="${VERIFIED_FALLBACK:?repository@sha256 digest required}"
+export CANDIDATE_IMAGE="${VERIFIED_CANDIDATE:?repository@sha256 digest required}"
+bash scripts/drills/k8s_rollback_drill.sh
 ```
 
-What it proves:
-
-- deployment revision changes are observable,
-- rollback action is executable,
-- rolled-back template removes the injected probe env mutation.
+The default mode replaces the fallback with the candidate, then undoes to
+the captured revision and checks the original pod template and running image.
+Run the [interactive scanner rehearsal](../runbooks/malware-gate-operations.md#cl-087-interactive-rehearsal)
+for acceptance. On any failure keep ingress paused. Inspect the isolated
+deployment before recovery. The script deliberately stops on drift and may
+leave the candidate or a scanner fault in place.
 
 ### File Engine traffic gate
 

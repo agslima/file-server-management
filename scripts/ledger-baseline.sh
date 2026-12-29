@@ -282,6 +282,9 @@ wait_for_http_service() {
 
 log "[start] ledger baseline (mode=${LEDGER_MODE})"
 
+log "=== CL-087: Offline rollback safeguards only ==="
+run_claim "CL-087" python3 scripts/drills/test_rollback.py
+
 log "=== CL-001: Proto mirror ==="
 run_claim "CL-001" cmp file-engine/api/proto/fileengine.proto file-engine/proto/fileengine.proto
 
