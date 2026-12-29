@@ -225,6 +225,10 @@ go-fmt-check: ## Check Go formatting in $(GO_DIR) (read-only)
 go-vet: ## Run go vet in $(GO_DIR)
 	@cd $(GO_DIR) && $(GO) vet ./...
 
+# Bound Go compiler and analyzer memory on small development machines.
+# Environment or command-line values can override this default.
+go-lint go-lint-fix: export GOMEMLIMIT ?= 900MiB
+
 go-lint: install-golangci-lint ## Run golangci-lint in $(GO_DIR)
 	@$(GOLANGCI_LINT) --version
 	@cd $(GO_DIR) && $(GOLANGCI_LINT) run --verbose

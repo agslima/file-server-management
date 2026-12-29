@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -84,18 +85,18 @@ func (l *LocalStorage) ClaimStage(ctx context.Context, name string) (storage.Sta
 func lockStageOwner(f *os.File) ([]byte, error) {
 	fd := int(f.Fd())
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("lock stage owner: %w", err)
 	}
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stat locked stage: %w", err)
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 {
 		return nil, errGeneration
 	}
 	size, err := unix.Fgetxattr(fd, stageOwnerAttr, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get stage owner attribute size: %w", err)
 	}
 	if size <= 0 || size > 65536 {
 		return nil, errGeneration
@@ -103,7 +104,7 @@ func lockStageOwner(f *os.File) ([]byte, error) {
 	data := make([]byte, size)
 	n, err := unix.Fgetxattr(fd, stageOwnerAttr, data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read stage owner attribute: %w", err)
 	}
 	return data[:n], nil
 }

@@ -183,6 +183,9 @@ func (o *ownedStage) resolve(actor, state string) error {
 }
 
 func (s *UploadService) resolveDLQStage(ctx context.Context, actor string, entry ScanDLQEntry) error {
+	if actor == "" {
+		return errReceiptMismatch
+	}
 	owner, err := s.claimStage(ctx, entry.StagePath)
 	if err != nil {
 		return err

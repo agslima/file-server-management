@@ -21,7 +21,6 @@ const (
 	uploadUnavailableMessage = "upload pipeline unavailable"
 	methodNotAllowedMessage  = "method not allowed"
 	headerIdempotencyKey     = "X-Idempotency-Key"
-	headerContentType        = "Content-Type"
 	mediaTypeJSON            = "application/json"
 	uploadPathPrefix         = "/v1/uploads/"
 )
@@ -385,7 +384,7 @@ func mapUploadServiceErrorToStatus(err error) int {
 }
 
 func requestCorrelationID(r *http.Request) string {
-	requestID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
+	requestID := strings.TrimSpace(r.Header.Get(headerRequestID))
 	if requestID != "" {
 		return requestID
 	}
