@@ -119,7 +119,9 @@ func TestAuditEventsEmittedForReadListDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpServer := server.NewHTTPServer("", "", nil, verifier, storage, acl, nil, tenants)
+	httpServer := server.NewHTTPServer("", "", nil, server.HTTPAuthorization{
+		Verifier: verifier, ACLStore: acl, Tenants: tenants,
+	}, storage, nil)
 	httpServer.DownloadAuditor = auditor
 	router := httpServer.Routes(runtime.NewServeMux())
 	const file = "/tenants/acme/projects/readme.txt"
