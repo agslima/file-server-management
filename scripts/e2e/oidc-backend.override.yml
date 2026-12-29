@@ -1,0 +1,6 @@
+# Disposable OIDC CI fixture. Deliberately mis-set the demo flag to prove stage denies it.
+services:
+  backend:
+    environment:
+      ENV_PROFILE: stage
+      FILE_ENGINE_DEMO_AUTH: "true"

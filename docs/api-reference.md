@@ -263,3 +263,7 @@ Initiate again and resend from offset zero. Completed receipt replay is unchange
 ## Errors
 
 See `docs/errors.md`.
+
+## Caller identity for folder creation
+
+The legacy `requestedBy` field is accepted for wire compatibility and ignored for authorization, queue attribution, audit identity and throttling. The File Engine obtains the actor from the validated access token. Laravel forwards that token unchanged outside explicitly enabled dev/test demo mode. `/login` is disabled in stage/prod. Task polling ownership is not covered by this change.

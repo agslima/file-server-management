@@ -526,3 +526,25 @@ func TestDownloadAuditCanceledAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateFolderVerifiedActorRateLimit(t *testing.T) {
+	q := &fakeTaskQueue{}
+	resolver := auth.NewInMemoryTenantResolver(map[string][]string{"alice": {"acme"}, "bob": {"acme"}})
+	h := NewGRPCHandler(q, nil, nil, auth.NewInMemoryACLStore(), resolver, nil, nil)
+	h.enqueueReset = time.Now().Add(time.Hour)
+	for i := range 16 {
+		ctx := auth.WithAuthContext(t.Context(), auth.AuthContext{UserID: "alice", ActorID: "verified-alice"})
+		_, err := h.CreateFolder(ctx, &pb.CreateFolderRequest{ParentPath: "/tenants/acme", FolderName: "reports", RequestedBy: strconv.Itoa(i)})
+		if i == 15 {
+			if status.Code(err) != codes.ResourceExhausted {
+				t.Fatal(err)
+			}
+		} else if err != nil || q.enqueued.requestedBy != "verified-alice" {
+			t.Fatal(err, q.enqueued)
+		}
+	}
+	ctx := auth.WithAuthContext(t.Context(), auth.AuthContext{UserID: "bob", ActorID: "verified-bob"})
+	if _, err := h.CreateFolder(ctx, &pb.CreateFolderRequest{ParentPath: "/tenants/acme", FolderName: "reports", RequestedBy: "verified-alice"}); err != nil || q.enqueued.requestedBy != "verified-bob" {
+		t.Fatal(err, q.enqueued)
+	}
+}

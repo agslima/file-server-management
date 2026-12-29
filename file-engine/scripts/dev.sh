@@ -61,4 +61,6 @@ go test ./internal/server -run 'TestUploadInitiateIdempotencyAndCompleteReplay|T
 
 go test ./tests/integration -run '^TestSessionCapacityDuringScan$' -count=1 -v
 
+go test ./internal/handlers -run TestCreateFolderVerifiedActorRateLimit -count=1 -v
+
 echo "[dev] all checks passed"

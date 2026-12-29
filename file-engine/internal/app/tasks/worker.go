@@ -128,8 +128,15 @@ func (w *Worker) Start(ctx context.Context) {
 		if correlationID == "" {
 			correlationID = task.Params["request_id"]
 		}
-		w.auditor.EmitTaskEvent(ctx, "task.dequeued", task.ID, correlationID, "task_type="+task.Type)
-		w.auditor.EmitTaskEvent(ctx, "task.processing", task.ID, correlationID, "task_type="+task.Type)
+		identity := map[string]string{}
+		if actor := task.Params["actor_id"]; actor != "" {
+			identity["actor_id"] = actor
+		}
+		if tenant := task.Params["tenant_id"]; tenant != "" {
+			identity["tenant_id"] = tenant
+		}
+		w.auditor.EmitTaskEvent(ctx, "task.dequeued", task.ID, correlationID, "task_type="+task.Type, identity)
+		w.auditor.EmitTaskEvent(ctx, "task.processing", task.ID, correlationID, "task_type="+task.Type, identity)
 		w.log.Event("info", "worker task processing", map[string]any{
 			"event":          "task.processing",
 			"task_id":        task.ID,
@@ -158,9 +165,9 @@ func (w *Worker) Start(ctx context.Context) {
 			if completeErr := w.persistStatus(ctx, task.ID, "failed", correlationID, w.failureEnvelope(task, correlationID, msg)); completeErr != nil {
 				w.log.Event("warn", "task status update failed", map[string]any{"event": "task.status_update_failed", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID, "error": completeErr.Error()})
 			}
-			w.auditor.EmitTaskEvent(ctx, "task.failed", task.ID, correlationID, msg)
+			w.auditor.EmitTaskEvent(ctx, "task.failed", task.ID, correlationID, msg, identity)
 			if ev := mutationAuditEvent(task.Type, "failed"); ev != "" {
-				w.auditor.EmitTaskEvent(ctx, ev, task.ID, correlationID, msg)
+				w.auditor.EmitTaskEvent(ctx, ev, task.ID, correlationID, msg, identity)
 			}
 			w.maybeAlertOnFailures(correlationID)
 		} else {
@@ -168,9 +175,9 @@ func (w *Worker) Start(ctx context.Context) {
 			if completeErr := w.persistStatus(ctx, task.ID, "success", correlationID, successMessage(task.Type)); completeErr != nil {
 				w.log.Event("warn", "task status update failed", map[string]any{"event": "task.status_update_failed", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID, "error": completeErr.Error()})
 			}
-			w.auditor.EmitTaskEvent(ctx, "task.succeeded", task.ID, correlationID, "task completed")
+			w.auditor.EmitTaskEvent(ctx, "task.succeeded", task.ID, correlationID, "task completed", identity)
 			if ev := mutationAuditEvent(task.Type, "succeeded"); ev != "" {
-				w.auditor.EmitTaskEvent(ctx, ev, task.ID, correlationID, successMessage(task.Type))
+				w.auditor.EmitTaskEvent(ctx, ev, task.ID, correlationID, successMessage(task.Type), identity)
 			}
 		}
 	}
