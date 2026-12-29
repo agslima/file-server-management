@@ -232,6 +232,20 @@ func (s *UploadService) recordedPath(ctx context.Context, session, key string) (
 	return target, err
 }
 
+// Cleanup may legitimately defer work (hold, backoff or exhausted attempts).
+// Do not return an operator decision through a replay or retirement response
+// until that exact record has been persisted under the receipt lock.
+func (s *UploadService) retryRecordedRetirement(ctx context.Context, j storage.Receipts, r *publicationReceipt, actor string) error {
+	if r.Resolution != "" {
+		if err := r.save(j, r.Key); err != nil {
+			return err
+		}
+	}
+	r.LastActor = actor
+	s.attemptRetirement(ctx, j, r.Key, r)
+	return nil
+}
+
 func (s *UploadService) replayRecorded(ctx context.Context, target string, keys uploadKeys) (UploadMetadata, bool, error) {
 	if s.publications == nil || keys.current == "" {
 		return UploadMetadata{}, false, nil
@@ -252,8 +266,9 @@ func (s *UploadService) replayRecorded(ctx context.Context, target string, keys 
 		if r.PublishedAt.IsZero() {
 			return ErrPublicationUncertain
 		}
-		r.LastActor = actor
-		s.attemptRetirement(ctx, j, r.Key, r)
+		if err := s.retryRecordedRetirement(ctx, j, r, actor); err != nil {
+			return err
+		}
 		meta = r.Meta
 		meta.Replayed = true
 		s.refreshRetirement(meta)
@@ -344,15 +359,16 @@ func (s *UploadService) RetryRetirement(ctx context.Context, actor, target, oper
 	}
 	var meta UploadMetadata
 	err := s.publications.WithReceipts(ctx, func(j storage.Receipts) error {
-		return visitReceipts(ctx, j, func(key string, r *publicationReceipt) error {
+		return visitReceipts(ctx, j, func(_ string, r *publicationReceipt) error {
 			if r.Meta.Path != target || r.Meta.OperationID != operation {
 				return nil
 			}
 			if r.PublishedAt.IsZero() {
 				return ErrPublicationUncertain
 			}
-			r.LastActor = actor
-			s.attemptRetirement(ctx, j, key, r)
+			if err := s.retryRecordedRetirement(ctx, j, r, actor); err != nil {
+				return err
+			}
 			meta = r.Meta
 			s.refreshRetirement(meta)
 			return nil

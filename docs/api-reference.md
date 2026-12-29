@@ -1,17 +1,21 @@
 # File Engine API Reference (gRPC + HTTP)
 
 ## Overview
+
+
 The File Engine exposes a **gRPC-first** API (source of truth). HTTP/JSON via gRPC-Gateway is baseline for `CreateFolder`, `GetTaskStatus`, and the upload lifecycle routes (`Initiate -> Upload chunk -> Complete`).
 Create-folder and async mutation flows return a **Task ID** you can poll. The upload lifecycle is session-based (`upload_id`) with deterministic complete/idempotency semantics.
 
 Route maturity and claim mapping: [`docs/route-maturity-matrix.md`](route-maturity-matrix.md).
 
-**Core domains**
+**Core domains:**
+
 - Filesystem commands: create folders and upload lifecycle (`Initiate -> Upload chunk -> Complete`) are baseline-validated
 - Tasks: async status (`queued/running/success/failed/quarantined`)
 - Authorization: enforced at the **File Engine boundary** using **JWT → AuthContext** + **tenant membership** + **RBAC + path-based ACL (with inheritance)**
 
-**Service communication**
+**Service communication:**
+
 - Client → API: gRPC or HTTP/JSON
 - API → Redis: enqueue tasks
 - Worker → Storage backend: execute filesystem/object operations
@@ -28,17 +32,25 @@ Route maturity and claim mapping: [`docs/route-maturity-matrix.md`](route-maturi
 - `CompleteUpload` (`POST /v1/uploads/{uploadId}:complete`) → deterministic clean/dirty completion with idempotent replay support
 
 ## Base URLs
+
 ### HTTP
+
 - `http://<host>:8080`
+
 ### gRPC
+
 - `<host>:50051`
 
 ## Authentication
+
 All endpoints require:
-```
+
+```bash
 Authorization: Bearer <JWT>
 ```
+
 Claims:
+
 - `sub` → user id
 - `roles` → role list
 
@@ -49,17 +61,24 @@ See `docs/auth.md` for details.
 ## gRPC Methods (canonical)
 
 ### 1) CreateFolder
+
 **Purpose**: Create a folder under a parent path (async). Returns a task ID.
 
-**Request**
-```json
-{
-  "parentPath": "/tenants/123/projects/alpha",
-  "folderName": "reports",
-  "requestedBy": "user-42"
-}
+**Request:**
+
+```bash
+curl -X POST http://<host>:8080/v1/folders \
+  -H "Authorization: Bearer <JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "parentPath": "/tenants/123/projects/alpha",
+    "folderName": "reports",
+    "requestedBy": "user-42"
+  }'
 ```
-**Response**
+
+**Response:**
+
 ```json
 {
   "taskId": "b3a2c8f1-7a93-4a4c-9f92-3c7c8c1a12f9",
@@ -69,9 +88,11 @@ See `docs/auth.md` for details.
 ```
 
 ### 2) GetTaskStatus
-**Purpose**: Poll async task status.
 
-**Response**
+**Purpose:**: Poll async task status.
+
+**Response:**
+
 ```json
 {
   "taskId": "tsk_01HRXKAF...",
@@ -82,15 +103,19 @@ See `docs/auth.md` for details.
 ```
 
 ### 3) ListObjects
+
 **Purpose**: List immediate children under a prefix (read path; gRPC-only baseline).
 
-**Request**
+**Request:**
+
 ```json
 {
   "prefix": "/tenants/123/projects"
 }
 ```
-**Response**
+
+**Response:**
+
 ```json
 {
   "items": [
@@ -108,14 +133,17 @@ See `docs/auth.md` for details.
 ```
 
 Notes:
+
 - `modifiedAt`/`createdAt` and `owner`/`group` are best-effort and may be unset depending on the backend.
 - Request path must be tenant-scoped (`/tenants/<tenant_id>/...`).
 - File Engine applies final authz checks for reads: auth context present, server-side tenant membership allowed, and ACL/RBAC allows `list` on the path.
 
 ### 4) DownloadObject
-**Purpose**: Stream file bytes for a tenant-scoped object path.
 
-**Request**
+**Purpose:** Stream file bytes for a tenant-scoped object path.
+
+**Request:**
+
 ```json
 {
   "path": "/tenants/123/projects/report.txt"
@@ -123,6 +151,7 @@ Notes:
 ```
 
 Notes:
+
 - `DownloadObject` is gRPC server-streaming and enforces the same final tenant + ACL/RBAC checks as `ListObjects`, but with `read` permission.
 - Non-tenant-scoped or unauthorized tenant paths are rejected with permission/validation errors.
 
@@ -224,4 +253,5 @@ success and supplies `upload-status` and `operation-id` trailers when cleanup
 is pending. See the [operator procedure](runbooks/malware-gate-operations.md#published-uploads-awaiting-cleanup).
 
 ## Errors
+
 See `docs/errors.md`.

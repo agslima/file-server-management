@@ -128,8 +128,9 @@ func (s *UploadService) ReconcilePublication(ctx context.Context, req Reconcilia
 			if r.Resolution != ClosedUnpublished {
 				return ErrPublicationUncertain
 			}
-			r.LastActor = req.Actor
-			s.attemptRetirement(ctx, j, r.Key, r)
+			if err := s.retryRecordedRetirement(ctx, j, r, req.Actor); err != nil {
+				return err
+			}
 		} else if err := r.resolve(ctx, store, j, req, action); err != nil {
 			return err
 		}
@@ -150,7 +151,9 @@ func (r *publicationReceipt) resolve(ctx context.Context, store storage.Publicat
 		return errReceiptMismatch
 	}
 	if r.Resolution == resolution {
-		return nil
+		// Rename may have succeeded before directory sync failed. Rewrite
+		// the original decision under the journal lock, including its actor.
+		return r.save(j, r.Key)
 	}
 	if r.Resolution != "" || !r.PublishedAt.IsZero() || !r.Meta.CleanupPending || r.Attempts != 0 || r.AwaitingWrite != (resolution == ClosedUnpublished) {
 		return ErrPublicationUncertain

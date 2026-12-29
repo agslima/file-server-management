@@ -123,3 +123,33 @@ func TestUploadScanGateCleanPromotesObject(t *testing.T) {
 		t.Fatalf("expected promoted payload %q, got %q", string(payload), content.String())
 	}
 }
+
+func TestRecoveryDecisionReopen(t *testing.T) {
+	root := t.TempDir()
+	ctx := t.Context()
+	open := func() *services.UploadService {
+		svc := services.NewUploadService(localstorage.New(root), staticScanner{result: ports.MalwareScanResult{Status: ports.MalwareStatusUnknown}}, services.UploadPolicy{
+			RequireCleanScan: true, ScanRetryAttempts: 1,
+		})
+		svc.ConfigurePublicationRecovery()
+		return svc
+	}
+	const target = "/tenants/acme/docs/interrupted"
+	m, err := open().Upload(ctx, target, []byte("pending"))
+	if err == nil || m.StagePath == "" {
+		t.Fatal("expected an unpublished stage")
+	}
+	req := services.ReconciliationRequest{Actor: "operator", Target: target, Operation: m.OperationID}
+	for range 2 {
+		if err := open().AbandonStage(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stages, err := open().InspectStages(ctx, target)
+	if err != nil || len(stages) != 1 || stages[0].Operation != req.Operation || stages[0].State != "abandoned" || stages[0].CleanupAttempts != 0 {
+		t.Fatalf("unexpected stage after replay: %+v %v", stages, err)
+	}
+	if exists, err := localstorage.New(root).Exists(ctx, target); err != nil || exists {
+		t.Fatalf("unexpected publication: %t %v", exists, err)
+	}
+}

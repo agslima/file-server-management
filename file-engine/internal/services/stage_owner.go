@@ -169,7 +169,9 @@ func (o *ownedStage) resolve(actor, state string) error {
 		return errReceiptMismatch
 	}
 	if o.State == state {
-		return nil
+		// A failed sync can leave the decision visible. Persist it again before
+		// acknowledging the retry, preserving the original actor and timestamp.
+		return o.persist()
 	}
 	if o.State != stagePending {
 		return errReceiptMismatch
