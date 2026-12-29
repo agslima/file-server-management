@@ -1,12 +1,15 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +18,9 @@ import (
 
 	scanner "github.com/agslima/file-server-management/file-engine/internal/adapters/security"
 	local "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
+	"github.com/agslima/file-server-management/file-engine/internal/app/tasks"
 	"github.com/agslima/file-server-management/file-engine/internal/auth"
+	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/services"
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
@@ -41,7 +46,7 @@ func (j rejectConfirmation) Replace(key string, data []byte) error {
 }
 
 func TestAdminPublicationReconciliation(t *testing.T) {
-	h, _, audit := pendingUploadServer(t)
+	h, _, _ := pendingUploadServer(t)
 	st := local.New(t.TempDir())
 	const target = "/tenants/acme/docs/report.txt"
 	build := func(store storage.Storage) *services.UploadService {
@@ -59,6 +64,12 @@ func TestAdminPublicationReconciliation(t *testing.T) {
 		t.Fatalf("publication: %d %s", w.Code, w.Body)
 	}
 	h.Uploads = build(st)
+	var logs bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	defer log.SetFlags(log.Flags())
+	log.SetOutput(&logs)
+	log.SetFlags(0)
+	h.UploadAuditor = tasks.NewDualLayerAuditEmitter(logger.New("info"), nil, "")
 	router := h.Routes(runtime.NewServeMux())
 	admin := signAdminToken(t, pendingSecret)
 	call := func(token, body string, want int) string {
@@ -106,12 +117,31 @@ func TestAdminPublicationReconciliation(t *testing.T) {
 	if err := json.Unmarshal([]byte(call(admin, confirm, http.StatusOK)), &result); err != nil || result.Resolution != services.ConfirmedPublication || !result.CleanupPending {
 		t.Fatalf("confirmation: %+v %v", result, err)
 	}
-	if len(audit.events) == 0 || audit.events[len(audit.events)-1] != "upload.reconciliation" {
-		t.Fatalf("missing audit: %v", audit.events)
-	}
+	checkReconciliationLogs(t, &logs, []string{"success", "blocked", "blocked", "cleanup_pending"})
 	meta, err := h.Uploads.RetryRetirement(t.Context(), "alice", target, result.Operation)
 	if err != nil || meta.CleanupPending {
 		t.Fatalf("retirement: %+v %v", meta, err)
+	}
+}
+
+func checkReconciliationLogs(t *testing.T, logs *bytes.Buffer, want []string) {
+	t.Helper()
+	var got []string
+	decoder := json.NewDecoder(logs)
+	for decoder.More() {
+		var record struct {
+			Event    string            `json:"event"`
+			Metadata map[string]string `json:"metadata"`
+		}
+		if err := decoder.Decode(&record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Event == "upload.reconciliation" {
+			got = append(got, record.Metadata["outcome"])
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("reconciliation outcomes %q, want %q", got, want)
 	}
 }
 

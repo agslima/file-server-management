@@ -23,7 +23,9 @@ func TestRoutePolicyHTTPInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	viewer := signedToken(t, secret)
-	h := NewHTTPServer("", "", nil, verifier, &fakeStorage{}, auth.NewInMemoryACLStore(), &services.UploadService{}, auth.NewDenyAllTenantResolver())
+	h := NewHTTPServer("", "", nil, HTTPAuthorization{
+		Verifier: verifier, ACLStore: auth.NewInMemoryACLStore(), Tenants: auth.NewDenyAllTenantResolver(),
+	}, &fakeStorage{}, &services.UploadService{})
 	router := h.Routes(runtime.NewServeMux())
 	want := map[string]routeClass{}
 	for _, tc := range []struct {
@@ -140,6 +142,28 @@ func TestRoutePolicyGatewayDescriptors(t *testing.T) {
 	}
 }
 
+func TestRoutePolicyGatewayPathParameters(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("GET /folders/{folder_id}/files/{file_id}", guardGatewayDispatch(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})))
+	for _, tc := range []struct {
+		target string
+		want   int
+	}{
+		{"/folders/a%2Fb/files/c", http.StatusNotFound},
+		{"/folders/a/files/b%2fc", http.StatusNotFound},
+		{"/folders/a/files/b?path=c%2Fd", http.StatusNoContent},
+		{"/folders/a/files/b%252Fc", http.StatusNoContent},
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.target, http.NoBody))
+		if rec.Code != tc.want {
+			t.Errorf("%s returned %d, want %d", tc.target, rec.Code, tc.want)
+		}
+	}
+}
+
 func TestRoutePolicyGatewayDispatch(t *testing.T) {
 	const secret = "test-secret"
 	verifier, err := auth.NewJWTVerifier(secret, "", "", "")
@@ -158,7 +182,7 @@ func TestRoutePolicyGatewayDispatch(t *testing.T) {
 		}
 	}
 	router := (&HTTPServer{Verifier: verifier}).Routes(gateway)
-	for _, target := range []string{"/v1/tasks/a%2Fb", "/v1/tasks/id"} {
+	for _, target := range []string{"/v1/tasks/a%2Fb", "/v1/tasks/a%2fb", "/v1/tasks/id"} {
 		req := httptest.NewRequest(http.MethodGet, target, http.NoBody)
 		req.Header.Set("Authorization", signedToken(t, secret))
 		if target == "/v1/tasks/id" {

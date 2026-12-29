@@ -61,8 +61,9 @@ use [PATCH on the local retirement endpoint](api-reference.md#local-publication-
 The existing GET inventory and POST retirement remain separate.
 The additive `inspect_stages` and `abandon_stage` actions use that same
 administrative PATCH endpoint. They do not restore upload sessions or
-change public upload response fields. Manual scan DLQ resolution can
-return 409 if local stage ownership cannot be established.
+change public upload response fields. Manual scan DLQ resolution acknowledges
+an abandoned or absent local stage with 204. A busy or unverifiable owner
+on an existing stage still returns 409.
 
 The additive administrative `stage_usage` action uses the same authorization
 and audit checks. Staging limits reuse HTTP 429 for quota exhaustion.

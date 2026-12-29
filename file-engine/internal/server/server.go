@@ -29,6 +29,11 @@ import (
 	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
+const (
+	headerContentType = "Content-Type"
+	headerRequestID   = "X-Request-Id"
+)
+
 type GRPCServer struct {
 	Addr string
 	Log  *logger.Logger
@@ -83,10 +88,18 @@ func NewGRPCServer(addr string, logg *logger.Logger, verifier *auth.JWTVerifier,
 	return &GRPCServer{Addr: addr, Log: logg, Verifier: verifier, ACLStore: store, Handler: handler}
 }
 
-func NewHTTPServer(addr, grpcAddr string, logg *logger.Logger, verifier *auth.JWTVerifier, st storage.Storage, store auth.ACLStore, uploads *services.UploadService, tenants auth.TenantResolver) *HTTPServer {
-	// Downloads distinguish an unavailable resolver from an explicit denial.
+// HTTPAuthorization groups the authentication and access checks for HTTP routes.
+type HTTPAuthorization struct {
+	Verifier *auth.JWTVerifier
+	ACLStore auth.ACLStore
+	// A nil resolver signals unavailable membership checks, distinct from denial.
+	Tenants auth.TenantResolver
+}
+
+func NewHTTPServer(addr, grpcAddr string, logg *logger.Logger, access HTTPAuthorization, st storage.Storage, uploads *services.UploadService) *HTTPServer {
 	return &HTTPServer{
-		Addr: addr, GRPCAddr: grpcAddr, Log: logg, Verifier: verifier, Storage: st, ACLStore: store, Uploads: uploads, Tenants: tenants,
+		Addr: addr, GRPCAddr: grpcAddr, Log: logg, Storage: st, Uploads: uploads,
+		Verifier: access.Verifier, ACLStore: access.ACLStore, Tenants: access.Tenants,
 		MaxUploadBytes: 20 * 1024 * 1024, UploadTimeout: 30 * time.Second,
 		sem: make(chan struct{}, 8), rateByTenant: map[string]int{}, rateByActor: map[string]int{}, concurrentByTenant: map[string]int{}, concurrentByActor: map[string]int{}, rateReset: time.Now().Add(time.Minute),
 	}
@@ -174,6 +187,20 @@ func (h *HTTPServer) Start() error {
 	return srv.ListenAndServe()
 }
 
+func guardGatewayDispatch(mux http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// ServeMux also matches HEAD for GET. Do not let the gateway reinterpret
+		// the admitted verb or split an escaped slash into extra path segments.
+		path := r.URL.EscapedPath()
+		if r.Method == http.MethodHead || r.Header.Get("X-HTTP-Method-Override") != "" ||
+			strings.Contains(path, "%2F") || strings.Contains(path, "%2f") {
+			http.NotFound(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
 // Routes mounts the File Engine endpoints alongside the supplied gateway.
 func (h *HTTPServer) Routes(mux *runtime.ServeMux) http.Handler {
 	root := h.directRoutes()
@@ -195,7 +222,7 @@ func (h *HTTPServer) Routes(mux *runtime.ServeMux) http.Handler {
 func (h *HTTPServer) directRoutes() *routeMux {
 	root := &routeMux{mux: http.NewServeMux(), classes: make(map[string]routeClass)}
 	root.HandleFunc("/metrics", publicRoute, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		w.Header().Set(headerContentType, "text/plain; version=0.0.4")
 		_, _ = w.Write([]byte(observability.DefaultMetrics.SnapshotPrometheus()))
 	})
 	root.HandleFunc("/healthz", publicRoute, func(w http.ResponseWriter, _ *http.Request) {
@@ -242,13 +269,13 @@ func (h *HTTPServer) directRoutes() *routeMux {
 
 func (h *HTTPServer) instrumentHTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requestID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
+		requestID := strings.TrimSpace(r.Header.Get(headerRequestID))
 		if requestID == "" {
 			requestID = fmt.Sprintf("req-%d", time.Now().UTC().UnixNano())
 		}
-		r.Header.Set("X-Request-Id", requestID)
+		r.Header.Set(headerRequestID, requestID)
 		ww := &statusWriter{ResponseWriter: w, code: http.StatusOK}
-		ww.Header().Set("X-Request-Id", requestID)
+		ww.Header().Set(headerRequestID, requestID)
 		start := time.Now()
 		next.ServeHTTP(ww, r)
 		route := r.URL.Path
@@ -298,12 +325,12 @@ func gatewayErrorHandler(_ context.Context, mux *runtime.ServeMux, marshaler run
 		break
 	}
 
-	requestID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
+	requestID := strings.TrimSpace(r.Header.Get(headerRequestID))
 	if requestID == "" {
 		requestID = fmt.Sprintf("req-%d", time.Now().UTC().UnixNano())
 	}
 
-	w.Header().Set("Content-Type", marshaler.ContentType(nil))
+	w.Header().Set(headerContentType, marshaler.ContentType(nil))
 	w.WriteHeader(http.StatusForbidden)
 	_ = marshaler.NewEncoder(w).Encode(map[string]any{
 		"error": oidcAuthzError{
@@ -317,7 +344,7 @@ func gatewayErrorHandler(_ context.Context, mux *runtime.ServeMux, marshaler run
 }
 
 func (h *HTTPServer) handleReadyz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(headerContentType, "application/json")
 	if len(h.ReadyChecks) == 0 {
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{"ready": true, "checks": []readinessCheckResult{}})

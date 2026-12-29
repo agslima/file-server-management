@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/agslima/file-server-management/file-engine/internal/observability"
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
@@ -29,8 +30,9 @@ func (s *UploadService) StageCapacity(ctx context.Context, target string) (Stage
 	if err != nil {
 		return StageCapacity{}, err
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireSessionsLocked(time.Now())
 	return StageCapacity{usage, s.buffers[tenant], s.bufferTotal}, nil
 }
 
@@ -55,6 +57,10 @@ func (s *UploadService) reserveBufferLocked(tenant string, size, sessions int64)
 func (s *UploadService) releaseBuffer(tenant string, size int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.releaseBufferLocked(tenant, size)
+}
+
+func (s *UploadService) releaseBufferLocked(tenant string, size int64) {
 	usage := s.buffers[tenant]
 	usage.Bytes -= size
 	usage.Sessions--
@@ -65,4 +71,37 @@ func (s *UploadService) releaseBuffer(tenant string, size int64) {
 	}
 	s.bufferTotal.Bytes -= size
 	s.bufferTotal.Sessions--
+}
+
+// sessionIdleLimit bounds capacity retained by abandoned initiations.
+const sessionIdleLimit = 30 * time.Minute
+
+// Completing sessions are removed from resumable before upload begins. Their
+// buffers remain charged until FinalizeResumableUpload returns.
+func (s *UploadService) expireSessionsLocked(now time.Time) {
+	for id, r := range s.resumable {
+		if now.Before(r.ExpiresAt) {
+			continue
+		}
+		if s.initIdempotency[r.InitKey].SessionID == id {
+			delete(s.initIdempotency, r.InitKey)
+		}
+		delete(s.resumable, id)
+		s.releaseBufferLocked(tenantFromPath(r.TargetPath), r.Offset)
+	}
+}
+
+// One timer per service reclaims idle buffers even without incoming requests.
+func (s *UploadService) scheduleSessionSweepLocked() {
+	if s.sweepScheduled || len(s.resumable) == 0 {
+		return
+	}
+	s.sweepScheduled = true
+	time.AfterFunc(time.Minute, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.sweepScheduled = false
+		s.expireSessionsLocked(time.Now())
+		s.scheduleSessionSweepLocked()
+	})
 }
