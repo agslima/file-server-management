@@ -13,6 +13,12 @@
 ![gRPC](https://img.shields.io/badge/API-gRPC%20-4e6e6e)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
+[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=agslima_file-server-management&metric=reliability_rating&token=7bfc5860636c6f5f0205e7a6668f80904f6dc8f9)](https://sonarcloud.io/summary/new_code?id=agslima_file-server-management)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=agslima_file-server-management&metric=security_rating&token=7bfc5860636c6f5f0205e7a6668f80904f6dc8f9)](https://sonarcloud.io/summary/new_code?id=agslima_file-server-management)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=agslima_file-server-management&metric=sqale_rating&token=7bfc5860636c6f5f0205e7a6668f80904f6dc8f9)](https://sonarcloud.io/summary/new_code?id=agslima_file-server-management)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=agslima_file-server-management&metric=coverage&token=7bfc5860636c6f5f0205e7a6668f80904f6dc8f9)](https://sonarcloud.io/summary/new_code?id=agslima_file-server-management)
+[![Lines of code](https://sonarcloud.io/api/project_badges/measure?project=agslima_file-server-management&metric=ncloc&token=7bfc5860636c6f5f0205e7a6668f80904f6dc8f9)](https://sonarcloud.io/summary/new_code?id=agslima_file-server-management)
+
 ⚡️ **A governance-focused, multi-tenant file management platform written in Go and PHP** ⚡️ \
 Designed to operate directly on **real storage backends** (local/mounted SMB/NFS/SFTP, with adapter-based extensibility for S3/GCS). It centralizes access to shared storage with **RBAC + path-based ACL**, **async mutations**, baseline **task audit events**, and a baseline-validated **quarantine → scan → promote** guardrail flow (local semantics).
 
