@@ -42,7 +42,12 @@ def token(username):
     with urllib.request.urlopen(endpoint, data, timeout=20) as reply:
         access = json.load(reply)["access_token"]
     part = access.split(".")[1]
-    return access, json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))["sub"]
+    claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    # Match the existing verifier's default sub fallback order for the test oracle.
+    subject = next((value.strip() for key in ("sub", "preferred_username", "email", "actor_id")
+                    if (value := claims.get(key)) and value.strip()), "")
+    require(subject, "fixture access token has no identity")
+    return access, subject
 
 
 def sql(query, **variables):
