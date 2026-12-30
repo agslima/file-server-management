@@ -125,3 +125,26 @@ Run:
 ```bash
 ./scripts/check-runtime-wiring.sh --profile prod
 ```
+
+### Laravel to File Engine transport
+
+Stage and prod templates select HTTPS for both public and administrative
+File Engine URLs. Mount the issuing CA bundle read-only at
+`FILE_ENGINE_CA_BUNDLE` in Laravel. The certificate must identify the hostname
+in those URLs. An empty CA setting uses the system trust store. Certificate
+verification is enforced and upstream redirects are not followed.
+
+Deploy `infra/file-engine-tls/nginx.conf` beside File Engine in the same pod
+or network namespace, with a server certificate and private key supplied by
+deployment secrets. Bind File Engine's HTTP listener to `127.0.0.1:8080`
+and expose only proxy port 8443 through the internal Service. Mount the
+proxy configuration and certificates read-only. Laravel must resolve
+`file-engine.internal` to that Service. Restrict network policy to authorized
+Laravel pods and operator clients. Never expose the loopback upstream through
+a second Service or host port.
+
+HTTPS authenticates the upstream using its certificate. The forwarded caller
+bearer remains the request identity checked by File Engine. Local Compose and
+kind fixtures remain development examples and must not be used as stage/prod
+deployments. Only explicit dev/test profiles permit HTTP. Unknown or missing
+profiles require HTTPS. There is no plaintext transport override.

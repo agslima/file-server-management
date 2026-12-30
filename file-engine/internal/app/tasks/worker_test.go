@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -255,6 +256,42 @@ func TestWorkerStartProcessesTaskAndStops(t *testing.T) {
 				if got.Status != want || got.TaskID != task.ID || got.CorrelationID != "req-stop" {
 					t.Fatalf("status %d: expected %s for task-stop with req-stop, got %+v", i, want, got)
 				}
+			}
+		})
+	}
+}
+
+type identityAudit struct {
+	t      *testing.T
+	events []string
+}
+
+func (a *identityAudit) EmitTaskEvent(_ context.Context, event, _, _, _ string, extra ...map[string]string) {
+	a.events = append(a.events, event)
+	if len(extra) != 1 || extra[0]["actor_id"] != "alice" || extra[0]["tenant_id"] != "acme" {
+		a.t.Errorf("%s lost caller identity: %v", event, extra)
+	}
+}
+
+func TestWorkerPreservesCallerIdentity(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(strconv.FormatBool(fail), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			q := newWorkerTestQueue(&redisq.TaskPayload{ID: "identity", Type: "create_folder", Params: map[string]string{"parent": "/tenants", "name": "acme", "actor_id": "alice", "tenant_id": "acme"}})
+			q.cancelOnTerminal = cancel
+			st := &workerTestStorage{}
+			if fail {
+				st.createErr = errors.New("storage failed")
+			}
+			a := &identityAudit{t: t}
+			NewWorkerWithAudit(q, NewProcessorWithStorage(st), logger.New("info"), a).Start(ctx)
+			terminal := "task.succeeded"
+			if fail {
+				terminal = "task.failed"
+			}
+			if len(a.events) < 3 || a.events[0] != "task.dequeued" || a.events[1] != "task.processing" || a.events[2] != terminal {
+				t.Fatalf("unexpected lifecycle events: %v", a.events)
 			}
 		})
 	}

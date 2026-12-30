@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -163,7 +164,7 @@ func (q *RedisQueue) EnqueueCreateFolder(ctx context.Context, parentPath, folder
 		"by":       requestedBy,
 		"actor_id": requestedBy,
 	}
-	parts := strings.SplitN(strings.TrimPrefix(parentPath, "/"), "/", 3)
+	parts := strings.SplitN(strings.TrimPrefix(path.Join(parentPath, folderName), "/"), "/", 3)
 	if len(parts) >= 2 && parts[0] == "tenants" {
 		params["tenant_id"] = parts[1]
 	}

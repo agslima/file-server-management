@@ -1,4 +1,5 @@
 """Disposable CI only. Verify the caller across Laravel, engine, Redis and PostgreSQL."""
+
 import base64
 import hashlib
 import hmac
@@ -9,16 +10,30 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+FOLDERS_PATH = "/folders"
 
-COMPOSE = ["docker", "compose", "--profile", "oidc", "-f", "docker-compose.yml",
-           "-f", "scripts/e2e/oidc-backend.override.yml"]
+COMPOSE = [
+    "docker",
+    "compose",
+    "--profile",
+    "oidc",
+    "-f",
+    "docker-compose.yml",
+    "-f",
+    "scripts/e2e/oidc-backend.override.yml",
+]
 
 
 def run(*args, sql=None):
-    return subprocess.check_output([*COMPOSE, *args], input=sql, text=True, timeout=90).strip()
+    # Audited: fixed Docker Compose command, fixture-controlled arguments, no shell.
+    return subprocess.check_output(  # noqa: S603
+        [*COMPOSE, *args], input=sql, text=True, timeout=90
+    ).strip()
 
 
 def fetch(url, data=None, token=None, correlation=None):
+    if urllib.parse.urlsplit(url).scheme not in {"http", "https"}:
+        raise ValueError("Only HTTP(S) URLs are permitted")
     headers = {}
     if data is not None:
         headers["Content-Type"] = "application/json"
@@ -27,9 +42,9 @@ def fetch(url, data=None, token=None, correlation=None):
         headers["Authorization"] = "Bearer " + token
     if correlation is not None:
         headers["X-Request-Id"] = correlation
-    req = urllib.request.Request(url, data, headers)
+    req = urllib.request.Request(url, data, headers)  # noqa: S310 - scheme validated above
     try:
-        with urllib.request.urlopen(req, timeout=30) as reply:
+        with urllib.request.urlopen(req, timeout=30) as reply:  # noqa: S310 - scheme validated above
             return reply.status, json.load(reply)
     except urllib.error.HTTPError as err:
         return err.code, json.load(err)
@@ -37,23 +52,50 @@ def fetch(url, data=None, token=None, correlation=None):
 
 def token(username):
     endpoint = "http://localhost:8082/realms/file-engine/protocol/openid-connect/token"
-    data = urllib.parse.urlencode(dict(grant_type="password", client_id="file-engine-dev",
-                                      username=username, password=username)).encode()
+    data = urllib.parse.urlencode(
+        {
+            "grant_type": "password",
+            "client_id": "file-engine-dev",
+            "username": username,
+            "password": username,
+        }
+    ).encode()
     with urllib.request.urlopen(endpoint, data, timeout=20) as reply:
         access = json.load(reply)["access_token"]
     part = access.split(".")[1]
     claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
     # Match the existing verifier's default sub fallback order for the test oracle.
-    subject = next((value.strip() for key in ("sub", "preferred_username", "email", "actor_id")
-                    if (value := claims.get(key)) and value.strip()), "")
+    subject = next(
+        (
+            value.strip()
+            for key in ("sub", "preferred_username", "email", "actor_id")
+            if (value := claims.get(key)) and value.strip()
+        ),
+        "",
+    )
     require(subject, "fixture access token has no identity")
     return access, subject
 
 
 def sql(query, **variables):
-    opts = [item for key, value in variables.items() for item in ("-v", key + "=" + value)]
-    return run("exec", "-T", "postgres", "psql", "-U", "fileengine", "-d", "fileengine",
-               "-At", "-v", "ON_ERROR_STOP=1", *opts, sql=query)
+    opts = [
+        item for key, value in variables.items() for item in ("-v", key + "=" + value)
+    ]
+    return run(
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-U",
+        "fileengine",
+        "-d",
+        "fileengine",
+        "-At",
+        "-v",
+        "ON_ERROR_STOP=1",
+        *opts,
+        sql=query,
+    )
 
 
 def require(condition, message):
@@ -64,11 +106,23 @@ def require(condition, message):
 def wrong_token(subject, issuer, audience):
     def enc(data):
         return base64.urlsafe_b64encode(data).rstrip(b"=")
-    body = b".".join(enc(json.dumps(x).encode()) for x in [
-        {"alg": "HS256", "typ": "JWT"},
-        {"sub": subject, "iss": issuer, "aud": audience, "roles": ["admin"],
-         "exp": int(time.time()) + 300}])
-    return (body + b"." + enc(hmac.digest(b"dev-secret", body, hashlib.sha256))).decode()
+
+    body = b".".join(
+        enc(json.dumps(x).encode())
+        for x in [
+            {"alg": "HS256", "typ": "JWT"},
+            {
+                "sub": subject,
+                "iss": issuer,
+                "aud": audience,
+                "roles": ["admin"],
+                "exp": int(time.time()) + 300,
+            },
+        ]
+    )
+    return (
+        body + b"." + enc(hmac.digest(b"dev-secret", body, hashlib.sha256))
+    ).decode()
 
 
 def main():
@@ -76,52 +130,90 @@ def main():
     first, alice = token("dev-admin")
     second, bob = token("e2e-writer")
     require(alice != bob, "OIDC principals collapsed")
-    sql("""INSERT INTO users (id, email, display_name) VALUES (:'subject', 'e2e-writer@example.com', 'E2E Writer')
+    sql(
+        """INSERT INTO users (id, email, display_name) VALUES (:'subject', 'e2e-writer@example.com', 'E2E Writer')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'acme') ON CONFLICT DO NOTHING;
-""", subject=bob)
-    payload = {"path": "/tenants/acme/projects", "folderName": "identity-test", "requestedBy": "forged"}
-    require(fetch(backend + "/login", {"email": "demo", "password": "demo"})[0] == 403,
-            "stage demo login accepted")
-    require(fetch(backend + "/folders", payload)[0] == 401, "stage shared fallback accepted")
+""",
+        subject=bob,
+    )
+    payload = {
+        "path": "/tenants/acme/projects",
+        "folderName": "identity-test",
+        "requestedBy": "forged",
+    }
+    require(
+        fetch(backend + "/login", {"email": "demo", "password": "demo"})[0] == 403,
+        "stage demo login accepted",
+    )
+    require(
+        fetch(backend + FOLDERS_PATH, payload)[0] == 401, "stage shared fallback accepted"
+    )
     shared = run("exec", "-T", "backend", "printenv", "FILE_ENGINE_BEARER_TOKEN")
-    require(shared and fetch(backend + "/folders", payload, shared)[0] == 401, "explicit shared credential accepted")
+    require(
+        shared and fetch(backend + FOLDERS_PATH, payload, shared)[0] == 401,
+        "explicit shared credential accepted",
+    )
     issuer = "http://localhost:8082/realms/file-engine"
-    for iss, aud in [("https://invalid.example", "file-engine-dev"), (issuer, "wrong-audience")]:
-        require(fetch(backend + "/folders", payload, wrong_token(alice, iss, aud))[0] == 401,
-                "invalid issuer or audience accepted")
+    for iss, aud in [
+        ("https://invalid.example", "file-engine-dev"),
+        (issuer, "wrong-audience"),
+    ]:
+        require(
+            fetch(backend + FOLDERS_PATH, payload, wrong_token(alice, iss, aud))[0]
+            == 401,
+            "invalid issuer or audience accepted",
+        )
     expected = {}
     run("stop", "file-engine-worker")
     try:
-        for i, (access, subject, other) in enumerate([(first, alice, bob), (second, bob, alice)]):
+        for i, (access, subject, other) in enumerate(
+            [(first, alice, bob), (second, bob, alice)]
+        ):
             data = dict(payload, folderName="identity-" + str(i), requestedBy=other)
-            status, result = fetch(backend + "/folders", data, access, "e2-identity-" + str(i))
+            status, result = fetch(
+                backend + FOLDERS_PATH, data, access, "e2-identity-" + str(i)
+            )
             require(status == 200, "OIDC folder enqueue failed")
             task_id = result.get("taskId") or result.get("task_id")
             require(task_id, "missing task id")
             expected[task_id] = subject
-        raw = run("exec", "-T", "redis", "redis-cli", "--raw", "LRANGE", "tasks", "0", "-1")
-        queued = {item["id"]: item["params"] for item in map(json.loads, raw.splitlines())}
+        raw = run(
+            "exec", "-T", "redis", "redis-cli", "--raw", "LRANGE", "tasks", "0", "-1"
+        )
+        queued = {
+            item["id"]: item["params"] for item in map(json.loads, raw.splitlines())
+        }
         for task_id, subject in expected.items():
             p = queued[task_id]
-            require(p["actor_id"] == subject and p["by"] == subject and p["tenant_id"] == "acme",
-                    "queue identity mismatch")
+            require(
+                p["actor_id"] == subject
+                and p["by"] == subject
+                and p["tenant_id"] == "acme",
+                "queue identity mismatch",
+            )
     finally:
         run("start", "file-engine-worker")
     deadline = time.monotonic() + 60
     pending = dict(expected)
     while pending and time.monotonic() < deadline:
         for task_id, subject in list(pending.items()):
-            rows = sql("""SELECT count(DISTINCT event_type) FROM audit_events
+            rows = sql(
+                """SELECT count(DISTINCT event_type) FROM audit_events
 WHERE task_id = :'task' AND event_type IN ('task.enqueued','task.succeeded')
 AND metadata->>'actor_id' = :'subject' AND metadata->>'tenant_id' = 'acme';
-""", task=task_id, subject=subject)
+""",
+                task=task_id,
+                subject=subject,
+            )
             if rows == "2":
                 del pending[task_id]
         if pending:
             time.sleep(1)
     require(not pending, "enqueue/worker audit identity missing")
-    print("E2_IDENTITY_OK principals=2 queue=2 audit=2 rejected_shared_and_invalid_tokens=4")
+    print(
+        "E2_IDENTITY_OK principals=2 queue=2 audit=2 rejected_shared_and_invalid_tokens=4"
+    )
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Clients;
 
 use Illuminate\Http\Client\ConnectionException;
@@ -18,15 +20,28 @@ class FileEngineClient
         if (trim($this->baseUrl) === '' || filter_var($this->baseUrl, FILTER_VALIDATE_URL) === false) {
             throw new \InvalidArgumentException('FileEngine base URL must be a valid absolute URL.');
         }
+        $parts = parse_url($this->baseUrl);
+        if (! is_array($parts) || isset($parts['user']) || isset($parts['pass'])
+            || ! in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)) {
+            throw new \InvalidArgumentException('FileEngine requires an HTTP(S) URL without embedded credentials.');
+        }
+        if (! in_array(config('services.fileengine.profile'), ['dev', 'test'], true)
+            && strtolower($parts['scheme']) !== 'https') {
+            throw new \InvalidArgumentException('FileEngine requires HTTPS outside dev/test.');
+        }
     }
 
     private function request(): PendingRequest
     {
+        $request = $this->http->withOptions([
+            'verify' => config('services.fileengine.ca_bundle') ?: true,
+            'allow_redirects' => false,
+        ]);
         if ($this->bearerToken !== '') {
-            return $this->http->withToken($this->bearerToken);
+            return $request->withToken($this->bearerToken);
         }
 
-        return $this->http->withHeaders([]);
+        return $request;
     }
 
     private function buildUrl(string $path): string

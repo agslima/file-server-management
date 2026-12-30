@@ -89,20 +89,28 @@ final class ControllersTest extends TestCase
 
     public function test_upload_completion_preserves_pending_cleanup(): void
     {
-        $http = new HttpFactory;
-        $payload = [
-            'upload_id' => 'upl-1',
-            'status' => 'published_cleanup_pending',
-            'operation_id' => 'upl_1',
-            'scan_status' => 'clean',
-        ];
-        $http->fake(['*' => $http->response($payload, 202)]);
-        $engine = new FileEngineService($http, 'http://example.test/v1', 'http://example.test', '');
-        $request = Request::create('/uploads/upl-1/complete', 'POST');
-        $response = (new UploadController($engine))->complete($request, 'upl-1');
+        $previous = \Illuminate\Container\Container::getInstance();
+        $app = new \Illuminate\Container\Container();
+        $app->instance('config', new \Illuminate\Config\Repository(['services' => ['fileengine' => ['profile' => 'prod']]]));
+        \Illuminate\Container\Container::setInstance($app);
+        try {
+            $http = new HttpFactory;
+            $payload = [
+                'upload_id' => 'upl-1',
+                'status' => 'published_cleanup_pending',
+                'operation_id' => 'upl_1',
+                'scan_status' => 'clean',
+            ];
+            $http->fake(['*' => $http->response($payload, 202)]);
+            $engine = new FileEngineService($http, 'https://example.test/v1', 'https://example.test', '');
+            $request = Request::create('/uploads/upl-1/complete', 'POST');
+            $response = (new UploadController($engine))->complete($request, 'upl-1');
 
-        self::assertSame(202, $response->getStatusCode());
-        self::assertSame($payload, $response->getData(true));
+            self::assertSame(202, $response->getStatusCode());
+            self::assertSame($payload, $response->getData(true));
+        } finally {
+            \Illuminate\Container\Container::setInstance($previous);
+        }
     }
 
     public function test_get_task_endpoint_returns_task_status(): void

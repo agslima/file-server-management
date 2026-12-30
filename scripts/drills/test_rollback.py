@@ -187,9 +187,7 @@ class DrillTests(unittest.TestCase):
                         drill.main()
                 self.assertEqual(self.rev, expected_revision)
                 self.assertFalse(any(c[:2] == ("rollout", "undo") for c in self.calls))
-                self.assertNotIn(
-                    call("revision-only"), drill.record.call_args_list
-                )
+                self.assertNotIn(call("revision-only"), drill.record.call_args_list)
 
     def test_ready_rejects_foreign_or_stale_replica_set(self):
         for field, value in (
@@ -198,6 +196,7 @@ class DrillTests(unittest.TestCase):
             ("annotations", {"deployment.kubernetes.io/revision": "3"}),
         ):
             with self.subTest(field=field):
+
                 def replica_set(*args):
                     result = self.kubectl(*args)
                     if args[3:5] == ("get", "rs/test"):

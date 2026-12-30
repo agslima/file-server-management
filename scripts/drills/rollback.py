@@ -21,9 +21,7 @@ def require(condition, reason):
 
 def record(event, **fields):
     print(
-        json.dumps(
-            dict(time=datetime.now(UTC).isoformat(), event=event, **fields)
-        ),
+        json.dumps(dict(time=datetime.now(UTC).isoformat(), event=event, **fields)),
         flush=True,
     )
 
