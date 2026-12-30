@@ -10,17 +10,19 @@ import hashlib
 import hmac
 import json
 import os
-from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "backend/tests/Fixtures/create-folder-denials.json"
 BACKEND = "http://127.0.0.1:8081"
+FOLDERS_PATH = "/folders"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -69,7 +71,8 @@ def request(path, payload=None, bearer=None, request_id=None):
     if payload is not None:
         data = json.dumps(payload).encode()
         headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(BACKEND + path, data=data, headers=headers)
+    # The fixed HTTP base cannot be overridden by path; HTTP disables redirects.
+    req = urllib.request.Request(BACKEND + path, data=data, headers=headers)  # noqa: S310
     try:
         with HTTP.open(req, timeout=10) as response:
             status, raw = response.status, response.read()
@@ -96,15 +99,16 @@ def seed_memberships(compose, memberships):
     statements = ["BEGIN;"]
     for actor, tenants in memberships.items():
         require(re.fullmatch(r"stage7e-[a-z]+", actor), "invalid fixture actor")
-        statements.append(f"INSERT INTO users (id) VALUES ('{actor}');")
+        # Audited: actor matches the full regex above; tenants use a closed allowlist.
+        statements.append(f"INSERT INTO users (id) VALUES ('{actor}');")  # noqa: S608
         for tenant in tenants:
             require(tenant in {"acme", "beta"}, "invalid fixture tenant")
             statements.append(
-                f"INSERT INTO tenants (id, name) VALUES ('{tenant}', '{tenant}') "
+                f"INSERT INTO tenants (id, name) VALUES ('{tenant}', '{tenant}') "  # noqa: S608
                 "ON CONFLICT (id) DO NOTHING;"
             )
             statements.append(
-                f"INSERT INTO user_tenants (user_id, tenant_id) VALUES ('{actor}', '{tenant}');"
+                f"INSERT INTO user_tenants (user_id, tenant_id) VALUES ('{actor}', '{tenant}');"  # noqa: S608
             )
     statements.append("COMMIT;")
     compose("exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1",
@@ -138,7 +142,7 @@ def run_cases(compose, fixture, secret):
         bearer = token(secret, case["actor"], case["roles"])
         storage_check(parent, name, exists=False)
         status, body = request(
-            "/folders", payload(parent, name, case["requested_by"]),
+            FOLDERS_PATH, payload(parent, name, case["requested_by"]),
             bearer=bearer, request_id=case["request_id"],
         )
         require(status == 403 and status == case["expected_status"], f"{case['id']}: HTTP {status}")
@@ -152,7 +156,7 @@ def run_cases(compose, fixture, secret):
         name = label + "-" + nonce
         parent = "/tenants/acme"
         storage_check(parent, name, exists=False)
-        status, body = request("/folders", payload(parent, name, "stage7e-acme"), bearer=bearer)
+        status, body = request(FOLDERS_PATH, payload(parent, name, "stage7e-acme"), bearer=bearer)
         require(status == 401 and body == [], f"{label}: expected HTTP 401 and empty JSON body")
         denied.append((parent, name))
         print(f"PASS {label}: HTTP 401", flush=True)
@@ -164,7 +168,7 @@ def run_cases(compose, fixture, secret):
         bearer = token(secret, actor, ["admin"])
         parent = "/tenants/" + tenant
         name = "allowed-" + nonce
-        status, body = request("/folders", payload(parent, name, actor), bearer=bearer)
+        status, body = request(FOLDERS_PATH, payload(parent, name, actor), bearer=bearer)
         require(status == 200 and isinstance(body, dict), f"{tenant}: positive create HTTP {status}")
         task_id = body.get("taskId")
         require(isinstance(task_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", task_id),
@@ -179,6 +183,8 @@ def run_cases(compose, fixture, secret):
 
 
 def main():
+    bash = shutil.which("bash")
+    require(bash is not None, "bash executable not found")
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     env = os.environ.copy()
     # Do not inherit a remote daemon, custom Compose project/profile or .env.
@@ -197,20 +203,23 @@ def main():
     })
     # Fixed Compose inputs, unique project and default local/dev services only.
     command = [
-        "docker", "--context", "default", "compose", "--env-file", "/dev/null", "--project-name", "stage7e-" + secrets.token_hex(6),
+        "docker", "--context", "default", "compose", "--env-file", "/dev/null",
+        "--project-name", "stage7e-" + secrets.token_hex(6),
         "-f", str(ROOT / "docker-compose.yml"),
         "-f", str(ROOT / "scripts/e2e/cross-tenant.compose.yml"),
     ]
 
     def compose(*args, input=None):
-        subprocess.run([*command, *args], cwd=ROOT, env=env, input=input,
+        # Audited: fixed Compose prefix, reviewed fixture arguments, shell=False.
+        subprocess.run([*command, *args], cwd=ROOT, env=env, input=input,  # noqa: S603
                        text=True, check=True, timeout=300)
 
     try:
         compose("build", "file-engine", "file-engine-worker", "backend")
         compose("up", "-d", "redis", "postgres", "file-engine", "file-engine-worker", "backend")
         for url in ("http://127.0.0.1:8080/readyz", BACKEND + "/healthz"):
-            subprocess.run(["bash", str(ROOT / "scripts/wait-for-http.sh"), url, "120"],
+            # Audited: resolved Bash, repository script and fixed local health URLs.
+            subprocess.run([bash, str(ROOT / "scripts/wait-for-http.sh"), url, "120"],  # noqa: S603
                            cwd=ROOT, env=env, check=True, timeout=125)
         compose("exec", "-T", "backend", "sh", "-c", 'test -z "$FILE_ENGINE_BEARER_TOKEN"')
         seed_memberships(compose, fixture["memberships"])

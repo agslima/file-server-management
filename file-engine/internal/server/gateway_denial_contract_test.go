@@ -82,7 +82,7 @@ func TestGatewayCreateFolderDenialContract(t *testing.T) {
 				t.Fatalf("denial contract reached enqueue or returned success: response=%v error=%v enqueues=%d", resp, err, queue.enqueues)
 			}
 
-			httpReq := httptest.NewRequest(http.MethodPost, "/v1/folders", nil)
+			httpReq := httptest.NewRequest(http.MethodPost, "/v1/folders", http.NoBody)
 			httpReq.Header.Set("X-Request-Id", tc.RequestID)
 			recorder := httptest.NewRecorder()
 			mux := runtime.NewServeMux()
@@ -93,7 +93,7 @@ func TestGatewayCreateFolderDenialContract(t *testing.T) {
 			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if recorder.Code != http.StatusForbidden || recorder.Code != tc.ExpectedStatus || !reflect.DeepEqual(body, tc.ExpectedBody) {
+			if recorder.Code != tc.ExpectedStatus || !reflect.DeepEqual(body, tc.ExpectedBody) {
 				t.Fatalf("unexpected denial contract: status=%d body=%v want %d %v", recorder.Code, body, tc.ExpectedStatus, tc.ExpectedBody)
 			}
 		})

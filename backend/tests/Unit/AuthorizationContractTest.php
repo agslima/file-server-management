@@ -11,6 +11,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 final class AuthorizationContractTest extends TestCase
 {
+    private const ACME_OBJECT_PATH = '/tenants/acme/a';
+
     public static function denialVectors(): iterable
     {
         $fixture = json_decode(
@@ -70,9 +72,9 @@ final class AuthorizationContractTest extends TestCase
     public static function mutationRoutes(): iterable
     {
         foreach ([
-            ['/objects/move', 'https://engine.test/v1/objects:move', ['sourcePath' => '/tenants/acme/a', 'destinationPath' => '/tenants/beta/b']],
-            ['/objects/delete', 'https://engine.test/v1/objects:delete', ['path' => '/tenants/acme/a']],
-            ['/objects/restore', 'https://admin.test/admin/v1/quarantine:restore', ['path' => '/tenants/acme/a']],
+            ['/objects/move', 'https://engine.test/v1/objects:move', ['sourcePath' => self::ACME_OBJECT_PATH, 'destinationPath' => '/tenants/beta/b']],
+            ['/objects/delete', 'https://engine.test/v1/objects:delete', ['path' => self::ACME_OBJECT_PATH]],
+            ['/objects/restore', 'https://admin.test/admin/v1/quarantine:restore', ['path' => self::ACME_OBJECT_PATH]],
         ] as [$route, $url, $payload]) {
             yield $route.' missing credentials' => [$route, $url, $payload, null, 401];
             yield $route.' invalid credentials' => [$route, $url, $payload, 'Bearer invalid', 401];

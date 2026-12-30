@@ -10,6 +10,7 @@ permissions:
   contents: read
 env:
   GOLANG_VERSION: '1.27.x'
+  PHP_VERSION: 8.4
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -97,7 +98,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
         with:
-          php-version: 8.4
+          php-version: ${{ env.PHP_VERSION }}
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -130,17 +131,19 @@ jobs:
       - name: Setup PHP with PCOV
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
         with:
-          php-version: 8.4
+          php-version: ${{ env.PHP_VERSION }}
           coverage: pcov
       - name: Install locked backend dependencies
         working-directory: backend
         run: composer install --no-interaction --prefer-dist
+
       - name: Generate backend unit coverage (Clover)
         working-directory: backend
         run: |
           php -d pcov.enabled=1 -d pcov.directory="$PWD/app" -d post_max_size=8M \
             vendor/bin/phpunit -c phpunit.xml --fail-on-skipped --coverage-text \
             --coverage-clover="${RUNNER_TEMP}/backend-coverage.xml" tests/Unit
+          
           python3 - "${RUNNER_TEMP}/backend-coverage.xml" "$PWD/app" <<'PYTHON'
           from pathlib import Path
           import sys
@@ -154,13 +157,7 @@ jobs:
           if metrics is None or int(metrics.attrib["statements"]) <= 0 or int(metrics.attrib["coveredstatements"]) <= 0:
               raise SystemExit("Empty or uninstrumented coverage report")
           PYTHON
-      - name: Retain backend coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: backend-coverage
-          path: ${{ runner.temp }}/backend-coverage.xml
-          if-no-files-found: error
-          retention-days: 30
+
       - name: Upload Backend Coverage to OtterWise
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot') }}
         uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
@@ -185,7 +182,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
         with:
-          php-version: 8.4
+          php-version: ${{ env.PHP_VERSION }}
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -424,7 +421,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
         with:
-          php-version: 8.4
+          php-version: ${{ env.PHP_VERSION }}
 
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
