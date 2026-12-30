@@ -51,7 +51,7 @@ expect_violation UploadScanGate.negative.cfg NoUnsafePublication
 # Each mutant changes exactly one constant in the positive configuration.
 for fault in skip-identity allow-incomplete allow-nonclean reuse-verdict stale-recovery bypass-gate; do
   echo "== Negative control: $fault =="
-  sed "s/CONSTANT Fault = \"none\"/CONSTANT Fault = \"$fault\"/" \\
+  sed "s/CONSTANT Fault = \"none\"/CONSTANT Fault = \"$fault\"/" \
     UploadScanGate.cfg > "$fault.cfg"
   expect_violation "$fault.cfg" NoUnsafePublication
 done
