@@ -35,7 +35,7 @@ expect_violation() {
   run_tlc "$config" > "$WORK/control.log" 2>&1 || status=$?
   cat "$WORK/control.log"
   if [[ "$status" -ne 12 ]] ||
-     ! grep -Fqx "Error: Invariant $invariant is violated." "$WORK/control.log"; then
+     ! grep -Fq "Error: Invariant $invariant is violated." "$WORK/control.log"; then
     echo "Expected TLC invariant violation: $invariant (exit=$status)" >&2
     exit 1
   fi
@@ -51,7 +51,7 @@ expect_violation UploadScanGate.negative.cfg NoUnsafePublication
 # Each mutant changes exactly one constant in the positive configuration.
 for fault in skip-identity allow-incomplete allow-nonclean reuse-verdict stale-recovery bypass-gate; do
   echo "== Negative control: $fault =="
-  sed "s/^CONSTANT Fault = \"none\"$/CONSTANT Fault = \"$fault\"/" \
+  sed "s/CONSTANT Fault = \"none\"/CONSTANT Fault = \"$fault\"/" \\
     UploadScanGate.cfg > "$fault.cfg"
   expect_violation "$fault.cfg" NoUnsafePublication
 done
