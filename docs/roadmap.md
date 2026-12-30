@@ -283,13 +283,19 @@ No result is recorded for either scenario yet. Do not mark Stage 6F or Stage 6 c
 5. CI enforcement is limited to checks whose reliability and maintenance costs are understood and whose scope is justified.
 6. No planner recommendation is mistaken for an executed check, no model proof is mistaken for implementation proof, and no policy document is mistaken for implemented capability.
 
+### Stage 7E — PHP and cross-service assurance
+
+Approved scope: PHP coverage with OtterWise, authorization-negative tests, shared Go/PHP vectors and caller-bound cross-tenant acceptance. Implementation and hosted evidence are tracked in CL-088 and [behavioral acceptance](verification/behavioral-acceptance.md#stage-7e--caller-bound-cross-tenant-acceptance). The existing merge-gate contexts are retained; PHP coverage is advisory. No production authentication policy is changed. PHP mutation testing remains conditional on a meaningful scope and observed coverage baseline; see [evidence operations](verification/evidence-operations.md).
+
+**Exit criterion:** PHP and Go tests, both positive and negative cross-tenant acceptance, existing required CI checks, and eligible backend coverage publication are evidenced on the same revision. Until then, the Stage 7E bounded slice is pending validation, with mutation testing deferred subject to the documented entry criteria.
+
 ### Future stages — not yet scoped
 
 The following areas remain within the broader blueprint objective but have not been designed as committed stages. They are placeholders for later planning, not approved implementation commitments.
 
 | Future area | Possible direction | Status |
 | :-- | :-- | :-- |
-| Cross-language behavioral conformance | Differential/contract testing of shared API, authorization, task, and error semantics across Laravel/PHP and Go. | Not yet scoped |
+| Broader cross-language behavioral conformance | Expansion beyond the Stage 7E bounded create-folder denial contract into other API, authorization, task, and error semantics. | Not yet scoped |
 | Advanced program analysis | Evaluate targeted dynamic analysis, symbolic execution, SMT-backed checks, and additional static-analysis rules for specific high-risk boundaries. | Not yet scoped |
 | Formal assurance expansion | Decide whether further Lean proofs, model checking, refinement relations, or proof-carrying specifications provide sufficient incremental value. | Not yet scoped |
 | Adversarial campaign operations | Define recurring red-team campaigns, test-case curation, corpus management, regression promotion, and ownership. | Not yet scoped |
@@ -301,7 +307,7 @@ The following areas remain within the broader blueprint objective but have not b
 The following items must be resolved as the corresponding work is planned; they do not invalidate the documentation baseline:
 
 1. **Planner mapping governance:** Define how new repository areas are detected and how false-positive/false-negative classifications are periodically reviewed; the existing PR #477 regression tests protect known workflow-trigger relationships but do not eliminate semantic mapping drift.
-2. **Behavioral acceptance expansion:** The upload-lifecycle pilot is complete; broader cross-service scenarios and a general multi-tenant authorization matrix remain outside the selected baseline.
+2. **Behavioral acceptance expansion:** The upload-lifecycle pilot is complete; the Stage 7E bounded caller-bound folder slice awaits hosted evidence, while a general multi-tenant authorization matrix remains outside scope.
 3. **Formal assurance expansion:** The upload scan-gate pilot is complete. Future candidates must resolve their own semantics first, including queued-work authorization consistency (`INV-AUTHZ`), filesystem symlink/TOCTOU and adapter-specific confinement (`INV-PATH`), content-to-verdict binding and adapter publication semantics (`INV-LIFECYCLE`/`INV-MUTATION`), and audit durability/failure behavior (`INV-AUDIT`).
 4. **Advisory campaign observation:** Fuzzing, mutation, and model checking remain advisory. Define an observation period and evidence-based promotion criteria before making any of them required; no global coverage or mutation threshold is approved.
 5. **Evidence ownership and retention:** Maintain accountable owners for planner mappings, periodic campaigns, and durable retention beyond the configured 30-day artifact windows.

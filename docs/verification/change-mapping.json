@@ -40,6 +40,7 @@
     ],
     "check_ids": [
       "backend-checks",
+      "backend-coverage",
       "lint-backend",
       "frontend-checks",
       "go-checks",
@@ -62,6 +63,11 @@
       "label": "Backend tests and static checks",
       "availability": "automated_existing",
       "source": ".github/workflows/ci.yml — Test Backend"
+    },
+    "backend-coverage": {
+      "label": "PHP unit coverage and OtterWise report",
+      "availability": "automated_advisory",
+      "source": ".github/workflows/ci.yml — Backend Coverage; backend-path selection, diagnostic"
     },
     "lint-backend": {
       "label": "Backend lint/static analysis",
@@ -96,7 +102,7 @@
     "ci-integration-e2e": {
       "label": "Cross-service integration acceptance",
       "availability": "automated_existing",
-      "source": ".github/workflows/ci.yml — CL-020 Docker E2E"
+      "source": ".github/workflows/ci.yml — CL-020 Docker E2E (VS-001 and caller-bound cross-tenant phases)"
     },
     "oidc-profile-e2e": {
       "label": "OIDC identity and tenant-mapping acceptance",
@@ -736,6 +742,7 @@
       "invariants": [],
       "check_ids": [
         "backend-checks",
+        "backend-coverage",
         "lint-backend"
       ],
       "catch_all": true,
@@ -880,6 +887,34 @@
       ],
       "areas": [
         "governance"
+      ]
+    },
+    {
+      "id": "caller-bound-authorization-assurance",
+      "patterns": [
+        "backend/tests/Fixtures/create-folder-denials.json",
+        "backend/tests/Unit/AuthorizationContractTest.php",
+        "file-engine/internal/server/gateway_denial_contract_test.go",
+        "scripts/e2e/cross-tenant.compose.yml",
+        "scripts/e2e/cross_tenant_acceptance.py",
+        "scripts/e2e/test_cross_tenant_acceptance.py"
+      ],
+      "risk_profile": "R3",
+      "invariants": [
+        "INV-TENANT",
+        "INV-AUTHZ"
+      ],
+      "check_ids": [
+        "backend-checks",
+        "backend-coverage",
+        "go-checks",
+        "ci-integration-e2e",
+        "ledger-baseline"
+      ],
+      "areas": [
+        "backend",
+        "file-engine",
+        "authz"
       ]
     },
     {

@@ -10,6 +10,7 @@ permissions:
   contents: read
 env:
   GOLANG_VERSION: '1.27.x'
+  PHP_VERSION: 8.4
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -46,6 +47,7 @@ jobs:
             file_engine:
               - 'file-engine/**'
               - '**/*.go'
+              - 'backend/tests/Fixtures/create-folder-denials.json'
             infra:
               - 'docker-compose.yml'
               - 'scripts/ledger-baseline.sh'
@@ -96,7 +98,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
         with:
-          php-version: 8.4
+          php-version: ${{ env.PHP_VERSION }}
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -113,6 +115,61 @@ jobs:
           php -l app/Http/Controllers/TaskController.php
           php -l app/Services/FileEngineService.php
 
+  coverage-php:
+    name: Backend Coverage
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Setup PHP with PCOV
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          coverage: pcov
+      - name: Install locked backend dependencies
+        working-directory: backend
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Generate backend unit coverage (Clover)
+        working-directory: backend
+        run: |
+          php -d pcov.enabled=1 -d pcov.directory="$PWD/app" -d post_max_size=8M \
+            vendor/bin/phpunit -c phpunit.xml --fail-on-skipped --coverage-text \
+            --coverage-clover="${RUNNER_TEMP}/backend-coverage.xml" tests/Unit
+          
+          python3 - "${RUNNER_TEMP}/backend-coverage.xml" "$PWD/app" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+          report = ET.parse(sys.argv[1])
+          root = Path(sys.argv[2]).resolve()
+          files = report.findall(".//file")
+          if not files or not all(Path(f.attrib["name"]).resolve().is_relative_to(root) for f in files):
+              raise SystemExit("Coverage must contain only backend application files")
+          metrics = report.find("./project/metrics")
+          if metrics is None or int(metrics.attrib["statements"]) <= 0 or int(metrics.attrib["coveredstatements"]) <= 0:
+              raise SystemExit("Empty or uninstrumented coverage report")
+          PYTHON
+
+      - name: Upload Backend Coverage to OtterWise
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot') }}
+        uses: getOtterWise/github-action@0012ecb47badfe2dd5cbc20094a881f92143650d # v1.0.3
+        with:
+          token: ${{ secrets.OTTERWISE_TOKEN }}
+          file: ${{ runner.temp }}/backend-coverage.xml
+          base-dir: ${{ github.workspace }}
+          component: backend
+          quiet: true
+          fail-on-errors: true
+          bash-uploader-sha: bc5f83ce73daeae255c2c31a74cec5d0c588ae2c
+
   lint-backend:
     name: Lint Backend
     needs: changes
@@ -125,7 +182,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
         with:
-          php-version: 8.4
+          php-version: ${{ env.PHP_VERSION }}
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -364,7 +421,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
         with:
-          php-version: 8.4
+          php-version: ${{ env.PHP_VERSION }}
 
       - name: Cache Composer cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -469,6 +526,10 @@ jobs:
           ./scripts/wait-for-http.sh http://localhost:8080/readyz 120
           ./scripts/wait-for-http.sh http://localhost:8081/healthz 120
           ./scripts/e2e/vs001_create_folder.sh
+      - name: Run caller-bound cross-tenant acceptance
+        run: |
+          python3 -m unittest discover -s scripts/e2e -p test_cross_tenant_acceptance.py -v
+          python3 scripts/e2e/cross_tenant_acceptance.py
 
   upload-lifecycle-e2e:
     name: Upload Lifecycle E2E

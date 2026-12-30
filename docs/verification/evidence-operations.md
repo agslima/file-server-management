@@ -4,13 +4,14 @@
 [//]: # (review_cadence: Per release)
 [//]: # (last_reviewed: 2026-12-18)
 
-This document defines operational ownership and evidence handling for the report-only verification planner and the bounded fuzz, mutation, and formal-model campaigns. It describes how to interpret existing automation; it does not make these activities required merge checks.
+This document defines operational ownership and evidence handling for the report-only verification planner and the bounded fuzz, mutation, formal-model and PHP coverage activities. It describes how to interpret existing automation; it does not make these activities required merge checks.
 
 ## Ownership
 
 | Activity | Accountable role | Operational responsibility |
 | :-- | :-- | :-- |
 | Change mapping and planner tests | Engineering Governance | Maintain path rules, check catalog, deterministic planner behavior, and workflow-alignment regression tests. |
+| Backend Coverage and caller-bound contract fixtures | Backend and File Engine maintainers | Maintain PHP coverage scope, shared vectors, negative cases and positive controls; review OtterWise path mapping and upload outcomes. |
 | Go fuzz campaigns and mutation campaigns for Auth and AuthZ | File Engine maintainers | Maintain target selection, seed corpus, tool versions, campaign bounds, and interpretation of findings. |
 | Upload scan-gate TLA+ model | Security Architecture / File Engine maintainers | Maintain the model, positive/negative configurations, runner, and implementation-conformance limitations. |
 | GitHub Actions workflows and artifacts | CI maintainers | Maintain least-privilege permissions, trigger conditions, job timeouts, artifact upload, and retention settings. |
@@ -22,6 +23,7 @@ These are role assignments, not claims of independent review. Where one maintain
 | Activity | Trigger and scope | Timeout | Retention | Merge-gate status |
 | :-- | :-- | :-- | :-- | :-- |
 | Verification planner | Every PR to main; computes a report from the PR base/head diff and runs planner/API-adapter tests | 5 minutes | JSON/Markdown artifact: 30 days | Advisory; excluded from PR Merge Gate dependencies |
+| Backend Coverage | Backend-path PRs and pushes to main; PCOV/Clover for app/ via tests/Unit; OtterWise only on main pushes or same-repository non-bot PRs | 10 minutes | backend-coverage XML artifact: 30 days | Advisory; excluded from PR Merge Gate dependencies; the existing unit smoke gate remains required |
 | Go fuzz campaign | Weekly Monday 03:40 UTC and manual dispatch; three selected targets, 60 seconds each | 15 minutes | Logs artifact: 30 days | Advisory; not a required PR check |
 | Auth and AuthZ mutation pilot | PR changes to either package, the PostgreSQL authorization test or helper, migrations 0001/0002, Go module files, workflow, shared action or either pilot Markdown report. Manual dispatch also runs both packages. | 15 minutes per job, including a 10-minute cap on Gremlins | Three attempts per package, 30 days per artifact | Advisory without score thresholds |
 | Upload scan-gate model | PRs changing the model runner, model files, conformance document, or relevant workflow; separate weekly Monday 04:00 UTC and manual dispatch | 5 minutes | Model log artifact: 30 days | Advisory; not a required PR check |
@@ -37,6 +39,9 @@ The PR model job is path-scoped in .github/workflows/ci.yml. The scheduled/manua
   - For each full run, inspect three artifacts per package named `{package}-mutation-pilot-{run_id}-run-{run_attempt}-attempt-{attempt}`. A partial rerun produces evidence only for rerun jobs. Inspect `environment.txt`, `install-outcome.txt`, `prerequisite-outcome.txt`, `mutation-outcome.txt`, prerequisite output, `mutation-report.json` and `mutation-run.log`. The shared action attempts evidence upload even when earlier steps fail.
   - A missing artifact, unsuccessful step, missing or invalid report, failed baseline, timeout, skipped or errored mutant makes that campaign **inconclusive**. Service startup failure or job cancellation may prevent evidence collection. Count individual mutation records because the Gremlins total can omit timeouts. Review survivors, uncovered and non-viable cases separately. A green workflow alone does not establish test effectiveness.
 - **Upload scan-gate model:** success requires the positive model check to complete and the negative control to produce the expected NoUnsafePublication counterexample. A TLC error, missing expected counterexample, timeout, or absent log is a failed/inconclusive model run. Inspect the model log and correct model/tool/runner failures before treating a later run as evidence.
+
+- **Backend Coverage:** inspect the coverage generation, XML validation, artifact and OtterWise upload step separately. The report must contain application files and nonzero executable/covered statements. A failed coverage job is not successful evidence even though it is advisory. Fork and bot PRs generate/retain the report without receiving the OtterWise token. The uploader uses the same repository secret as Go, a separate component (backend), the workspace base directory for Clover's absolute paths, and pinned action/uploader revisions. Verify file paths appear as backend/app/... in OtterWise after the first eligible hosted run. Missing token or upload errors fail the advisory job. PCOV measures line coverage, not branch/path coverage. No percentage threshold is enforced.
+- **Stage 7E mutation decision:** no Infection dependency or mutation score gate until PHP owns meaningful independently testable domain/policy logic or a scoped header-forwarding mutation pilot is justified by a reproducible coverage baseline. Present a pinned version compatible with locked PHPUnit, a selected production-code scope and surviving/uncovered mutant handling before adoption. Offline harness controls are not PHP mutation testing.
 
 For any activity, use GitHub's failed-job rerun only when the failure is plausibly transient. A rerun is a new execution attempt, not a deletion of the original failure; retain the original run/artifact reference in the PR or investigation record when it informs a decision.
 
