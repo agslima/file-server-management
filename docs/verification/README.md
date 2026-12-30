@@ -12,10 +12,10 @@ This directory defines how changes are verified before their claims are promoted
 - [Risk Profiles](risk-profiles.md) — how to classify a change and select the minimum verification depth.
 - [Risk-Driven Verification Planning](risk-driven-planning.md) — deterministic change-to-invariant mapping, conservative fallback, planner output, and report-only rollout.
 - [Evidence Operations](evidence-operations.md) — ownership, execution cadence, failure interpretation, rerun policy, timeouts, and evidence retention.
-- [Behavioral Acceptance Pilot](behavioral-acceptance.md) — existing test inventory, upload-lifecycle acceptance slice, scenario traceability, and BDD tooling decision.
+- [Behavioral Acceptance Pilot](behavioral-acceptance.md) — existing test inventory, upload-lifecycle and caller-bound cross-tenant folder acceptance slices, scenario traceability, and BDD tooling decision.
 - [Critical Domain Invariants](invariants.md) — normative definitions, safety conditions, assumptions, and initial claim mappings.
 - [Formal Methods](formal-methods.md) — modeling workflow, assurance boundaries, implementation conformance, and future tool policy.
-- [Upload Scan-Gate Model Conformance](upload-scan-gate-conformance.md) — Stage 6E TLA+/TLC pilot, assumptions, counterexample, and Go/PHP evidence mapping.
+- [Upload Scan-Gate Model Conformance](upload-scan-gate-conformance.md) — Stage 6E TLA+/TLC pilot reconciled in Stage 7A.4, assumptions, negative controls, reachability witnesses, and Go/PHP evidence mapping.
 - [Legacy Formal Invariants entry point](formal-invariants.md) — compatibility link to the two canonical documents.
 - [Adversarial Review](adversarial-review.md) — review principles, specialist triggers, findings, reviewer independence, and revalidation.
 - [Multi-Agent Verification Workflows](agent-workflows.md) — role separation, handoffs, model diversity, disagreement handling, and human acceptance.

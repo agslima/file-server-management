@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "memberships": {
+    "stage7e-acme": [
+      "acme"
+    ],
+    "stage7e-beta": [
+      "beta"
+    ],
+    "stage7e-viewer": [
+      "acme"
+    ]
+  },
+  "cases": [
+    {
+      "id": "acme-to-beta",
+      "actor": "stage7e-acme",
+      "roles": [
+        "admin"
+      ],
+      "parent_path": "/tenants/beta",
+      "folder_name": "denied-acme-to-beta",
+      "requested_by": "stage7e-beta",
+      "request_id": "stage7e-acme-to-beta",
+      "expected_status": 403,
+      "expected_body": {
+        "error": {
+          "code": "AUTHZ_DENY",
+          "reason": "tenant_mapping_denied",
+          "request_id": "stage7e-acme-to-beta",
+          "correlation_id": "stage7e-acme-to-beta",
+          "tenant_id": "beta"
+        }
+      }
+    },
+    {
+      "id": "beta-to-acme",
+      "actor": "stage7e-beta",
+      "roles": [
+        "admin"
+      ],
+      "parent_path": "/tenants/acme",
+      "folder_name": "denied-beta-to-acme",
+      "requested_by": "stage7e-acme",
+      "request_id": "stage7e-beta-to-acme",
+      "expected_status": 403,
+      "expected_body": {
+        "error": {
+          "code": "AUTHZ_DENY",
+          "reason": "tenant_mapping_denied",
+          "request_id": "stage7e-beta-to-acme",
+          "correlation_id": "stage7e-beta-to-acme",
+          "tenant_id": "acme"
+        }
+      }
+    },
+    {
+      "id": "viewer-write",
+      "actor": "stage7e-viewer",
+      "roles": [
+        "viewer"
+      ],
+      "parent_path": "/tenants/acme",
+      "folder_name": "denied-viewer-write",
+      "requested_by": "stage7e-acme",
+      "request_id": "stage7e-viewer-write",
+      "expected_status": 403,
+      "expected_body": {
+        "error": {
+          "code": "AUTHZ_DENY",
+          "reason": "access_denied",
+          "request_id": "stage7e-viewer-write",
+          "correlation_id": "stage7e-viewer-write"
+        }
+      }
+    }
+  ]
+}

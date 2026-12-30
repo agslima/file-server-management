@@ -69,6 +69,7 @@ evaluation (`always()`). It validates the results of all relevant jobs in
 - `Verification Policy Validation (conditional)` must succeed when planner, verification-policy, merge-gate policy, or ruleset paths change; it may be skipped for unrelated PRs.
 - Backend, frontend, File Engine, and lint jobs must succeed when their
   corresponding path scopes change.
+- Backend Coverage collects an advisory PHP coverage artifact and eligible OtterWise upload; it does not select or affect the PR Merge Gate. The required backend unit-smoke/ledger and existing E2E gates remain unchanged.
 - File Engine coverage must succeed for non-bot File Engine PRs; the existing
   Dependabot/bot coverage exclusion is explicitly allowed.
 - Security/platform ownership metadata checks must succeed when their
@@ -77,14 +78,14 @@ evaluation (`always()`). It validates the results of all relevant jobs in
 - `Ledger Baseline Gate` must succeed for ledger, backend, File Engine, or
   infrastructure changes.
 - `Pre-E2E Gate` must always succeed. The three Docker E2E jobs must succeed
-  when backend, File Engine, or infrastructure paths change.
+  when backend, File Engine, or infrastructure paths change. CL-020 Docker E2E retains its VS-001 step and runs the isolated Stage 7E caller-bound acceptance as a second phase.
 - A conditional job may be skipped when its path scope does not apply. A
   required job being skipped when its scope does apply fails the aggregate.
 
 The evaluator is implemented in
 `scripts/governance/pr-merge-gate.sh`. Keep its path predicates synchronized
 with the `changes` job in `ci.yml`. When adding, removing, or renaming a
-validation job, update the evaluator and this document in the same change.
+required validation job, update the evaluator and this document in the same change. Advisory jobs must remain explicitly outside the evaluator.
 
 ## Path-scoped CI validation
 
@@ -93,7 +94,7 @@ validation job, update the evaluator and this document in the same change.
 | Every PR | Change Detection; Doc Drift Check; Pre-E2E Gate |
 | `backend/**` / PHP files | Test Backend; Lint Backend; Ledger Baseline Gate; all three E2E jobs |
 | `frontend/**` / `ui/**` | Test Frontend |
-| `file-engine/**` / Go files | File Engine Go Checks; File Engine Coverage (non-bot PRs); Lint Go code; Ledger Baseline Gate; all three E2E jobs |
+| `file-engine/**` / Go files, or shared create-folder denial fixture | File Engine Go Checks; File Engine Coverage (non-bot PRs); Lint Go code; Ledger Baseline Gate; all three E2E jobs |
 | Infrastructure paths | Lint Go code; Sustainability metrics; Ledger Baseline Gate; all three E2E jobs |
 | Auth/AuthZ paths | Security ownership metadata reference check |
 | Monitoring/observability paths | Platform ownership metadata reference check; Sustainability metrics |

@@ -47,7 +47,7 @@ individual jobs according to their changed-path predicates.
 | Every PR | Change Detection; Doc Drift Check; Pre-E2E Gate |
 | Backend / PHP | Test Backend; Lint Backend; Ledger Baseline Gate; CL-020 Docker E2E; Upload Lifecycle E2E; OIDC Profile E2E |
 | Frontend / UI | Test Frontend |
-| File Engine / Go | File Engine Go Checks; File Engine Coverage (except bot PRs); Lint Go code; Ledger Baseline Gate; all three E2E jobs |
+| File Engine / Go or shared create-folder denial fixture | File Engine Go Checks; File Engine Coverage (except bot PRs); Lint Go code; Ledger Baseline Gate; all three E2E jobs |
 | Infrastructure | Lint Go code; Sustainability metrics; Ledger Baseline Gate; all three E2E jobs |
 | Auth/AuthZ paths | Security ownership metadata reference check |
 | Monitoring / observability | Platform ownership metadata reference check; Sustainability metrics |
@@ -61,7 +61,7 @@ Validation job is also evaluated by the aggregate when planner/policy, gate,
 ruleset, or required-check producer paths change. A path-scoped job may be skipped only
 when its path does not apply. File Engine coverage is exempt from the
 success requirement for bot-authored PRs because the workflow explicitly
-excludes those runs.
+excludes those runs. Backend Coverage is advisory and intentionally not an aggregate dependency. The existing CL-020 Docker E2E job includes its original VS-001 step and the separate caller-bound acceptance phase.
 
 The aggregate evaluator lives at
 `scripts/governance/pr-merge-gate.sh`. Any change to CI job IDs, path

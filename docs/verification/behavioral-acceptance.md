@@ -74,3 +74,25 @@ Reconsider a BDD runner only if several workflows share stable domain-language s
 3. Update the feature and this mapping when executable behavior or test names change.
 4. Never treat a feature file, test inventory, or planned mapping as execution evidence.
 5. Do not duplicate assertions in PHP and Go solely to make the scenario appear cross-language; test each invariant at the boundary that owns it.
+
+## Stage 7E — Caller-bound cross-tenant acceptance
+
+The second bounded slice is [cross-tenant-folders.feature](acceptance-scenarios/cross-tenant-folders.feature). Its reviewed, language-neutral denial vectors are in [create-folder-denials.json](../../backend/tests/Fixtures/create-folder-denials.json). It deliberately tests the folder-creation boundary, not the entire authorization surface.
+
+| Behavior | Executable evidence | Claim / invariant |
+| :-- | :-- | :-- |
+| Both directions of tenant mismatch, including a spoofed requestedBy, are denied; a same-tenant viewer cannot write | `TestGatewayCreateFolderDenialContract` executes the actual Go permission interceptor, tenant-membership handler and gateway error encoder; asserts exact JSON/status and zero enqueue calls. `AuthorizationContractTest::test_folder_preserves_engine_denial_and_caller_identity` drives real Laravel routes with a fake HTTP engine and checks the same JSON/status, exact caller header, request/correlation headers and ignored spoofed identity headers. | CL-088; INV-TENANT, INV-AUTHZ |
+| Real cross-service denial and same-tenant success | `python3 scripts/e2e/cross_tenant_acceptance.py` creates a fresh Compose project, generates ephemeral local JWT credentials, seeds two tenants in PostgreSQL, executes the three denial vectors plus missing/invalid-token cases, checks two successful tasks and observes directories in the File Engine volume. Denied directories must be absent before and after positive controls. | CL-088; INV-TENANT, INV-AUTHZ |
+| Object mutation endpoints must never fall back to a demo service credential | `AuthorizationContractTest::test_mutations_never_fall_back_to_service_credentials` covers move, delete and restore with missing/invalid/insufficient credentials; HTTP fakes assert exact forwarded identity and denial status. Invalid payload tests assert zero outbound calls. | CL-088; INV-AUTHZ (component evidence only) |
+| Harness rejects false-positive evidence | `python3 -m unittest discover -s scripts/e2e -p test_cross_tenant_acceptance.py -v` tests the harness with mocks, including unexpected success, wrong envelope, missing case, wrong authentication status and failed storage observation. These are test-of-test controls, not runtime acceptance. | Supporting CL-088 |
+
+**Reproduce** from a full repository checkout with PHP dependencies already installed and a compatible Go toolchain:
+
+    cd backend && ./vendor/bin/phpunit -c phpunit.xml tests/Unit/AuthorizationContractTest.php
+    cd ../file-engine && go test ./internal/server -run '^TestGatewayCreateFolderDenialContract$' -count=1 -v
+    cd .. && python3 -m unittest discover -s scripts/e2e -p test_cross_tenant_acceptance.py -v
+    python3 scripts/e2e/cross_tenant_acceptance.py
+
+The last command requires a **disposable local Docker daemon**, no existing services on the canonical Compose host ports, and the normal development/CI images. It uses its own random Compose project, a fresh test signing secret, fixed loopback HTTP URLs and explicit Compose files; it tears down that project and volumes in a finally block. Do not run it against a shared or production Docker daemon. An existing independent VS-001 E2E still runs with its original demo configuration; the new phase runs after its teardown inside the existing CL-020 Docker E2E job. The Go check reads the same fixture from the full repository checkout; the fixture is colocated under backend/tests so the existing backend container smoke suite also sees it.
+
+**Assurance boundary (R3/L4).** Given a trusted test JWT verifier, PostgreSQL membership fixture, route forwarding with FILE_ENGINE_BEARER_TOKEN empty, and the local-storage worker, the three explicit cases check the rule that tenant mismatch or insufficient permission prevents acceptance before enqueue; positives show denial is not vacuous. The Go queue spy establishes zero enqueue in the modeled component cases, while the Compose phase observes actual storage at a bounded point (not perpetual absence or distributed execution proof). PHP fakes demonstrate transmission and error preservation, not independent policy decisions. Missing/invalid actual credentials must return 401 in the caller-only profile. No executable formal model of authorization is introduced because these tests strengthen evidence for an unchanged invariant, not a new policy. This does **not** establish production authentication, task ownership or revocation, audited attribution of requestedBy, all upload/admin mutations, or full cross-tenant isolation when the demo service token is configured. The scaffold login and service-principal semantics remain unchanged. Record hosted execution against the exact PR revision before promotion.
