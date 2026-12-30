@@ -1,0 +1,11 @@
+# Test-only override. Always use a new disposable Compose project.
+services:
+  file-engine:
+    environment:
+      JWT_SECRET: ${STAGE7E_JWT_SECRET:?Run cross_tenant_acceptance.py}
+  file-engine-worker:
+    environment:
+      JWT_SECRET: ${STAGE7E_JWT_SECRET:?Run cross_tenant_acceptance.py}
+  backend:
+    environment:
+      FILE_ENGINE_BEARER_TOKEN: ""
