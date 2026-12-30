@@ -18,20 +18,51 @@ printf '%s  %s\n' "$TLA_SHA256" "$JAR" | sha256sum --check --status || {
   rm -f "$JAR"
   exit 2
 }
-echo "== Positive model: content-bound clean verdict must preserve safety =="
-java -cp "$JAR" tlc2.TLC -workers auto "$MODEL_DIR/UploadScanGate.tla"
-echo "== Negative control: removing content binding must produce a counterexample =="
-NEGATIVE_LOG="$(mktemp)"
-trap 'rm -f "$NEGATIVE_LOG"' EXIT
-if java -cp "$JAR" tlc2.TLC -workers auto -config "$MODEL_DIR/UploadScanGate.negative.cfg" "$MODEL_DIR/UploadScanGate.tla" >"$NEGATIVE_LOG" 2>&1; then
-  cat "$NEGATIVE_LOG"
-  echo "Expected the negative-control model to violate NoUnsafePublication" >&2
-  exit 1
-fi
-if ! grep -q "Invariant NoUnsafePublication is violated" "$NEGATIVE_LOG"; then
-  cat "$NEGATIVE_LOG"
-  echo "TLC failed, but did not report the expected NoUnsafePublication counterexample" >&2
-  exit 1
-fi
-cat "$NEGATIVE_LOG"
-echo "Negative-control counterexample observed as expected."
+# Isolate TLC state files and generated control configurations from the checkout.
+JAR="$(cd "$TOOLS_DIR" && pwd)/tla2tools.jar"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+cp "$MODEL_DIR/UploadScanGate.tla" "$MODEL_DIR/UploadScanGate.cfg" \
+  "$MODEL_DIR/UploadScanGate.negative.cfg" "$WORK/"
+cd "$WORK"
+
+run_tlc() {
+  java -cp "$JAR" tlc2.TLC -workers 1 -config "$1" UploadScanGate.tla
+}
+
+expect_violation() {
+  local config="$1" invariant="$2" status=0
+  run_tlc "$config" > "$WORK/control.log" 2>&1 || status=$?
+  cat "$WORK/control.log"
+  if [[ "$status" -ne 12 ]] ||
+     ! grep -Fqx "Error: Invariant $invariant is violated." "$WORK/control.log"; then
+    echo "Expected TLC invariant violation: $invariant (exit=$status)" >&2
+    exit 1
+  fi
+  echo "Expected counterexample observed: $config / $invariant"
+}
+
+echo "== Positive model: only complete, fresh, identity-bound clean scans may publish =="
+run_tlc UploadScanGate.cfg
+
+echo "== Negative control: publish mutable staging instead of the selected snapshot =="
+expect_violation UploadScanGate.negative.cfg NoUnsafePublication
+
+# Each mutant changes exactly one constant in the positive configuration.
+for fault in skip-identity allow-incomplete allow-nonclean reuse-verdict stale-recovery bypass-gate; do
+  echo "== Negative control: $fault =="
+  sed "s/^CONSTANT Fault = \"none\"$/CONSTANT Fault = \"$fault\"/" \
+    UploadScanGate.cfg > "$fault.cfg"
+  expect_violation "$fault.cfg" NoUnsafePublication
+done
+
+# Deliberately false reachability assertions: each must have a witness in
+# the unmutated model. A disabled Promote transition must not pass the suite.
+for witness in NoUploadPublication NoRestorePublication NoRetryPublication NoSnapshotSurvivesReplacement; do
+  echo "== Positive reachability witness: $witness =="
+  cp UploadScanGate.cfg "$witness.cfg"
+  printf 'INVARIANT %s\n' "$witness" >> "$witness.cfg"
+  expect_violation "$witness.cfg" "$witness"
+done
+
+echo "UPLOAD_SCAN_GATE_MODEL_OK"

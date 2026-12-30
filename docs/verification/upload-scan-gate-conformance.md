@@ -2,13 +2,13 @@
 
 [//]: # (owner: Security Architecture)
 [//]: # (review_cadence: Per release)
-[//]: # (last_reviewed: 2026-12-17)
+[//]: # (last_reviewed: 2026-12-29)
 
 ## 1. Decision and bounded question
 
-This Stage 6E pilot models **INV-LIFECYCLE** at the Go File Engine scan-to-promotion boundary. The question is:
+This Stage 6E pilot, reconciled in Stage 7A.4, models **INV-LIFECYCLE** at the Go File Engine scan-to-promotion boundary. The question is:
 
-> Can the File Engine publish a staged content version unless that exact version has a clean verdict under the required scan policy?
+> Can a new publication (initial upload, quarantine restoration or DLQ retry) expose bytes other than the selected, original-identity-verified snapshot after a complete, fresh clean scan?
 
 The model deliberately excludes authentication, tenant resolution, authorization, path confinement, scanner internals, distributed queue behavior, backend-specific atomicity, audit durability, and Laravel business validation. Those concerns remain governed by their own invariants and claims.
 
@@ -16,94 +16,98 @@ TLA+/TLC is selected over Lean because this is a small transition-system questio
 
 ## 2. Reviewed policy decisions and assumptions
 
-| Item | Model treatment | Conformance status / limitation |
+| Item | Model treatment / boundary |
+|---|---|
+| Required scan policy | Fixed mandatory clean scanning for all three operations. API startup rejects disabled/invalid settings (CL-079); explicit dev/test simulation is not evidence of malware detection. Direct service constructors accepting disabled policy are outside this scope. |
+| Policy and identity | One logical upload, original expected size/SHA-256 abstracted as identity 1. Distinct identities denote different bytes; hash collision, metadata forgery and policy changes are excluded. |
+| Mutable staged content | May change to identity 2 before or after snapshot acquisition. Verification before acquisition rejects mismatch; after acquisition, the original verified snapshot remains eligible, even if the staging path changes. |
+| Snapshot and scanner | Selection abstracts successful copy, size/digest verification and private descriptor isolation. The scanner must be trusted, consume all bytes and return an authentic verdict for them. Raw partial clean, infected, unknown, error, unavailable, timeout and malformed outcomes are modeled. The current ClamAV adapter streams bytes via INSTREAM and configures remote TLS; live peer identity, certificates, deployment and detection efficacy are separate operational assumptions. |
+| Recovery | A new restore or DLQ retry resets scan evidence, independent of the legacy restoration flag. The current recovery entry must still match at commit; deletion/replacement or terminal DLQ resolution invalidates it. This abstracts local stage pins, path reservation and metadata checks, not cross-replica fencing. |
+| Publication | A successful visibility event publishes the selected snapshot. Storage failure with no visibility and cancellation before commit can abandon the attempt. Atomic write/generation semantics and ambiguous failures after visibility are environmental contracts, not proved here. |
+| Already-published replay | A verified receipt/idempotent replay may report an existing result without writing new bytes; it is not a new publication. Receipt authenticity, validation, persistence and retirement are outside this model. |
+| Liveness | No progress, availability, recovery durability, retry fairness or eventual success is promised. |
+
+## 3. Model vocabulary and transitions
+
+Path: [UploadScanGate.tla](models/upload-scan-gate/UploadScanGate.tla).
+
+The finite model tracks one logical upload, two content identities (`MaxVersion = 2`), and a single active operation at a time:
+
+- `phase`: staged, selected, scanned, quarantined, stopped or published.
+- `operation`: upload, restore or retry.
+- `stageVersion`: mutable staging bytes; `snapshotVersion`: selected private bytes; `scannedVersion`: identity corresponding to the raw scan result; `publishedVersion`: newly visible bytes. Zero means absent for the last three fields.
+- `verdict`, `complete` and `fresh`: raw result, complete consumption and evidence from the current operation; `historicalClean` records only the existence of a prior complete clean result, not an authorization token.
+- `currentRecovery`: an abstract local entry-generation/eligibility check, invalidated by competing metadata replacement/deletion or DLQ resolution.
+
+| Transition | Meaning |
+|---|---|
+| `ReplaceStagedContent` | Attacker/environment changes staging bytes, without altering a selected snapshot. |
+| `SelectVerifiedSnapshot` | Select only the original identity; errors or mismatches cannot select bytes in the positive model. |
+| `ScanResult` | Read the selected snapshot; a retry after a retryable failure rereads the same identity. Raw clean with incomplete consumption is not accepted. Exact retry counts, backoff and deadlines are abstracted. |
+| `Abandon` | Acquisition failure, rejection, pre-commit cancellation or unsuccessful publication without visibility; discard per-operation scan evidence. May stop or leave a retry-eligible quarantine. A clean initial upload with publication failure stops rather than fabricating a DLQ entry. |
+| `BeginRecovery` | Start restoration or DLQ retry from quarantine, reset scan evidence and acquire a fresh snapshot. |
+| `InvalidateRecovery` | The selected recovery entry becomes stale; positive promotion denies it. |
+| `Promote` | Successful new visibility only after a complete fresh clean result for the selected snapshot and a current recovery entry when applicable. |
+| `Idle` | Terminal or quiescent states may stutter. |
+
+A quarantine phase abstracts retry eligibility, not a durable database record. The model overapproximates failures and does not model concurrent successful operations on one target.
+
+## 4. Safety property, mutation controls and non-vacuity
+
+`TypeOK` checks finite domains. `NoUnsafePublication` requires publication presence and phase to agree, and for every new publication requires a complete fresh clean verdict, scanned identity = snapshot identity = published identity = original expected identity, and current recovery metadata for restore/retry. It deliberately does **not** require the mutable staging path to still contain the published bytes.
+
+Normal configuration: `Fault = "none"`. Each negative control changes one fault selector and must violate the unchanged `NoUnsafePublication`:
+
+| Fault | Deliberately weakened behavior |
+|---|---|
+| publish-stage | Scan private snapshot 1, replace stage with 2, publish stage 2. |
+| skip-identity | Accept altered staging identity 2, scan and publish it despite original metadata. |
+| allow-incomplete | Accept a raw clean result without consuming all bytes. |
+| allow-nonclean | Publish after a non-clean result even if the stream was consumed. |
+| reuse-verdict | Reuse a historical clean result without a fresh scan in a recovery attempt. |
+| stale-recovery | Publish a clean snapshot after the recovery entry becomes invalid. |
+| bypass-gate | Publish a selected snapshot without scanning, representing disabled/bypassed enforcement. |
+
+Four independent reachability witnesses prevent vacuous safety: successful upload, restore, DLQ retry, and successful publication of snapshot 1 despite mutable stage replacement. Each adds a deliberately false invariant to the **unmutated** configuration; TLC must find that exact witness violation. These are existential traces, not unconditional liveness.
+
+## 5. Implementation-conformance map
+
+The reference implementation is main at [`7e33aff`](https://github.com/agslima/file-server-management/commit/7e33aff65dc752d384d007f2c9dd7a537dc43f45). Relevant code and tests:
+
+| Model element | Go/PHP enforcement point | Executable evidence / limits |
 |---|---|---|
-| Required scan policy | `RequireCleanScan = true` for every modeled operation. | Stage 7A.2 wires mandatory clean scans in the API and rejects disable/malformed settings at startup. ClamAV is the default; explicit stub is dev/test only. The [CL-079 configuration tests](https://github.com/agslima/file-server-management/actions/runs/51712008340/job/159858198663) passed on `ec3c684`. |
-| Policy mutability | Policy is fixed for the lifetime of one upload. | Runtime policy changes during an upload are outside this model. |
-| Scanner identity | Configured scanner is trusted and its response is authentic. | Scanner identity/authenticity and transport integrity are assumed, not proved. Selecting the ClamAV adapter does not prove the remote service is trustworthy; the dev/test stub is simulation only. |
-| Verdict semantics | Only explicit `clean` permits promotion. `infected`, `unknown`, and `error` do not. | The Go service blocks every non-clean status when `RequireCleanScan` is true; scanner errors are mapped to `unknown`. |
-| Quarantine restoration | Not represented as a separate transition in this pilot. | Stage 7A.1 requires a fresh explicit clean verdict for every restore, independent of the legacy reprocess flag. Service, admin HTTP and in-process worker regression tests are added; execution evidence is pending. |
-| Content identity | A verdict is associated with the exact staged content version; content replacement invalidates the verdict. | Stage 7A.3 captures a private snapshot, verifies its size and SHA-256 against staging metadata, streams it to the scanner, and publishes only that snapshot. Execution evidence is pending (CL-080). The model's current version corresponds to the selected snapshot, not the mutable staging path. |
-| Staging isolation | Only the upload service and trusted scanner/storage components can access the staged object. | External write isolation and storage immutability are not established by this model. A private quarantine namespace is not, by itself, proof of immutability. |
-| Promotion | Publication of the selected snapshot is abstracted as a single transition. | Adapter-specific atomicity, copy/delete semantics, crash recovery, and post-move visibility are outside this pilot. |
-| Liveness | No liveness property is claimed. | Scanner availability, retry fairness, and eventual storage success are not assumed. |
+| Mandatory policy | `internal/di/container.go`; scanner configuration; `UploadPolicy.RequireCleanScan` | CL-079 configuration tests; CL-047 E2E. Does not validate live scanner trust. |
+| Snapshot selection | `UploadService.snapshotStagedContent` in `internal/services/upload_service.go` | `TestContentIdentityBindingRejectsChangedStage` (upload, restore, retry): changed bytes denied. The current code unlinks the private temporary file before copying and retains the descriptor. |
+| Complete scan | `scanWithRetry`; scanner port; ClamAV INSTREAM adapter | `TestContentIdentityBindingRejectsIncompleteScan`, `TestClamAVScannerReturnsCleanAndInfected`, `TestClamAVRejectsMalformedStreamVerdicts`, `TestUploadRealScannerIntegrationEmitsMetricsAndLogs` (fake TCP scanner), CL-033/040/043. No live detection proof. |
+| Fresh recovery | `RestoreQuarantinedObject`, `RetryScanDLQ` call snapshot selection and scan independently; local `pinRescan`, `beginCommit` and metadata checks | `TestRestoreQuarantinedObjectRequiresFreshCleanScan`, `TestRestoreRejectsStaleScan`, CL-055/068; tests are implementation examples, not exhaustive traces. |
+| Publish same bytes | `publishSnapshot` uses a section reader on same descriptor; `publishRecorded` in `internal/services/publication.go` passes it to `WriteGeneration`; fallback `Storage.AtomicWrite` | `TestContentIdentityBindingPublishesOnlyScannedSnapshot` (upload, restore, retry); CL-025/037. Live cloud adapter atomicity is not established by the model. |
+| Uncertain publication / replay | `publishRecorded`, `replayRecorded`, `ReconcilePublication`, stage ownership/retirement | CL-081/082/084/085/086; local receipt and stage recovery have evolved, but durable DLQ runtime, distributed fencing and ambiguous provider outcomes remain separate under [#509](https://github.com/agslima/file-server-management/issues/509). |
+| Laravel forwarding | `backend/app/Services/FileEngineService.php`, `backend/app/Http/Controllers/UploadController.php` | CL-047 E2E; the final publication gate remains in Go. |
 
-The Stage 7A.2 configuration hardening removes the API deployment toggle that could disable scanning. The model still assumes a trustworthy scanner and exact content binding; configuration validation alone does not establish either. See [Deployment profiles](../deployment-profiles.md).
+Historical implementation evidence: the [File Engine Go Checks job on main](https://github.com/agslima/file-server-management/actions/runs/52594197352/job/162743313616) on 2026-12-29 UTC passed the exact CL-080 selectors (including upload/restore/retry subtests), CL-079 configuration tests, and the fake scanner integration. The same [CI run](https://github.com/agslima/file-server-management/actions/runs/52594197352) passed coverage, lint, ledger and Upload Lifecycle E2E; the old model job was skipped by its path filter. This is evidence on the referenced implementation commit, not formal proof or evidence of the new model's hosted run. The [Capability Ledger](../capability-ledger.md) remains authoritative for claim status.
 
-## 3. Model vocabulary and transition system
-
-The TLA+ module is `models/upload-scan-gate/UploadScanGate.tla`.
-
-State variables:
-
-- `phase`: `staged` or `published`.
-- `contentVersion`: current staged content version.
-- `scannedVersion`: content version to which the most recent scanner verdict applies; zero means no scan.
-- `verdict`: `none`, `clean`, `infected`, `unknown`, or `error`.
-- `publishedVersion`: content version made visible; zero means unpublished.
-
-Transitions:
-
-- `ScanClean`, `ScanInfected`, `ScanUnknown`, `ScanError`: record a verdict for the current staged version.
-- `ReplaceStagedContent`: increments the staged version while preserving the old verdict, modeling stale verdict reuse.
-- `Promote`: publishes only after a clean verdict; the positive model also requires the scanned and current versions to match.
-
-`MaxVersion = 2` bounds the content-version domain and is sufficient to explore the stale-verdict case. The state space is intentionally small and finite.
-
-## 4. Properties and counterexample review
-
-- `TypeOK`: all state variables remain in their declared finite domains.
-- `NoUnsafePublication`: whenever `phase = "published"`, the verdict is clean, the scanned version equals the published version, and the published version equals the current content version.
-
-The normal TLC configuration sets `RequireContentBinding = TRUE`; the model checker must exhaust the reachable state graph without violating either invariant.
-
-The negative-control configuration sets `RequireContentBinding = FALSE`. The runner expects TLC to find a counterexample: scan version 1 clean, replace staged content with version 2, then publish version 2 using the stale clean verdict for version 1. The negative control is important: it demonstrates that the property and model are capable of detecting the exact stale-verdict hazard rather than merely passing a vacuous model.
-
-No liveness claim is made. A clean scan can be delayed forever, and storage can remain unavailable forever, without violating this safety model.
-
-## 5. Go/PHP implementation-conformance map
-
-| Model element / property | Implementation boundary | Existing executable evidence | Assessment |
-|---|---|---|---|
-| Required scan policy | `file-engine/internal/di/container.go`; `UploadPolicy.RequireCleanScan`; `docker-compose.yml` | `TestUploadScanGateDirtyPreventsPromotion`; `TestUploadScanGateCleanPromotesObject`; Compose-backed CL-047 E2E; CL-079 configuration tests | Stage 7A.2 wires mandatory scan enforcement and rejects unsafe configuration. CL-079 passed on `ec3c684`. Compose uses an explicit dev-only stub that checks filenames. |
-| Scan verdict | `file-engine/internal/services/upload_service.go`; `file-engine/internal/app/ports/malware_scanner.port.go`; ClamAV adapter | `TestUploadRealScannerIntegrationEmitsMetricsAndLogs`; scanner failure/retry tests in CL-043 | Partial: non-clean and scanner-error handling is exercised. Scanner authenticity is assumed. |
-| Stage remains unpublished before promotion | `UploadService.UploadStream`; storage adapter | `TestStagedUploadAtomicPromote`; `TestUploadScanGateDirtyPreventsPromotion` | Supported for the tested local adapter and scenarios; not a proof for every storage backend. |
-| Clean verdict permits publication | `UploadService.UploadStream` calls `Storage.AtomicWrite` with the verified snapshot after the scan gate | `TestUploadScanGateCleanPromotesObject`; `scripts/e2e/upload_lifecycle.sh` | Behaviorally covered for current test environments. |
-| Dirty/unknown/error verdict cannot publish | `RequireCleanScan` gate | Dirty scan integration test; scanner failure/DLQ tests under CL-043 | Dirty and scanner-error paths are tested; unknown/malformed verdict coverage should be reviewed separately. |
-| Verdict is bound to exact content version | Scanner port and `UploadService` snapshot/scan/publication sequence | `TestContentIdentityBinding*`; ClamAV INSTREAM protocol tests (CL-080) | Implementation candidate: clean verdict requires complete consumption of the verified snapshot; replacement of the staging path after selection cannot change published bytes. Execution evidence pending. |
-| Laravel forwarding | `backend/app/Services/FileEngineService.php`, `backend/app/Http/Controllers/UploadController.php` | CL-047 Compose-backed cross-service E2E | Laravel forwards the workflow; final scan/promotion enforcement remains in Go. PHP is not the authority for this invariant. |
-| Storage publication semantics | Storage interface and local/S3/GCS adapters | CL-025, CL-037; adapter contract tests | The model excludes adapter atomicity and crash recovery. CL-043 retry state is process-local. [issue #509](https://github.com/agslima/file-server-management/issues/509) tracks loss of pending scans after API replacement. |
-
-### Relevant claim and invariant traceability
-
-- Primary invariant: `INV-LIFECYCLE`.
-- Related invariant: `INV-MUTATION` (truthful publication/commit boundary).
-- Primary claim: `CL-047` (public upload lifecycle contract and idempotent completion).
-- Supporting claims: `CL-025` (staged write and promote), `CL-033` (malware gate), `CL-040` (real scanner integration), `CL-043` (scanner failure/retry/DLQ handling), `CL-055` (admin restoration), `CL-068` (executor-backed worker restoration), `CL-079` (scanner configuration), and `CL-080` (content-identity binding, pending).
-
-These mappings identify relevant evidence; they do not imply that each claim proves the whole invariant.
+Primary invariant: INV-LIFECYCLE. Related invariant: INV-MUTATION (visibility boundary). Primary implementation claim CL-080; supporting CL-025, CL-033, CL-037, CL-040, CL-043, CL-047, CL-055, CL-068, CL-079 and the recovery claims above. Traceability is not proof coverage.
 
 ## 6. Reproducible analysis
 
-Run:
+Run from the repository root:
 
 ```bash
 bash scripts/verification/run-upload-scan-gate-model.sh
 ```
 
-Requirements: Java 11+, `curl`, and `sha256sum`. The script downloads the [pinned TLA+ 1.7.4 tools JAR](../../scripts/verification/run-upload-scan-gate-model.sh), verifies its SHA-256 before execution, runs the positive model, and then runs the negative control. It fails if the positive model fails, if the negative control unexpectedly passes, or if the negative run fails for a reason other than the expected `NoUnsafePublication` counterexample.
+Requirements: Java 11+, curl, sha256sum. The runner verifies the pinned TLA+ 1.7.4 JAR (TLC 2.19), isolates generated configurations/state files in a temporary directory, checks the normal configuration, then the seven faults and four witnesses. It requires exit code 12 and the exact named invariant violation for each expected failure; other failures or unexpected success fail the suite. It emits `UPLOAD_SCAN_GATE_MODEL_OK` only after all checks pass.
 
-CI runs this script in a dedicated **advisory** job. It is not a dependency of `PR Merge Gate` and does not change required status checks. The tool build URL and digest are pinned in the script; update them together only after reviewing and recording a new build identity.
+Local Stage 7A.4 run on 2026-12-29 using OpenJDK 21 and the checksum-verified JAR: **3,006 generated states, 318 distinct states, zero queued; no invariant error**. All seven faults produced `NoUnsafePublication` counterexamples; all four witnesses produced their expected violations. The original model (baseline) also passed its positive and single negative case (16 distinct positive states). Hosted evidence for the revised model is pending PR validation. These counts describe the finite model, not the number of Go execution paths.
 
-## 7. Limitations and follow-up work
+The PR model job and separate weekly/manual workflow remain **advisory**, not dependencies of PR Merge Gate. The existing five-minute timeout and 30-day log retention remain unchanged.
 
-1. The model proves only the abstract transition system under its assumptions; it does not prove Go/PHP production code.
-2. Stage 7A.3 uses a private process-local snapshot rather than a storage version token. This assumes trusted File Engine processes, private temporary storage, trusted scanner and storage adapters, and integrity of the scanner transport. A replacement before snapshot verification is denied; replacement after verification does not alter the selected bytes. Live cloud adapter publication behavior and temporary storage isolation are not proved.
-3. API startup config now requires scanning and restricts simulation to explicit dev/test profiles, but valid syntax does not prove scanner reachability, scanner transport integrity or trust. Direct service constructors used in tests still accept explicit policy values.
-4. The model abstracts snapshot publication and does not establish atomicity for local, S3, or GCS backends.
-5. Scanner authenticity, policy-version binding, and policy changes during an upload remain outside scope.
-6. No property-based/differential test currently links concrete Go execution traces to TLA+ transitions. Existing tests provide example-based conformance evidence only; this is a remaining gap.
-7. No liveness, throughput, or availability property is claimed.
-8. Stage 7A.1 removes the restoration bypass; Stage 7A.2 addresses unsafe configuration defaults. Stage 7A.3 addresses content-identity binding with focused regression tests awaiting execution; deployed worker executor wiring and durable governance-event persistence remain separate concerns. Explicit restoration model transitions remain follow-up work.
+## 7. Limitations and follow-up
 
-Model execution is advisory. Ownership belongs to Security Architecture with File Engine maintainers reviewing implementation mappings. The model must be re-reviewed when scanner contracts, upload policy, staging storage, or promotion semantics change.
+- The result checks the bounded abstract model only. The Go/PHP mapping is a manual assurance argument; no automatic refinement or trace-differential proof exists.
+- Identity 1 abstracts digest and length verification. Cryptographic collision resistance, snapshot descriptor integrity, trusted scanner/transport, policy stability, and atomic/exact successful publication are assumptions. Real scanner TLS deployment and live cloud tests are not established.
+- Recovery freshness and stale-entry denial are scoped to one active operation and local metadata checks. Distributed mutation fencing, durable DLQ restart, ambiguous visibility outcomes, receipt replay/persistence, stage cleanup, capacity, audit and authorization require their own models/evidence. No rollback or crash-liveness guarantee is implied.
+- Cancellation is modeled only before the visibility event. A post-visibility failure can require reconciliation rather than imply that no content was published.
+- Stage 7A.4 makes no Go/PHP behavioral change and does not promote any capability claim. Review model adequacy again when scanner/policy, recovery or publication contracts change.
+
+Ownership remains Security Architecture, with File Engine maintainers reviewing implementation mappings.
