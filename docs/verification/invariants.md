@@ -23,8 +23,8 @@ The [Threat Model](../threat-model.md) remains authoritative for assets, threats
 
 | ID | Guarantee | Related Capability Ledger claims |
 | :-- | :-- | :-- |
-| **INV-TENANT** | Trusted tenant resolution and isolation | CL-012, CL-042, CL-046, CL-055, CL-064, CL-066–CL-068, CL-088 |
-| **INV-AUTHZ** | Final authorization before protected effects | CL-012, CL-014, CL-015, CL-033, CL-046, CL-055, CL-067, CL-088 |
+| **INV-TENANT** | Trusted tenant resolution and isolation | CL-012, CL-042, CL-046, CL-055, CL-064, CL-066–CL-068, CL-088, CL-090 |
+| **INV-AUTHZ** | Final authorization before protected effects | CL-012, CL-014, CL-015, CL-033, CL-046, CL-055, CL-067, CL-088, CL-090 |
 | **INV-PATH** | Storage-root and tenant-namespace confinement | CL-012, CL-015, CL-025, CL-037, CL-045, CL-059, CL-063 |
 | **INV-LIFECYCLE** | Scan-gated upload publication | CL-025, CL-033, CL-040, CL-043, CL-047, CL-055, CL-068, CL-079, CL-080 |
 | **INV-MUTATION** | Exclusive mutation boundary and truthful commit visibility | CL-025, CL-037, CL-045, CL-055, CL-066–CL-068 |

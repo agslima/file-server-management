@@ -19,8 +19,9 @@ type rpcPolicy struct {
 }
 
 // The interceptor checks the path permission. Tenant handlers must additionally
-// resolve server-owned membership before a protected effect. Task ownership
-// remains a separate concern. Unimplemented RPCs retain their existing checks.
+// resolve server-owned membership before a protected effect. GetTaskStatus
+// additionally checks persisted ownership and current membership in its handler.
+// Unimplemented RPCs retain their existing checks.
 var rpcPolicies = map[string]rpcPolicy{
 	pb.FileEngine_CreateFolder_FullMethodName:   {tenantRPC, auth.PermWrite, false},
 	pb.FileEngine_ListObjects_FullMethodName:    {tenantRPC, auth.PermList, false},

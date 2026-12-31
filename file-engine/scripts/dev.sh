@@ -63,4 +63,7 @@ go test ./tests/integration -run '^TestSessionCapacityDuringScan$' -count=1 -v
 
 go test ./internal/handlers -run TestCreateFolderVerifiedActorRateLimit -count=1 -v
 
+echo "[dev] checking task ownership authorization"
+go test -race ./internal/handlers -run '^TestTaskStatusOwnership$' -count=1 -v
+
 echo "[dev] all checks passed"

@@ -37,6 +37,7 @@ const (
 	msgTenantResolutionFailed = "tenant resolution failed"
 	eventAuthDecisionDenied   = "auth.decision.denied"
 	msgTenantAccessDenied     = "tenant access denied"
+	msgTaskNotFound           = "task not found"
 )
 
 type TaskQueue interface {
@@ -174,17 +175,37 @@ func (h *GRPCHandler) CompleteUpload(ctx context.Context, _ *pb.CompleteUploadRe
 }
 
 func (h *GRPCHandler) GetTaskStatus(ctx context.Context, req *pb.TaskStatusRequest) (*pb.TaskStatusResponse, error) {
-	if _, ok := auth.FromContext(ctx); !ok {
+	authCtx, ok := auth.FromContext(ctx)
+	if !ok {
 		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
 
+	if req.GetTaskId() == "" {
+		return nil, status.Error(codes.NotFound, msgTaskNotFound)
+	}
+
 	requestCorrelationID := correlationIDFromContext(ctx)
-	taskStatus, err := h.queue.GetStatus(ctx, req.TaskId)
+	taskStatus, err := h.queue.GetStatus(ctx, req.GetTaskId())
 	if err != nil {
 		if errors.Is(err, redisq.ErrTaskNotFound) {
-			return nil, status.Error(codes.NotFound, "task not found")
+			return nil, status.Error(codes.NotFound, msgTaskNotFound)
 		}
 		return nil, status.Error(codes.Internal, "failed to load task status")
+	}
+
+	// Use only persisted ownership and current server-side membership. Do not
+	// disclose the existence or details of foreign or legacy task records.
+	if taskStatus == nil || taskStatus.TaskID != req.GetTaskId() || taskStatus.Status == "" ||
+		taskStatus.OwnerUserID == "" || taskStatus.OwnerActorID == "" || taskStatus.TenantID == "" ||
+		taskStatus.OwnerUserID != authCtx.UserID || taskStatus.OwnerActorID != authCtx.EffectiveActorID() {
+		return nil, status.Error(codes.NotFound, msgTaskNotFound)
+	}
+	allowed, err := h.tenantResolver.UserHasTenant(ctx, authCtx.UserID, taskStatus.TenantID)
+	if err != nil {
+		h.auditor.EmitTaskEvent(ctx, "auth.decision.error", "", requestCorrelationID, msgTenantResolutionFailed)
+	}
+	if err != nil || !allowed {
+		return nil, status.Error(codes.NotFound, msgTaskNotFound)
 	}
 
 	progress := int32(100)

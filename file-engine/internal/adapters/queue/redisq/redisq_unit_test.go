@@ -217,11 +217,11 @@ func TestRedisQueueStatusPersistenceAndMetrics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			q := unitQueue(t, func(_ context.Context, cmd redis.Cmder) error {
 				args := cmd.Args()
-				if cmd.Name() != "set" || len(args) != 3 || args[1] != "task:task-status" {
+				if cmd.Name() != "evalsha" || len(args) != 5 || args[3] != "task:task-status" {
 					t.Fatalf("unexpected persistent status write: %v", args)
 				}
 				var status TaskStatus
-				if err := json.Unmarshal([]byte(args[2].(string)), &status); err != nil {
+				if err := json.Unmarshal(args[4].([]byte), &status); err != nil {
 					t.Fatal(err)
 				}
 				if status.TaskID != "task-status" || status.Status != tc.status || status.CorrelationID != "request" || status.Message != "message" {
@@ -230,7 +230,7 @@ func TestRedisQueueStatusPersistenceAndMetrics(t *testing.T) {
 				if _, err := time.Parse(time.RFC3339Nano, status.LastTransition); err != nil {
 					t.Fatal(err)
 				}
-				cmd.(*redis.StatusCmd).SetVal("OK")
+				cmd.(*redis.Cmd).SetVal("OK")
 				return tc.err
 			})
 			write := q.SetStatus

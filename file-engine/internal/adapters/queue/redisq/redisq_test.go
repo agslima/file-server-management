@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
 )
 
 // Run against an isolated test Redis with no other producers or workers.
@@ -170,5 +173,106 @@ func TestCreateFolderCarriesCallerIdentity(t *testing.T) {
 				t.Fatalf("tenant = %q, want %q", p.Params["tenant_id"], wantTenant)
 			}
 		})
+	}
+}
+
+func TestTaskOwnershipRedis(t *testing.T) {
+	q := testQueue(t)
+	ctx := t.Context()
+	caller := auth.WithAuthContext(ctx, auth.AuthContext{UserID: "alice", ActorID: "actor"})
+	peer := auth.WithAuthContext(ctx, auth.AuthContext{UserID: "bob", ActorID: "actor"})
+	key := newID()
+	for _, tc := range []struct {
+		name    string
+		enqueue func(context.Context) (string, error)
+	}{
+		{"folder", func(c context.Context) (string, error) {
+			return q.EnqueueCreateFolder(c, "/tenants/acme", "folder", "actor", "corr")
+		}},
+		{"move", func(c context.Context) (string, error) {
+			return q.EnqueueObjectMove(c, "/tenants/acme/a", "/tenants/acme/b", "actor", "acme", "corr", key+"move")
+		}},
+		{"delete", func(c context.Context) (string, error) {
+			return q.EnqueueGovernedDelete(c, "/tenants/acme/a", "actor", "acme", "corr", key+"delete")
+		}},
+		{"restore", func(c context.Context) (string, error) {
+			return q.EnqueueQuarantineRestore(c, "/tenants/acme/a", false, "actor", "acme", "corr", key+"restore")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, err := tc.enqueue(caller)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(want string) {
+				t.Helper()
+				st, err := q.GetStatus(ctx, id)
+				if err != nil || st.Status != want || st.OwnerUserID != "alice" || st.OwnerActorID != "actor" || st.TenantID != "acme" {
+					t.Fatalf("status = %+v, err = %v, want %s with original owner", st, err, want)
+				}
+			}
+			check("queued")
+			if _, err := q.Pop(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := q.SetStatus(ctx, id, "running", "corr", "working"); err != nil {
+				t.Fatal(err)
+			}
+			check("running")
+			// Competing updates cannot drop or transfer the owner.
+			var wg sync.WaitGroup
+			for range 8 {
+				wg.Go(func() {
+					if err := q.SetStatus(ctx, id, "running", "corr", "working"); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			wg.Wait()
+			check("running")
+			if err := q.Complete(ctx, id, "failed", "corr", "private failure"); err != nil {
+				t.Fatal(err)
+			}
+			check("failed")
+			if tc.name != "folder" {
+				duplicate, err := tc.enqueue(peer)
+				if err != nil || duplicate != id {
+					t.Fatalf("duplicate = %s, err = %v", duplicate, err)
+				}
+				check("failed")
+			}
+		})
+	}
+	for _, raw := range []string{
+		"running",
+		"{",
+		`{"status":"queued","owner_user_id":"alice","owner_actor_id":"actor","tenant_id":"acme"}`,
+		`{"task_id":"wrong","status":"queued","owner_user_id":"alice","owner_actor_id":"actor","tenant_id":"acme"}`,
+		`{"task_id":"task-legacy","owner_user_id":"alice","owner_actor_id":"actor","tenant_id":"acme"}`,
+		`{"task_id":"task-legacy","status":"queued","owner_user_id":"alice","owner_actor_id":42,"tenant_id":"acme"}`,
+	} {
+		const id = "task-legacy"
+		if err := q.client.Set(ctx, "task:"+id, raw, 0).Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.Complete(caller, id, "success", "corr", "done"); err != nil {
+			t.Fatal(err)
+		}
+		st, err := q.GetStatus(ctx, id)
+		if err != nil || st.OwnerUserID != "" || st.OwnerActorID != "" || st.TenantID != "" {
+			t.Fatalf("legacy status acquired owner: %+v, %v", st, err)
+		}
+	}
+	// A caller context cannot manufacture ownership from another actor's payload.
+	id, err := q.EnqueueCreateFolder(caller, "/tenants/acme", "folder", "forged", "corr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Pop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err := q.GetStatus(ctx, id)
+	if err != nil || st.OwnerUserID != "" {
+		t.Fatalf("mismatched enqueue acquired owner: %+v, %v", st, err)
 	}
 }
