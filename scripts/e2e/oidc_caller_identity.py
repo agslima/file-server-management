@@ -186,6 +186,30 @@ def wrong_token(subject, issuer, audience):
     ).decode()
 
 
+def check_task_status(task_id, access, expected_status=None):
+    for url in (
+        "http://localhost:8081/tasks/" + task_id,
+        "http://localhost:8080/v1/tasks/" + task_id,
+    ):
+        code, body = fetch(url, token=access)
+        if expected_status is None:
+            require(code == 404, f"task denial returned HTTP {code}")
+            require(
+                body.get("message") == "task not found"
+                and not {"taskId", "task_id", "status", "progress", "tenant_id"}.intersection(
+                    body
+                ),
+                "task denial disclosed details",
+            )
+        else:
+            require(
+                code == 200
+                and (body.get("taskId") or body.get("task_id")) == task_id
+                and body.get("status") == expected_status,
+                f"task owner poll returned HTTP {code}",
+            )
+
+
 def main():
     backend = "http://localhost:8081"
     first, alice = token("dev-admin")
@@ -227,6 +251,7 @@ INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'acme') ON CON
             "invalid issuer or audience accepted",
         )
     expected = {}
+    callers = {alice: first, bob: second}
     run("stop", "file-engine-worker")
     try:
         for i, (access, subject, other) in enumerate(
@@ -239,6 +264,7 @@ INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'acme') ON CON
             require(status == 200, "OIDC folder enqueue failed")
             task_id = result.get("taskId") or result.get("task_id")
             require(task_id, "missing task id")
+            require(re.fullmatch(r"task-[0-9a-f]{16}", task_id), "invalid task id")
             expected[task_id] = subject
         raw = run(
             "exec", "-T", "redis", "redis-cli", "--raw", "LRANGE", "tasks", "0", "-1"
@@ -254,6 +280,29 @@ INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'acme') ON CON
                 and p["tenant_id"] == "acme",
                 "queue identity mismatch",
             )
+            check_task_status(task_id, callers[subject], "queued")
+            check_task_status(task_id, callers[bob if subject == alice else alice])
+            record = json.loads(
+                run("exec", "-T", "redis", "redis-cli", "--raw", "GET", "task:" + task_id)
+            )
+            require(
+                record.get("owner_user_id") == subject
+                and record.get("owner_actor_id") == subject
+                and record.get("tenant_id") == "acme",
+                "persisted owner mismatch",
+            )
+        # Legacy and unknown IDs must have the identical denial.
+        run(
+            "exec",
+            "-T",
+            "redis",
+            "redis-cli",
+            "SET",
+            "task:task-legacy",
+            '{"task_id":"task-legacy","status":"success","message":"private legacy data"}',
+        )
+        check_task_status("task-legacy", first)
+        check_task_status("task-unknown", first)
     finally:
         run("start", "file-engine-worker")
     deadline = time.monotonic() + 60
@@ -273,6 +322,38 @@ AND metadata->>'actor_id' = :'subject' AND metadata->>'tenant_id' = 'acme';
         if pending:
             time.sleep(1)
     require(not pending, "enqueue/worker audit identity missing")
+    for task_id, subject in expected.items():
+        check_task_status(task_id, callers[subject], "success")
+        check_task_status(task_id, callers[bob if subject == alice else alice])
+    # An already-issued valid token must not retain access after membership loss.
+    sql(
+        """BEGIN;
+INSERT INTO tenants (id, name) VALUES ('e2e-task-foreign', 'E2E Task Foreign')
+ON CONFLICT (id) DO NOTHING;
+DELETE FROM user_tenants WHERE user_id = :'subject' AND tenant_id = 'acme';
+INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'e2e-task-foreign')
+ON CONFLICT DO NOTHING;
+COMMIT;
+""",
+        subject=bob,
+    )
+    try:
+        for task_id in expected:
+            check_task_status(task_id, second)
+    finally:
+        sql(
+            """BEGIN;
+DELETE FROM user_tenants WHERE user_id = :'subject' AND tenant_id = 'e2e-task-foreign';
+INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'acme') ON CONFLICT DO NOTHING;
+COMMIT;
+""",
+            subject=bob,
+        )
+    for task_id, subject in expected.items():
+        check_task_status(task_id, callers[subject], "success")
+    print(
+        "E2_TASK_OWNERSHIP_OK owner_peer_foreign_revoked_legacy_unknown=pass routes=2"
+    )
     check_tls_upload_chunks(backend, first)
     print(
         "E2_IDENTITY_OK principals=2 queue=2 audit=2 rejected_shared_and_invalid_tokens=4"

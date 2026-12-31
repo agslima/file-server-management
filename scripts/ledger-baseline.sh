@@ -192,6 +192,10 @@ run_claim() {
     rm -f "$tmp"
     die "CL-082: missing PostgreSQL operations test result"
   fi
+  if [[ "$claim" == "CL-090" ]] && ! grep -q '^--- PASS: TestTaskOwnershipRedis ' "$tmp"; then
+    rm -f "$tmp"
+    die "CL-090: missing Redis ownership test result"
+  fi
   rm -f "$tmp"
   echo "[PASS] ${claim}"
 }
@@ -332,6 +336,22 @@ run_claim "CL-081" bash -lc 'cd file-engine && go test -race -count=1 ./tests/in
 
 log "=== CL-082: PostgreSQL recovery operations and cleanup claims ==="
 run_claim "CL-082" bash -lc 'cd file-engine && go test -race -count=1 ./tests/integration -run "^TestRecoveryOperationsPostgres$" -v'
+
+log "=== CL-090: Bounded task ownership model (advisory) ==="
+python3 scripts/e2e/task_ownership_model.py
+
+log "=== CL-090: Task ownership in isolated Redis ==="
+compose up -d redis
+for ((attempt=0; attempt<90; attempt++)); do
+  if compose exec -T redis redis-cli ping | grep -qx PONG; then
+    break
+  fi
+  sleep 1
+done
+compose exec -T redis redis-cli ping | grep -qx PONG || die "Redis did not become ready"
+# Override any external test address with this disposable Compose instance.
+export REDIS_TEST_ADDR="127.0.0.1:${REDIS_HOST_PORT}"
+run_claim "CL-090" bash -lc 'cd file-engine && go test -race -count=1 ./internal/adapters/queue/redisq -run "^TestTaskOwnershipRedis$" -v'
 
 log "=== CL-003: Async create-folder integration ==="
 run_claim "CL-003" bash -lc 'cd file-engine && go test ./tests/integration -run TestAsyncCreateFolderFlow -v'
