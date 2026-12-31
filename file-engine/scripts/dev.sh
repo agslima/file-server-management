@@ -63,4 +63,12 @@ go test ./tests/integration -run '^TestSessionCapacityDuringScan$' -count=1 -v
 
 go test ./internal/handlers -run TestCreateFolderVerifiedActorRateLimit -count=1 -v
 
+echo "[dev] checking task ownership authorization"
+unformatted="$(gofmt -l internal/adapters/queue/redisq/redisq.go internal/adapters/queue/redisq/redisq_test.go internal/adapters/queue/redisq/redisq_unit_test.go internal/authz/method_map.go internal/handlers/grpc_handler.go internal/handlers/grpc_handler_test.go)"
+if [[ -n "$unformatted" ]]; then
+  printf 'Unformatted task ownership files:\n%s\n' "$unformatted"
+  exit 1
+fi
+go test -race ./internal/handlers -run '^TestTaskStatusOwnership$' -count=1 -v
+
 echo "[dev] all checks passed"

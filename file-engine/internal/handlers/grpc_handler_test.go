@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"strconv"
 	"testing"
@@ -135,7 +136,7 @@ func TestCreateFolderEnqueuesWithCorrelationAndActorFallback(t *testing.T) {
 }
 
 func TestGetTaskStatusRequiresAuthAndReturnsPersistedStatus(t *testing.T) {
-	q := &fakeTaskQueue{statuses: map[string]*redisq.TaskStatus{"task-abc": {TaskID: "task-abc", Status: "success", Message: "done"}}}
+	q := &fakeTaskQueue{statuses: map[string]*redisq.TaskStatus{"task-abc": {TaskID: "task-abc", Status: "success", Message: "done", OwnerUserID: "alice", OwnerActorID: "alice", TenantID: "acme"}}}
 	h := NewGRPCHandler(q, nil, nil, auth.NewInMemoryACLStore(), tenantResolverForTests(), nil, nil)
 
 	_, err := h.GetTaskStatus(context.Background(), &pb.TaskStatusRequest{TaskId: "task-abc"})
@@ -546,5 +547,65 @@ func TestCreateFolderVerifiedActorRateLimit(t *testing.T) {
 	ctx := auth.WithAuthContext(t.Context(), auth.AuthContext{UserID: "bob", ActorID: "verified-bob"})
 	if _, err := h.CreateFolder(ctx, &pb.CreateFolderRequest{ParentPath: "/tenants/acme", FolderName: "reports", RequestedBy: "verified-alice"}); err != nil || q.enqueued.requestedBy != "verified-bob" {
 		t.Fatal(err, q.enqueued)
+	}
+}
+
+type taskStatusFailingResolver struct {
+	auth.TenantResolver
+}
+
+func (taskStatusFailingResolver) UserHasTenant(context.Context, string, string) (bool, error) {
+	return false, errors.New("membership unavailable")
+}
+
+func TestTaskStatusOwnership(t *testing.T) {
+	const id = "task-abc"
+	owned := redisq.TaskStatus{TaskID: id, Status: "failed", Message: "private error", OwnerUserID: "alice", OwnerActorID: "actor", TenantID: "acme"}
+	members := auth.NewInMemoryTenantResolver(map[string][]string{
+		"alice": {"acme"},
+		"bob":   {"acme"},
+		"eve":   {"beta"},
+	})
+	for _, tc := range []struct {
+		name     string
+		user     string
+		actor    string
+		task     *redisq.TaskStatus
+		resolver auth.TenantResolver
+		want     codes.Code
+	}{
+		{"owner", "alice", "actor", &owned, members, codes.OK},
+		{"tenant-peer-same-actor", "bob", "actor", &owned, members, codes.NotFound},
+		{"foreign-tenant", "eve", "actor", &owned, members, codes.NotFound},
+		{"changed-actor", "alice", "other", &owned, members, codes.NotFound},
+		{"revoked-owner", "alice", "actor", &owned, auth.NewDenyAllTenantResolver(), codes.NotFound},
+		{"resolver-failure", "alice", "actor", &owned, taskStatusFailingResolver{}, codes.NotFound},
+		{"legacy", "alice", "actor", &redisq.TaskStatus{TaskID: id, Status: "success"}, members, codes.NotFound},
+		{"missing-tenant", "alice", "actor", &redisq.TaskStatus{TaskID: id, Status: "queued", OwnerUserID: "alice", OwnerActorID: "actor"}, members, codes.NotFound},
+		{"missing-subject", "alice", "actor", &redisq.TaskStatus{TaskID: id, Status: "queued", OwnerActorID: "actor", TenantID: "acme"}, members, codes.NotFound},
+		{"missing-actor", "alice", "actor", &redisq.TaskStatus{TaskID: id, Status: "queued", OwnerUserID: "alice", TenantID: "acme"}, members, codes.NotFound},
+		{"mismatched-id", "alice", "actor", &redisq.TaskStatus{TaskID: "other", Status: "queued", OwnerUserID: "alice", OwnerActorID: "actor", TenantID: "acme"}, members, codes.NotFound},
+		{"missing-status", "alice", "actor", &redisq.TaskStatus{TaskID: id, OwnerUserID: "alice", OwnerActorID: "actor", TenantID: "acme"}, members, codes.NotFound},
+		{"unknown", "alice", "actor", nil, members, codes.NotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := &fakeTaskQueue{statuses: map[string]*redisq.TaskStatus{}}
+			if tc.task != nil {
+				q.statuses[id] = tc.task
+			}
+			h := NewGRPCHandler(q, nil, nil, auth.NewInMemoryACLStore(), tc.resolver, nil, nil)
+			ctx := auth.WithAuthContext(t.Context(), auth.AuthContext{UserID: tc.user, ActorID: tc.actor, Roles: []string{"admin"}})
+			resp, err := h.GetTaskStatus(ctx, &pb.TaskStatusRequest{TaskId: id})
+			if status.Code(err) != tc.want {
+				t.Fatalf("status = %v, want %v", err, tc.want)
+			}
+			if tc.want == codes.OK {
+				if resp.GetTaskId() != id || resp.GetStatus() != "failed" || resp.GetMessage() != "private error" {
+					t.Fatalf("unexpected owner response: %+v", resp)
+				}
+			} else if resp != nil || status.Convert(err).Message() != msgTaskNotFound {
+				t.Fatalf("denial disclosed task information: %+v, %v", resp, err)
+			}
+		})
 	}
 }

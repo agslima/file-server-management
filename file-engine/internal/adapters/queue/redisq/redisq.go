@@ -15,6 +15,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/agslima/file-server-management/file-engine/internal/auth"
 	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/observability"
 )
@@ -36,6 +37,9 @@ type TaskStatus struct {
 	Message        string `json:"message,omitempty"`
 	CorrelationID  string `json:"correlation_id,omitempty"`
 	LastTransition string `json:"last_transition"`
+	OwnerUserID    string `json:"owner_user_id,omitempty"`
+	OwnerActorID   string `json:"owner_actor_id,omitempty"`
+	TenantID       string `json:"tenant_id,omitempty"`
 }
 
 type RedisQueue struct {
@@ -79,22 +83,22 @@ func (q *RedisQueue) Complete(ctx context.Context, id, status, correlationID, me
 	return q.SetStatus(ctx, id, status, correlationID, message)
 }
 
-func marshalStatus(id, status, correlationID, message string) ([]byte, error) {
-	return json.Marshal(TaskStatus{
+func newTaskStatus(id, status, correlationID, message string) TaskStatus {
+	return TaskStatus{
 		TaskID:         id,
 		Status:         status,
 		Message:        message,
 		CorrelationID:  correlationID,
 		LastTransition: time.Now().UTC().Format(time.RFC3339Nano),
-	})
+	}
 }
 
 func (q *RedisQueue) SetStatus(ctx context.Context, id, status, correlationID, message string) error {
-	b, err := marshalStatus(id, status, correlationID, message)
+	b, err := json.Marshal(newTaskStatus(id, status, correlationID, message))
 	if err != nil {
 		return err
 	}
-	if err := q.client.Set(ctx, "task:"+id, string(b), 0).Err(); err != nil {
+	if err := updateTaskStatus.Run(ctx, q.client, []string{"task:" + id}, b).Err(); err != nil {
 		return err
 	}
 	observability.DefaultMetrics.ObserveStatus(status)
@@ -113,8 +117,12 @@ func (q *RedisQueue) GetStatus(ctx context.Context, id string) (*TaskStatus, err
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 		return &TaskStatus{TaskID: id, Status: raw}, nil
 	}
-	if payload.TaskID == "" {
-		payload.TaskID = id
+	if payload.TaskID != id {
+		// A legacy or inconsistent record cannot establish ownership.
+		payload.OwnerUserID, payload.OwnerActorID, payload.TenantID = "", "", ""
+		if payload.TaskID == "" {
+			payload.TaskID = id
+		}
 	}
 	return &payload, nil
 }
@@ -215,7 +223,17 @@ func (q *RedisQueue) enqueueMutation(ctx context.Context, taskType string, param
 	if err != nil {
 		return "", fmt.Errorf("marshal task: %w", err)
 	}
-	initial, err := marshalStatus(id, "queued", correlationID, "task accepted")
+	initialStatus := newTaskStatus(id, "queued", correlationID, "task accepted")
+	// Only a verified server-side principal, matching the enqueue attribution,
+	// can establish ownership. Internal/legacy callers remain unowned.
+	if caller, ok := auth.FromContext(ctx); ok && caller.UserID != "" &&
+		caller.EffectiveActorID() != "" && caller.EffectiveActorID() == params["actor_id"] &&
+		params["tenant_id"] != "" {
+		initialStatus.OwnerUserID = caller.UserID
+		initialStatus.OwnerActorID = caller.EffectiveActorID()
+		initialStatus.TenantID = params["tenant_id"]
+	}
+	initial, err := json.Marshal(initialStatus)
 	if err != nil {
 		return "", fmt.Errorf("marshal initial status: %w", err)
 	}
@@ -234,6 +252,27 @@ func (q *RedisQueue) enqueueMutation(ctx context.Context, taskType string, param
 	observability.DefaultMetrics.ObserveStatus("queued")
 	return id, nil
 }
+
+// Preserve the immutable ownership established at publication. A worker cannot
+// supply ownership or upgrade missing/legacy ownership. Redis executes this
+// read/modify/write atomically, including competing worker transitions.
+var updateTaskStatus = redis.NewScript(`
+local next = cjson.decode(ARGV[1])
+local raw = redis.call("GET", KEYS[1])
+if raw then
+    local ok, old = pcall(cjson.decode, raw)
+    if ok and type(old) == "table" and old.task_id == next.task_id
+        and type(old.status) == "string" and old.status ~= ""
+        and type(old.owner_user_id) == "string" and old.owner_user_id ~= ""
+        and type(old.owner_actor_id) == "string" and old.owner_actor_id ~= ""
+        and type(old.tenant_id) == "string" and old.tenant_id ~= "" then
+        next.owner_user_id = old.owner_user_id
+        next.owner_actor_id = old.owner_actor_id
+        next.tenant_id = old.tenant_id
+    end
+end
+return redis.call("SET", KEYS[1], cjson.encode(next))
+`)
 
 // Redis executes the script without interleaving worker commands. A duplicate
 // returns its original ID without changing status. Redis does not roll back

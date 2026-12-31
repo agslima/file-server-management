@@ -88,7 +88,19 @@ curl -X POST http://<host>:8080/v1/folders \
 
 ### 2) GetTaskStatus
 
-**Purpose:**: Poll async task status.
+**Purpose:** Poll async task status.
+
+The File Engine requires the verified enqueue principal (subject and effective
+actor), current membership in the task's persisted tenant, and the existing
+root read ACL/RBAC check. There is no administrator or same-tenant override.
+Missing IDs, unknown/legacy ownership, ownership mismatch and revoked membership
+return the same gRPC `NOT_FOUND` / HTTP 404 response without task details.
+Membership lookup failure also denies access. The Laravel proxy preserves the
+engine response in caller-bound profiles. See [CL-090](capability-ledger.md)
+for verification status. Old task records are not backfilled; mixed old/new
+worker deployments can discard ownership and must be avoided. Drain old API
+instances before relying on the new authorization boundary; an old API would
+not enforce it. Rollback must not re-expose unprotected task polling.
 
 **Response:**
 

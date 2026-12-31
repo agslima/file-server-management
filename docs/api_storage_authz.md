@@ -37,11 +37,11 @@ bearer middleware to the corresponding gRPC checks.
 | ListObjects | Tenant | List | None |
 | DownloadObject | Tenant, server stream | Read | None |
 | UploadObject | Tenant | Write | None |
-| GetTaskStatus | Authenticated, root ACL/RBAC | Read | GET /v1/tasks/{task_id} |
+| GetTaskStatus | Authenticated, root ACL/RBAC, persisted owner + current tenant membership | Read | GET /v1/tasks/{task_id} |
 | GetTask | Authenticated, unimplemented | Read | None |
 | InitiateUpload, CompleteUpload | Authenticated, unimplemented | Write | None |
 
-Task ownership is outside this inventory. Direct HTTP uploads are separate
+Task status disclosure additionally requires the handler-level owner and membership check (CL-090). Direct HTTP uploads are separate
 from the unimplemented RPCs. Missing identity returns Unauthenticated. An
 authenticated call reaching either authorization interceptor without a valid
 policy for that dispatch type returns PermissionDenied before the handler.
