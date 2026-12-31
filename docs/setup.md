@@ -111,8 +111,11 @@ docker compose --profile oidc up --build -d keycloak postgres redis file-engine 
 Keycloak URL: `http://localhost:8082` (admin/admin). Realm import: `infra/keycloak/dev-realm.json`.
 
 Run `./scripts/e2e/run_oidc_profile.sh` for the disposable caller-identity acceptance
-fixture, including Laravel in `stage` mode. This runner also requires local
-OpenSSL. It generates a temporary CA and server certificate for the File Engine
+fixture, including Laravel in `stage` mode. This runner requires local OpenSSL
+and the repository Go toolchain (`go` and `gofmt`) to compile its live SDK
+contract before starting the services. Run only on an isolated disposable
+runner with the default localhost ports 50051, 8080, 8081 and 8082; the runner
+removes its Compose volumes on exit. It generates a temporary CA and server certificate for the File Engine
 TLS sidecar, mounts the CA into Laravel, and removes the certificates with the
 fixture on exit. Its upload checks send 2 MiB and 20 MiB chunks through HTTPS
 and require rejection above 20 MiB; demo authentication remains disabled by the

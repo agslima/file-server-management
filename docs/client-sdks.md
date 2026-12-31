@@ -3,8 +3,7 @@
 ## Gateway dispatch
 
 Use POST /v1/folders and GET /v1/tasks/{task_id} with a bearer token.
-Send one task ID path segment and the actual HTTP method. A 404 or 405 on
-an unknown binding calls for checking the route and verb before retrying.
+These are the only gateway bindings. See the [supported operation table](api-reference.md#supported-operation-discovery) for native routes and unsupported RPCs.
 Send the actual HTTP method. Keep each gateway path parameter, including
 the task ID, within one segment. Encoded slashes (`%2F` or `%2f`) in the
 path return 404. For a 404 or 405 on an unknown binding, check the route
@@ -45,15 +44,13 @@ Key files:
 The HTTP client now returns a typed `*client.APIError` for non-2xx responses.
 
 - Parse safely: `apiErr, ok := client.AsAPIError(err)`
-- Retry only temporary/retryable failures: `apiErr.Temporary()`
-- Use helper wrapper: `DoWithRetry(ctx, op, RetryOptions{...})`
+- `APIError.Temporary()` classifies errors, not operation safety.
+- `DoWithRetry(ctx, op, RetryOptions{...})` may also retry non-API errors (including ambiguous transport failures). Use it only for reads or independently established safe replays.
+- The thin Go upload helpers do not accept an idempotency key; do not wrap their mutations in automatic retries. Use a native HTTP request carrying the key when explicit replay is required.
 
-Recommended default retry profile:
-
-- max attempts: 3
-- base delay: 200ms
-- max delay: 2s
-- retry only when `apiErr.Temporary()` is true
+Default for safe operations: at most three attempts, exponential backoff from
+200 ms to 2 s, bounded by a context deadline. Stop on authorization or contract
+errors; no automatic credential widening.
 
 ## PHP thin client wrapper (backend)
 
@@ -71,10 +68,30 @@ Backend uses a dedicated thin HTTP wrapper for engine calls:
 - `reason`
 - `retryable`
 
-Recommended consumer retry policy:
+The PHP retryability flag is advisory too: apply the operation rules below
+before choosing a bounded retry. Laravel forwards initiation and completion
+keys when supplied; its chunk request uses an offset, not a replay key.
 
-- retry only when `$e->isRetryable()` is true
-- use bounded retries (3 attempts) with exponential backoff (e.g., 200ms, 400ms, 800ms)
+## Operation-specific replay rules
+
+| Operation | Retry / reconciliation contract |
+| --- | --- |
+| Readiness, ListObjects, GetTaskStatus | Bounded read retries on transient errors; 401/403/404 need identity, route or resource resolution |
+| DownloadObject / native download | Restart the entire read into a fresh temporary file on a transient failure; discard partial data |
+| CreateFolder (gateway or gRPC) | No accepted enqueue idempotency key. Never blindly retry after ambiguous failure; reconcile the original task or destination |
+| Native upload initiation | Supply a stable X-Idempotency-Key for explicit same-actor, same-target, same-instance replay while the session exists |
+| Native upload chunk | Offset must match current session length; duplicate offset can return 409. No chunk retry key or public offset query is promised; reconcile rather than guessing |
+| Native upload completion | Use unchanged actor, session ID and completion key; use the documented bounded session window and receipt rules |
+| Native direct upload / gRPC UploadObject | Explicit publication key (HTTP X-Idempotency-Key / gRPC x-idempotency-key metadata); same actor and normalized target. Do not replay with different bytes or rotate the key to bypass uncertainty. |
+| Move, delete, restore or unknown/Unimplemented RPC | No generic replay guarantee; no automatic mutation retry |
+
+Retry keys are optional, not authorization credentials. Initiation and
+publication have separate namespaces; direct upload and completion share
+the publication namespace but cannot replay each other. Durability differs
+by storage backend. See [publication and cleanup](api-reference.md#upload-publication-and-staging-cleanup).
+A 409 calls for reconciliation; 424 means a dependency/pipeline failure and
+does not establish that a write is safe to repeat. Inspect the result before
+retrying. A 202 cleanup-pending response is a successful publication.
 
 ## Upload and quarantine restore compatibility
 
@@ -125,6 +142,48 @@ session and key on the original instance. Do not append to a sealed session.
 After expiry or process loss, check for an existing publication before
 restarting. See [session lifetime](api-reference.md#resumable-session-lifetime).
 
+## Live supported-operation contract
+
+Run `./scripts/e2e/run_oidc_profile.sh` from the repository root on an isolated
+Docker Compose runner with the repository Go toolchain and default fixture ports.
+It compiles a build-tagged Go client fixture, starts the real engine and worker,
+then exercises all eight proto RPCs, both gateway bindings, native resumable
+and download paths, legacy completion rejection, and keyed replay. The three
+unsupported RPCs must return Unimplemented for the authorized fixture principal
+and Unauthenticated for missing/invalid tokens. Existing OIDC acceptance also
+checks Laravel forwarding, forged legacy identity and task ownership.
+See [CL-091](capability-ledger.md) for evidence. No deployment or multi-backend guarantee is implied.
+
+### Bounded assurance argument (R3/L4)
+
+Invariants: operation discovery must not create an authorization or mutation
+path (INV-AUTHZ, INV-TENANT); a caller must not mistake an unsupported method,
+a chunk conflict, or an already-published operation for a fresh safe write
+(INV-LIFECYCLE, INV-MUTATION).
+
+- Partition the current descriptor into five implemented and three stub methods.
+  The stub handlers return a nil response and Unimplemented after middleware;
+  authentication failures precede the stub. The runtime fixture traverses the
+  finite 3-method × 3-credential-state matrix (missing, invalid, authorized).
+  Supplying a real session/task ID cannot turn a stub into an operation; native
+  completion afterward establishes that the session was not consumed.
+- Only CreateFolder and GetTaskStatus have HTTP annotations and method-specific
+  gateway registrations; CL-083 guards route classification. A wrong method
+  or unbound route cannot fall through to an RPC. The legacy completion alias
+  is explicitly excluded and tested against an actual session.
+- Replay is not a property of the error code. A keyed initiation repeats the
+  same session; a keyed completion repeats the same publication result. The
+  duplicate-offset counterexample is rejected; unkeyed thin mutations are
+  executed once. A new key or blind retry after an ambiguous enqueue is not
+  permitted by the client guidance. Existing CL-047/CL-080–CL-082 checks
+  remain the authority for broader publication and recovery semantics.
+
+Assumptions: current descriptor and route registrations, isolated Compose,
+local storage, stub scanner, one API instance, verified dev fixture principal,
+no crash/replacement or concurrent replay. This is bounded implementation
+conformance, not a proof of all authorization decisions, actual malware
+scanning, distributed exactly-once execution, or production readiness.
+
 ## Compatibility tests
 
 Golden compatibility fixtures for stable public response contracts live in:
@@ -147,4 +206,4 @@ Compatibility check command:
 
 ### Caller identity
 
-Use an individual access token for protected Laravel operations outside isolated demo mode. Omit the legacy `requestedBy` field when creating folders; the File Engine derives the effective actor from the verified token. Task ownership checks remain separate.
+Use an individual access token for protected Laravel operations outside isolated demo mode. Omit the legacy `requestedBy` field when creating folders; the File Engine derives the effective actor from the verified token. Task status is independently owner-bound. The legacy native completion URL is not supported; use the session ID in the canonical URL. The legacy forceReprocess flag cannot bypass fresh scan requirements.

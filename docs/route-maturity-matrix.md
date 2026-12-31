@@ -23,6 +23,25 @@ This matrix summarizes API/operability route maturity by transport, links each r
 | `ListObjects` | gRPC | ✅ baseline | `CL-012` | `cd file-engine && go test ./internal/handlers -run "TestListObjectsReturnsEntries|TestListObjectsRequiresAuthContext|TestListObjectsRejectsUnauthorizedTenant" -v` |
 | `DownloadObject` | gRPC streaming | ✅ baseline | `CL-012` | `cd file-engine && go test ./internal/handlers -run "TestDownloadObjectRejectsUnauthorizedTenant" -v && cd file-engine && go test ./internal/server -run "TestHandleDownloadNormalizesPath|TestHandleDownloadRejectsTraversal" -v` |
 
+## Supported operations and explicit exclusions
+
+This is an implementation classification, not additional baseline promotion.
+CL-091 records live client verification status.
+
+| Operation | Transport | Current classification |
+| --- | --- | --- |
+| CreateFolder, GetTaskStatus | gRPC unary / two gateway bindings above | Implemented; see CL-003, CL-004, CL-090 |
+| UploadObject | gRPC unary | Implemented; scan-gated publication, not resumable |
+| POST /v1/objects:upload | Native HTTP | Implemented; direct publication |
+| GET /v1/objects:download | Native HTTP | Implemented; see CL-012 and CL-022 |
+| Three canonical resumable routes above | Native HTTP | Implemented; not gateway bindings |
+| InitiateUpload, CompleteUpload, GetTask | gRPC unary | Stub: Unimplemented after existing auth checks; no HTTP binding |
+| POST /v1/uploads/complete | Native HTTP registration | Unsupported alias; canonical ID-in-path completion required |
+
+See [API reference](api-reference.md#supported-operation-discovery) and
+[SDK guidance](client-sdks.md#operation-specific-replay-rules). Admin routes
+remain classified in the authorization inventory.
+
 ## Baseline identity profile route set
 
 | Route/profile | Transport | Maturity | Claim IDs | Runnable validation |
