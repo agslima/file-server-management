@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
 use App\Services\FileEngineService;
@@ -24,7 +26,8 @@ class FolderController extends Controller
             return new JsonResponse(['message' => 'path and folderName are required'], 422);
         }
 
-        $requestedBy = (string) ($request->input('requestedBy') ?? optional($request->user())->email ?? 'system');
+        // Legacy requestedBy is display input only. The engine derives identity from its verified token.
+        $requestedBy = '';
 
         $payload = $this->engine->createFolder($path, $folderName, $requestedBy, TraceHeaders::fromRequest($request, true));
         $status = (int) ($payload['_engine_http_status'] ?? 200);

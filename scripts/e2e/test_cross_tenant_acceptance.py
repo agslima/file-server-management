@@ -1,4 +1,5 @@
 """Offline negative controls for the acceptance harness (no Docker or HTTP)."""
+
 import json
 import subprocess
 import unittest
@@ -11,12 +12,19 @@ class HarnessTests(unittest.TestCase):
     def setUp(self):
         self.fixture = json.loads(harness.FIXTURE.read_text(encoding="utf-8"))
         self.responses = [(403, c["expected_body"]) for c in self.fixture["cases"]]
-        self.responses += [(401, []), (401, []), (200, {"taskId": "acme-task"}),
-                           (200, {"status": "success"}), (200, {"taskId": "beta-task"}),
-                           (200, {"status": "success"})]
+        self.responses += [
+            (401, []),
+            (401, []),
+            (200, {"taskId": "acme-task"}),
+            (200, {"status": "success"}),
+            (200, {"taskId": "beta-task"}),
+            (200, {"status": "success"}),
+        ]
 
     def run_harness(self, responses, compose):
-        with patch.object(harness, "request", side_effect=responses), patch("builtins.print"):
+        with patch.object(harness, "request", side_effect=responses), patch(
+            "builtins.print"
+        ):
             harness.run_cases(compose, self.fixture, "in-memory-test-secret")
 
     def test_positive_and_negative_controls(self):

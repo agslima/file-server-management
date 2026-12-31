@@ -194,6 +194,8 @@ jobs:
         run: cd backend && composer install --no-interaction --prefer-dist
       - name: Run PHPStan
         run: cd backend && composer lint
+      - name: Verify control-plane caller identity
+        run: cd backend && php vendor/bin/phpunit -c phpunit.xml tests/Unit/DemoIdentityTest.php
 
   frontend:
     name: Test Frontend

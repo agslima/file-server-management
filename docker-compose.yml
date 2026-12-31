@@ -87,6 +87,8 @@ services:
     ports:
       - "${BACKEND_HOST_PORT:-8081}:8081"
     environment:
+      ENV_PROFILE: dev
+      FILE_ENGINE_DEMO_AUTH: "true"
       FILE_ENGINE_URL: http://file-engine:8080/v1
       FILE_ENGINE_BEARER_TOKEN: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZXYtYWRtaW4iLCJyb2xlcyI6WyJhZG1pbiJdLCJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjgwODIvcmVhbG1zL2ZpbGUtZW5naW5lIiwiYXVkIjpbImZpbGUtZW5naW5lLWRldiJdfQ.g1qwhSzsMoJxTr7cGVQLspyUBx7fxDswGzx-nmQlNOA
       DB_CONNECTION: sqlite

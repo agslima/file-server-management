@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ type workerTestQueue struct {
 	task             *redisq.TaskPayload
 	popErr           error
 	popCalls         int
+	nilFirstPop      bool
 	cancelOnTerminal context.CancelFunc
 	completeCalls    map[string]int
 	failuresByStatus map[string]int
@@ -38,6 +40,9 @@ func newWorkerTestQueue(task *redisq.TaskPayload) *workerTestQueue {
 
 func (q *workerTestQueue) Pop(ctx context.Context) (*redisq.TaskPayload, error) {
 	q.popCalls++
+	if q.popCalls == 1 && q.nilFirstPop {
+		return nil, nil
+	}
 	if q.popCalls == 1 && q.popErr != nil {
 		return nil, q.popErr
 	}
@@ -214,6 +219,48 @@ func TestWorkerStartStopsOnContextCancel(t *testing.T) {
 	})
 }
 
+func TestWorkerProcessTaskIgnoresNilPayload(t *testing.T) {
+	q := newWorkerTestQueue(nil)
+	st := &workerTestStorage{}
+	audit := &identityAudit{t: t}
+	w := NewWorkerWithAudit(q, NewProcessorWithStorage(st), logger.New("debug"), audit)
+
+	w.processTask(t.Context(), nil)
+
+	if len(q.statuses) != 0 || len(st.createAttempts) != 0 || len(audit.events) != 0 {
+		t.Fatalf("nil task caused side effects: statuses=%v paths=%v events=%v", q.statuses, st.createAttempts, audit.events)
+	}
+}
+
+func TestWorkerStartContinuesAfterNilPayload(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	task := &redisq.TaskPayload{
+		ID:     "task-after-nil",
+		Type:   "create_folder",
+		Params: map[string]string{"parent": "tenants/acme/projects", "name": "reports"},
+	}
+	q := newWorkerTestQueue(task)
+	q.nilFirstPop = true
+	q.cancelOnTerminal = cancel
+	st := &workerTestStorage{}
+	w := NewWorker(q, NewProcessorWithStorage(st), logger.New("debug"))
+
+	w.Start(ctx)
+
+	if q.popCalls != 2 || len(st.createAttempts) != 1 || st.createAttempts[0] != "tenants/acme/projects/reports" {
+		t.Fatalf("worker did not process the task after a nil payload: pops=%d paths=%v", q.popCalls, st.createAttempts)
+	}
+	if len(q.statuses) != 2 || q.statuses[0].Status != "running" || q.statuses[1].Status != "success" {
+		t.Fatalf("unexpected transitions after a nil payload: %+v", q.statuses)
+	}
+	for _, status := range q.statuses {
+		if status.TaskID != task.ID {
+			t.Errorf("status written for an unexpected task: %+v", status)
+		}
+	}
+}
+
 func TestWorkerStartProcessesTaskAndStops(t *testing.T) {
 	for _, tc := range []struct {
 		status string
@@ -255,6 +302,42 @@ func TestWorkerStartProcessesTaskAndStops(t *testing.T) {
 				if got.Status != want || got.TaskID != task.ID || got.CorrelationID != "req-stop" {
 					t.Fatalf("status %d: expected %s for task-stop with req-stop, got %+v", i, want, got)
 				}
+			}
+		})
+	}
+}
+
+type identityAudit struct {
+	t      *testing.T
+	events []string
+}
+
+func (a *identityAudit) EmitTaskEvent(_ context.Context, event, _, _, _ string, extra ...map[string]string) {
+	a.events = append(a.events, event)
+	if len(extra) != 1 || extra[0]["actor_id"] != "alice" || extra[0]["tenant_id"] != "acme" {
+		a.t.Errorf("%s lost caller identity: %v", event, extra)
+	}
+}
+
+func TestWorkerPreservesCallerIdentity(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(strconv.FormatBool(fail), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			q := newWorkerTestQueue(&redisq.TaskPayload{ID: "identity", Type: "create_folder", Params: map[string]string{"parent": "/tenants", "name": "acme", "actor_id": "alice", "tenant_id": "acme"}})
+			q.cancelOnTerminal = cancel
+			st := &workerTestStorage{}
+			if fail {
+				st.createErr = errors.New("storage failed")
+			}
+			a := &identityAudit{t: t}
+			NewWorkerWithAudit(q, NewProcessorWithStorage(st), logger.New("info"), a).Start(ctx)
+			terminal := "task.succeeded"
+			if fail {
+				terminal = "task.failed"
+			}
+			if len(a.events) < 3 || a.events[0] != "task.dequeued" || a.events[1] != "task.processing" || a.events[2] != terminal {
+				t.Fatalf("unexpected lifecycle events: %v", a.events)
 			}
 		})
 	}

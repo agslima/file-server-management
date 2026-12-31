@@ -13,6 +13,15 @@ final class AuthorizationContractTest extends TestCase
 {
     private const ACME_OBJECT_PATH = '/tenants/acme/a';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'services.fileengine.profile' => 'stage',
+            'services.fileengine.demo_auth' => false,
+        ]);
+    }
+
     public static function denialVectors(): iterable
     {
         $fixture = json_decode(
@@ -53,8 +62,7 @@ final class AuthorizationContractTest extends TestCase
         ])->assertStatus($case['expected_status'])->assertExactJson($case['expected_body']);
 
         Http::assertSentCount(1);
-        Http::assertSent(fn (Request $request) =>
-            $request->url() === $url
+        Http::assertSent(fn (Request $request) => $request->url() === $url
             && $request->method() === 'POST'
             && $request->header('Authorization') === [$authorization]
             && $request->hasHeader('X-Request-Id', $case['request_id'])
@@ -64,7 +72,7 @@ final class AuthorizationContractTest extends TestCase
             && $request->data() === [
                 'parentPath' => $case['parent_path'],
                 'folderName' => $case['folder_name'],
-                'requestedBy' => $case['requested_by'],
+                'requestedBy' => '',
             ]
         );
     }
@@ -101,15 +109,19 @@ final class AuthorizationContractTest extends TestCase
         Http::fake([$url => Http::response('denied', $status, ['Content-Type' => 'text/plain'])]);
         Http::preventStrayRequests();
         $headers = $authorization === null ? [] : ['Authorization' => $authorization];
-        $this->postJson($route, $payload, $headers)->assertStatus($status)->assertExactJson([]);
+        $response = $this->postJson($route, $payload, $headers)->assertStatus($status);
+        if ($authorization === null) {
+            $response->assertExactJson(['message' => 'Bearer credential required']);
+            Http::assertNothingSent();
+
+            return;
+        }
+        $response->assertExactJson([]);
 
         Http::assertSentCount(1);
-        Http::assertSent(fn (Request $request) =>
-            $request->url() === $url
+        Http::assertSent(fn (Request $request) => $request->url() === $url
             && $request->method() === 'POST'
-            && ($authorization === null
-                ? ! $request->hasHeader('Authorization')
-                : $request->header('Authorization') === [$authorization])
+            && $request->header('Authorization') === [$authorization]
         );
     }
 
@@ -118,7 +130,7 @@ final class AuthorizationContractTest extends TestCase
         Http::fake();
         Http::preventStrayRequests();
         foreach (['/objects/move', '/objects/delete', '/objects/restore'] as $route) {
-            $this->postJson($route, [])->assertUnprocessable();
+            $this->postJson($route, [], ['Authorization' => 'Bearer caller-fixture'])->assertUnprocessable();
         }
         Http::assertNothingSent();
     }

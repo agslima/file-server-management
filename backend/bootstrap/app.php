@@ -7,6 +7,7 @@ use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UploadController;
 use App\Http\Middleware\ValidateUploadSize;
 use App\Services\FileEngineService;
+use App\Support\DemoIdentity;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -35,7 +36,7 @@ $app->when([FolderController::class, UploadController::class, TaskController::cl
     ->needs(FileEngineService::class)
     ->give(static fn (Application $app) => new FileEngineService(
         http: $app->make(Factory::class),
-        bearerToken: config('services.fileengine.bearer_token'),
+        bearerToken: DemoIdentity::enabled() ? config('services.fileengine.bearer_token') : null,
     ));
 
 return $app;

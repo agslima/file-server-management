@@ -21,15 +21,14 @@ def require(condition, reason):
 
 def record(event, **fields):
     print(
-        json.dumps(
-            dict(time=datetime.now(UTC).isoformat(), event=event, **fields)
-        ),
+        json.dumps(dict(time=datetime.now(UTC).isoformat(), event=event, **fields)),
         flush=True,
     )
 
 
 def output(*args):
-    return subprocess.check_output(args, text=True, timeout=210).strip()
+    # Audited callers use fixed kubectl commands and separate argv entries, without a shell.
+    return subprocess.check_output(args, text=True, timeout=210).strip()  # noqa: S603
 
 
 def target():
@@ -125,7 +124,8 @@ def ready(cmd, expected):
 
 @contextmanager
 def forward(cmd, pod):
-    with subprocess.Popen(
+    # Audited: scoped kubectl argv, a pod/ resource and loopback-only forwarding; no shell.
+    with subprocess.Popen(  # noqa: S603
         [*cmd, "port-forward", "--address=127.0.0.1", "pod/" + pod["name"], ":8080"],
         stdout=subprocess.PIPE,
         text=True,

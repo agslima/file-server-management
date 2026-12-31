@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -157,11 +158,17 @@ func (q *RedisQueue) observeQueueDepth(ctx context.Context, taskID, correlationI
 }
 
 func (q *RedisQueue) EnqueueCreateFolder(ctx context.Context, parentPath, folderName, requestedBy, correlationID string) (string, error) {
-	return q.enqueueMutation(ctx, "create_folder", map[string]string{
-		"parent": parentPath,
-		"name":   folderName,
-		"by":     requestedBy,
-	}, correlationID, nil)
+	params := map[string]string{
+		"parent":   parentPath,
+		"name":     folderName,
+		"by":       requestedBy,
+		"actor_id": requestedBy,
+	}
+	parts := strings.SplitN(strings.TrimPrefix(path.Join(parentPath, folderName), "/"), "/", 3)
+	if len(parts) >= 2 && parts[0] == "tenants" {
+		params["tenant_id"] = parts[1]
+	}
+	return q.enqueueMutation(ctx, "create_folder", params, correlationID, nil)
 }
 
 func (q *RedisQueue) EnqueueObjectMove(ctx context.Context, sourcePath, destinationPath, actorID, tenantID, correlationID, idempotencyKey string) (string, error) {

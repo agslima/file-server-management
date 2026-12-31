@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	workerContextDoneMessage   = "worker context done"
 	defaultStatusRetryAttempts = 3
 	defaultStatusRetryDelay    = 25 * time.Millisecond
 	defaultTaskProcessTimeout  = 30 * time.Second
@@ -108,71 +109,92 @@ func (w *Worker) Start(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			w.log.Info("worker context done")
+			w.log.Info(workerContextDoneMessage)
 			return
 		default:
 		}
 		task, err := w.q.Pop(ctx)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				w.log.Info("worker context done")
+				w.log.Info(workerContextDoneMessage)
 				return
 			}
 			if !w.sleepWithContext(ctx, 1*time.Second) {
-				w.log.Info("worker context done")
+				w.log.Info(workerContextDoneMessage)
 				return
 			}
 			continue
 		}
-		correlationID := task.Params["correlation_id"]
-		if correlationID == "" {
-			correlationID = task.Params["request_id"]
+		w.processTask(ctx, task)
+	}
+}
+
+func (w *Worker) processTask(ctx context.Context, task *redisq.TaskPayload) {
+	if task == nil {
+		w.log.Event("warn", "worker received nil task payload", map[string]any{"event": "task.invalid_payload"})
+		return
+	}
+	correlationID := task.Params["correlation_id"]
+	if correlationID == "" {
+		correlationID = task.Params["request_id"]
+	}
+	identity := map[string]string{}
+	if actor := task.Params["actor_id"]; actor != "" {
+		identity["actor_id"] = actor
+	}
+	if tenant := task.Params["tenant_id"]; tenant != "" {
+		identity["tenant_id"] = tenant
+	}
+	w.auditor.EmitTaskEvent(ctx, "task.dequeued", task.ID, correlationID, "task_type="+task.Type, identity)
+	w.auditor.EmitTaskEvent(ctx, "task.processing", task.ID, correlationID, "task_type="+task.Type, identity)
+	w.log.Event("info", "worker task processing", map[string]any{
+		"event":          "task.processing",
+		"task_id":        task.ID,
+		"correlation_id": correlationID,
+		"request_id":     correlationID,
+		"task_type":      task.Type,
+	})
+	w.recordStatus(ctx, task.ID, "running", correlationID, "task is running")
+
+	err := w.processWithTimeout(ctx, task)
+
+	if err != nil {
+		msg := err.Error()
+		if errors.Is(err, context.DeadlineExceeded) {
+			msg = fmt.Sprintf("task processing timed out after %s", w.taskProcessTimeout)
 		}
-		w.auditor.EmitTaskEvent(ctx, "task.dequeued", task.ID, correlationID, "task_type="+task.Type)
-		w.auditor.EmitTaskEvent(ctx, "task.processing", task.ID, correlationID, "task_type="+task.Type)
-		w.log.Event("info", "worker task processing", map[string]any{
-			"event":          "task.processing",
-			"task_id":        task.ID,
-			"correlation_id": correlationID,
-			"request_id":     correlationID,
-			"task_type":      task.Type,
+		w.log.Event("warn", "worker task failed", map[string]any{"event": "task.failed", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID, "error": msg})
+		w.recordStatus(ctx, task.ID, "failed", correlationID, w.failureEnvelope(task, correlationID, msg))
+		w.auditor.EmitTaskEvent(ctx, "task.failed", task.ID, correlationID, msg, identity)
+		if ev := mutationAuditEvent(task.Type, "failed"); ev != "" {
+			w.auditor.EmitTaskEvent(ctx, ev, task.ID, correlationID, msg, identity)
+		}
+		w.maybeAlertOnFailures(correlationID)
+	} else {
+		w.log.Event("info", "worker task succeeded", map[string]any{"event": "task.succeeded", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID})
+		w.recordStatus(ctx, task.ID, "success", correlationID, successMessage(task.Type))
+		w.auditor.EmitTaskEvent(ctx, "task.succeeded", task.ID, correlationID, "task completed", identity)
+		if ev := mutationAuditEvent(task.Type, "succeeded"); ev != "" {
+			w.auditor.EmitTaskEvent(ctx, ev, task.ID, correlationID, successMessage(task.Type), identity)
+		}
+	}
+}
+
+func (w *Worker) processWithTimeout(ctx context.Context, task *redisq.TaskPayload) error {
+	if w.taskProcessTimeout <= 0 {
+		return w.p.Process(ctx, task)
+	}
+	processCtx, cancel := context.WithTimeout(ctx, w.taskProcessTimeout)
+	defer cancel()
+	return w.p.Process(processCtx, task)
+}
+
+func (w *Worker) recordStatus(ctx context.Context, id, status, correlationID, message string) {
+	if err := w.persistStatus(ctx, id, status, correlationID, message); err != nil {
+		w.log.Event("warn", "task status update failed", map[string]any{
+			"event": "task.status_update_failed", "task_id": id,
+			"correlation_id": correlationID, "request_id": correlationID, "error": err.Error(),
 		})
-		if err := w.persistStatus(ctx, task.ID, "running", correlationID, "task is running"); err != nil {
-			w.log.Event("warn", "task status update failed", map[string]any{"event": "task.status_update_failed", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID, "error": err.Error()})
-		}
-
-		processCtx := ctx
-		cancel := func() {}
-		if w.taskProcessTimeout > 0 {
-			processCtx, cancel = context.WithTimeout(ctx, w.taskProcessTimeout)
-		}
-		err = w.p.Process(processCtx, task)
-		cancel()
-
-		if err != nil {
-			msg := err.Error()
-			if errors.Is(err, context.DeadlineExceeded) {
-				msg = fmt.Sprintf("task processing timed out after %s", w.taskProcessTimeout)
-			}
-			w.log.Event("warn", "worker task failed", map[string]any{"event": "task.failed", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID, "error": msg})
-			if completeErr := w.persistStatus(ctx, task.ID, "failed", correlationID, w.failureEnvelope(task, correlationID, msg)); completeErr != nil {
-				w.log.Event("warn", "task status update failed", map[string]any{"event": "task.status_update_failed", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID, "error": completeErr.Error()})
-			}
-			w.auditor.EmitTaskEvent(ctx, "task.failed", task.ID, correlationID, msg)
-			if ev := mutationAuditEvent(task.Type, "failed"); ev != "" {
-				w.auditor.EmitTaskEvent(ctx, ev, task.ID, correlationID, msg)
-			}
-			w.maybeAlertOnFailures(correlationID)
-		} else {
-			w.log.Event("info", "worker task succeeded", map[string]any{"event": "task.succeeded", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID})
-			if completeErr := w.persistStatus(ctx, task.ID, "success", correlationID, successMessage(task.Type)); completeErr != nil {
-				w.log.Event("warn", "task status update failed", map[string]any{"event": "task.status_update_failed", "task_id": task.ID, "correlation_id": correlationID, "request_id": correlationID, "error": completeErr.Error()})
-			}
-			w.auditor.EmitTaskEvent(ctx, "task.succeeded", task.ID, correlationID, "task completed")
-			if ev := mutationAuditEvent(task.Type, "succeeded"); ev != "" {
-				w.auditor.EmitTaskEvent(ctx, ev, task.ID, correlationID, successMessage(task.Type))
-			}
-		}
 	}
 }
 

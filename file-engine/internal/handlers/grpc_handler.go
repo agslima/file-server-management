@@ -110,10 +110,13 @@ func (h *GRPCHandler) CreateFolder(ctx context.Context, req *pb.CreateFolderRequ
 	h.auditor.EmitTaskEvent(ctx, "auth.decision.allowed", "", correlationIDFromContext(ctx), "tenant access allowed")
 
 	correlationID := correlationIDFromContext(ctx)
-	requestedBy := req.RequestedBy
+	// requestedBy is a legacy field. Only verified identity may determine
+	// attribution and per-actor limits, including for direct gateway callers.
+	requestedBy := authCtx.EffectiveActorID()
 	if requestedBy == "" {
-		requestedBy = authCtx.UserID
+		return nil, status.Error(codes.Unauthenticated, msgMissingAuthContext)
 	}
+	identity := map[string]string{"actor_id": requestedBy, "tenant_id": tenantID}
 
 	parentPath := path.Dir(fullPath)
 	if parentPath == "." {
@@ -129,20 +132,20 @@ func (h *GRPCHandler) CreateFolder(ctx context.Context, req *pb.CreateFolderRequ
 
 	if !h.allowEnqueue(tenantID, requestedBy) {
 		observability.DefaultMetrics.IncRateLimitBlock("enqueue", "tenant_or_actor_rps")
-		h.auditor.EmitTaskEvent(ctx, "task.enqueue.throttled", "", correlationID, "enqueue rate limit exceeded")
+		h.auditor.EmitTaskEvent(ctx, "task.enqueue.throttled", "", correlationID, "enqueue rate limit exceeded", identity)
 		return nil, status.Error(codes.ResourceExhausted, "enqueue rate limit exceeded")
 	}
 	taskID, err := h.queue.EnqueueCreateFolder(ctx, parentPath, folderName, requestedBy, correlationID)
 	if err != nil {
 		if errors.Is(err, redisq.ErrQueueUnavailable) {
 			observability.DefaultMetrics.IncRateLimitBlock("queue", "backpressure")
-			h.auditor.EmitTaskEvent(ctx, "task.enqueue.rejected", "", correlationID, "queue unavailable")
+			h.auditor.EmitTaskEvent(ctx, "task.enqueue.rejected", "", correlationID, "queue unavailable", identity)
 			return nil, status.Error(codes.Unavailable, "queue unavailable")
 		}
 		return nil, err
 	}
-	h.auditor.EmitTaskEvent(ctx, "task.enqueued", taskID, correlationID, "create_folder queued")
-	h.auditor.EmitTaskEvent(ctx, "folder.mutation.requested", taskID, correlationID, "create_folder requested")
+	h.auditor.EmitTaskEvent(ctx, "task.enqueued", taskID, correlationID, "create_folder queued", identity)
+	h.auditor.EmitTaskEvent(ctx, "folder.mutation.requested", taskID, correlationID, "create_folder requested", identity)
 	h.log.Event("info", "create folder task queued", map[string]any{
 		"event":          "task.queued",
 		"request":        "create_folder",

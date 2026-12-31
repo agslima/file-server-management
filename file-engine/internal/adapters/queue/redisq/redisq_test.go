@@ -119,3 +119,56 @@ func TestRejectedPublicationLeavesNoStatusOrClaim(t *testing.T) {
 		t.Fatalf("unexpected keys after failed publication: %d, err=%v", n, err)
 	}
 }
+
+// Capture the published payload at the Redis command boundary.
+type capturePublication struct{ task *TaskPayload }
+
+func (h *capturePublication) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (h *capturePublication) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (h *capturePublication) ProcessHook(_ redis.ProcessHook) redis.ProcessHook {
+	return func(_ context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "llen" {
+			cmd.(*redis.IntCmd).SetVal(1)
+			return nil
+		}
+		args := cmd.Args()
+		if err := json.Unmarshal(args[6].([]byte), &h.task); err != nil {
+			return err
+		}
+		cmd.(*redis.Cmd).SetVal(h.task.ID)
+		return nil
+	}
+}
+
+func TestCreateFolderCarriesCallerIdentity(t *testing.T) {
+	for _, tc := range []struct{ parent, folder, tenant string }{
+		{"/tenants/acme/docs", "report", "acme"},
+		{"/tenants", "acme", "acme"},
+		{"tenants", "acme", "acme"},
+		{"legacy", "report", ""},
+	} {
+		t.Run(tc.parent+"/"+tc.folder, func(t *testing.T) {
+			parent := tc.parent
+			client := redis.NewClient(&redis.Options{Addr: "unused"})
+			defer func() { _ = client.Close() }()
+			hook := &capturePublication{}
+			client.AddHook(hook)
+			id, err := NewRedisQueue(client).EnqueueCreateFolder(t.Context(), parent, tc.folder, "alice", "request")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := hook.task
+			if p.ID != id || p.Type != "create_folder" || p.Params["actor_id"] != "alice" || p.Params["by"] != "alice" || p.Params["parent"] != parent {
+				t.Fatalf("incorrect published identity: %+v", p)
+			}
+			wantTenant := tc.tenant
+			if p.Params["tenant_id"] != wantTenant {
+				t.Fatalf("tenant = %q, want %q", p.Params["tenant_id"], wantTenant)
+			}
+		})
+	}
+}

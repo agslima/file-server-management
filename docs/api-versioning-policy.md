@@ -124,3 +124,7 @@ GITHUB_BASE_REF=main ./scripts/check-api-compatibility.sh
 2. Add migration guidance and replacement path.
 3. Keep deprecated behavior for at least one minor release train.
 4. Remove only when a new major API version is available and communicated.
+
+### Folder caller attribution
+
+The legacy `requestedBy` request field remains accepted but no longer overrides the verified File Engine actor. Callers should omit it. Stage/prod Laravel routes require an individual bearer credential; shared demo substitution is disabled.

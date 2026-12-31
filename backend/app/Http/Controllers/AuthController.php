@@ -1,7 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
+use App\Support\DemoIdentity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -9,6 +12,10 @@ class AuthController extends Controller
 {
     public function login(Request $request): JsonResponse
     {
+        if (! DemoIdentity::enabled()) {
+            return new JsonResponse(['message' => 'Demo login disabled'], 403);
+        }
+
         $email = (string) $request->input('email', '');
         $password = (string) $request->input('password', '');
 

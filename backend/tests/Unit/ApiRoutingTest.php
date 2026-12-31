@@ -12,14 +12,33 @@ final class ApiRoutingTest extends TestCase
 {
     private const CALLER_AUTHORIZATION = 'Bearer caller';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'services.fileengine.profile' => 'stage',
+            'services.fileengine.demo_auth' => false,
+            'services.fileengine.bearer_token' => 'service',
+        ]);
+    }
+
     public function test_api_uses_unprefixed_json_routes(): void
     {
         $this->get('/healthz')->assertOk()->assertExactJson(['status' => 'ok']);
-        $this->postJson('/login', [])->assertUnprocessable();
+        $this->postJson('/login', [])->assertForbidden();
         $this->get('/api/healthz')->assertNotFound()->assertExactJson(['message' => 'Not Found']);
         $this->get('/objects/move')->assertStatus(405);
         $this->get('/sanctum/csrf-cookie')->assertNotFound();
         $this->put('/storage/example')->assertNotFound();
+    }
+
+    public function test_demo_login_validation_requires_explicit_opt_in(): void
+    {
+        config([
+            'services.fileengine.profile' => 'test',
+            'services.fileengine.demo_auth' => true,
+        ]);
+        $this->postJson('/login', [])->assertUnprocessable();
     }
 
     public function test_raw_upload_chunk_can_exceed_post_max_size(): void
@@ -35,9 +54,15 @@ final class ApiRoutingTest extends TestCase
         Http::preventStrayRequests();
 
         $chunk = str_repeat("\x00", $limit + 1);
-        $server = ['CONTENT_TYPE' => 'application/octet-stream', 'CONTENT_LENGTH' => strlen($chunk)];
+        $server = [
+            'CONTENT_TYPE' => 'application/octet-stream',
+            'CONTENT_LENGTH' => strlen($chunk),
+            'HTTP_AUTHORIZATION' => self::CALLER_AUTHORIZATION,
+        ];
         $this->call('PUT', '/uploads/upl-1/chunk?offset=0', [], [], [], $server, $chunk)->assertAccepted();
-        Http::assertSent(fn (Request $request) => $request->url() === $url && $request->body() === $chunk);
+        Http::assertSent(fn (Request $request) => $request->url() === $url
+            && $request->body() === $chunk
+            && $request->hasHeader('Authorization', self::CALLER_AUTHORIZATION));
 
         $this->call('POST', '/uploads/initiate', [], [], [], $server, $chunk)->assertStatus(413);
         $this->call('PUT', '/uploads/upl-1/other', [], [], [], $server, $chunk)->assertStatus(413);
@@ -72,13 +97,15 @@ final class ApiRoutingTest extends TestCase
         $this->postJson('/objects/move', ['sourcePath' => '/a', 'destinationPath' => '/b'], $caller)->assertOk();
         $this->postJson('/objects/delete', ['path' => '/b'], $caller)->assertNoContent();
         $this->postJson('/objects/restore', ['path' => '/a'])->assertUnauthorized();
+        Http::assertSentCount(2);
+        $this->postJson('/objects/restore', ['path' => '/a'], $caller)->assertUnauthorized();
         $this->getJson('/tasks/example', $caller)->assertOk();
 
         Http::assertSentInOrder([
             fn (Request $r) => $r->hasHeader('Authorization', self::CALLER_AUTHORIZATION) && $r['source_path'] === '/a',
             fn (Request $r) => $r->hasHeader('Authorization', self::CALLER_AUTHORIZATION) && $r['path'] === '/b',
-            fn (Request $r) => ! $r->hasHeader('Authorization'),
-            fn (Request $r) => $r->hasHeader('Authorization', 'Bearer service'),
+            fn (Request $r) => $r->hasHeader('Authorization', self::CALLER_AUTHORIZATION),
+            fn (Request $r) => $r->hasHeader('Authorization', self::CALLER_AUTHORIZATION),
         ]);
     }
 }

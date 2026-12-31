@@ -144,3 +144,7 @@ Compatibility check command:
 ```bash
 ./scripts/check-api-compatibility.sh
 ```
+
+### Caller identity
+
+Use an individual access token for protected Laravel operations outside isolated demo mode. Omit the legacy `requestedBy` field when creating folders; the File Engine derives the effective actor from the verified token. Task ownership checks remain separate.

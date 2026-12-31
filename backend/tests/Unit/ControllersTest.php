@@ -9,6 +9,8 @@ use App\Http\Controllers\FolderController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UploadController;
 use App\Services\FileEngineService;
+use Illuminate\Config\Repository;
+use Illuminate\Container\Container;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\TestCase;
@@ -28,6 +30,7 @@ final class ControllersTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('queued', $response->getData(true)['status']);
+        self::assertSame('', $response->getData(true)['requestedBy']);
     }
 
     public function test_create_folder_validation_fails_without_required_fields(): void
@@ -86,20 +89,28 @@ final class ControllersTest extends TestCase
 
     public function test_upload_completion_preserves_pending_cleanup(): void
     {
-        $http = new HttpFactory;
-        $payload = [
-            'upload_id' => 'upl-1',
-            'status' => 'published_cleanup_pending',
-            'operation_id' => 'upl_1',
-            'scan_status' => 'clean',
-        ];
-        $http->fake(['*' => $http->response($payload, 202)]);
-        $engine = new FileEngineService($http, 'http://example.test/v1', 'http://example.test', '');
-        $request = Request::create('/uploads/upl-1/complete', 'POST');
-        $response = (new UploadController($engine))->complete($request, 'upl-1');
+        $previous = Container::getInstance();
+        $app = new Container;
+        $app->instance('config', new Repository(['services' => ['fileengine' => ['profile' => 'prod']]]));
+        Container::setInstance($app);
+        try {
+            $http = new HttpFactory;
+            $payload = [
+                'upload_id' => 'upl-1',
+                'status' => 'published_cleanup_pending',
+                'operation_id' => 'upl_1',
+                'scan_status' => 'clean',
+            ];
+            $http->fake(['*' => $http->response($payload, 202)]);
+            $engine = new FileEngineService($http, 'https://example.test/v1', 'https://example.test', '');
+            $request = Request::create('/uploads/upl-1/complete', 'POST');
+            $response = (new UploadController($engine))->complete($request, 'upl-1');
 
-        self::assertSame(202, $response->getStatusCode());
-        self::assertSame($payload, $response->getData(true));
+            self::assertSame(202, $response->getStatusCode());
+            self::assertSame($payload, $response->getData(true));
+        } finally {
+            Container::setInstance($previous);
+        }
     }
 
     public function test_get_task_endpoint_returns_task_status(): void
@@ -114,11 +125,21 @@ final class ControllersTest extends TestCase
 
     public function test_auth_login_returns_token(): void
     {
-        $controller = new AuthController;
-        $response = $controller->login(Request::create('/login', 'POST', [
-            'email' => 'owner@example.com',
-            'password' => 'secret',
-        ]));
+        $previous = Container::getInstance();
+        $app = new Container;
+        Container::setInstance($app);
+        try {
+            $app->instance('config', new Repository(['services' => ['fileengine' => [
+                'profile' => 'dev', 'demo_auth' => true,
+            ]]]));
+            $controller = new AuthController;
+            $response = $controller->login(Request::create('/login', 'POST', [
+                'email' => 'owner@example.com',
+                'password' => 'secret',
+            ]));
+        } finally {
+            Container::setInstance($previous);
+        }
 
         self::assertSame(200, $response->getStatusCode());
         $payload = $response->getData(true);
