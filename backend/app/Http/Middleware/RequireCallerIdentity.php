@@ -16,7 +16,7 @@ final class RequireCallerIdentity
     {
         if (! DemoIdentity::enabled()) {
             $headers = $request->headers->all('authorization');
-            $header = count($headers) === 1 ? $headers[0] : '';
+            $header = count($headers) === 1 ? trim($headers[0]) : '';
             if (! preg_match('/^Bearer ([^\s,]+)$/iD', $header, $matches)) {
                 return new JsonResponse(['message' => 'Bearer credential required'], 401);
             }

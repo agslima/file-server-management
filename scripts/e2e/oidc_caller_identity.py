@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import subprocess
 import time
 import urllib.error
@@ -45,13 +46,9 @@ def fetch(url, data=None, token=None, correlation=None, method=None):
         headers["Authorization"] = "Bearer " + token
     if correlation is not None:
         headers["X-Request-Id"] = correlation
-    req = urllib.request.Request(
-        url, data, headers, method=method
-    )  # noqa: S310 - scheme validated above
+    req = urllib.request.Request(url, data, headers, method=method)  # noqa: S310 - scheme validated above
     try:
-        with urllib.request.urlopen(
-            req, timeout=30
-        ) as reply:  # noqa: S310 - scheme validated above
+        with urllib.request.urlopen(req, timeout=30) as reply:  # noqa: S310 - scheme validated above
             return reply.status, json.load(reply)
     except urllib.error.HTTPError as err:
         return err.code, json.load(err)
@@ -118,7 +115,14 @@ def check_tls_upload_chunks(backend, access):
             token=access,
         )
         require(status == 200, "TLS upload initiation failed")
-        chunk_url = backend + "/uploads/" + body["upload_id"] + "/chunk?offset=0"
+        upload_id = body.get("upload_id")
+        # Match the engine's newResumableSessionID before using response data in a URL.
+        require(
+            isinstance(upload_id, str)
+            and re.fullmatch(r"upl_[0-9a-f]{32}", upload_id) is not None,
+            "TLS upload initiation returned an invalid upload_id",
+        )
+        chunk_url = backend + "/uploads/" + upload_id + "/chunk?offset=0"
         chunk = b"\0" * (size_mib * 1024 * 1024)
         status, body = fetch(chunk_url, chunk, token=access, method="PUT")
         require(

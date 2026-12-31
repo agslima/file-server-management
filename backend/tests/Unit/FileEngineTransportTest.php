@@ -21,8 +21,12 @@ final class FileEngineTransportTest extends TestCase
                 foreach (['http', 'https'] as $scheme) {
                     $allowed = $scheme === 'https' || in_array($profile, ['dev', 'test'], true);
                     try {
-                        new FileEngineClient(new Factory, $scheme.'://engine.internal/v1');
+                        $factory = new Factory;
+                        $factory->fake(['*' => $factory->response([], 200)]);
+                        $client = new FileEngineClient($factory, $scheme.'://engine.internal/v1');
                         self::assertTrue($allowed, 'Insecure upstream accepted for '.$profile);
+                        self::assertSame(200, $client->get('/tasks/id')->status());
+                        $factory->assertSentCount(1);
                     } catch (InvalidArgumentException $exception) {
                         self::assertFalse($allowed, $exception->getMessage());
                     }
@@ -48,6 +52,7 @@ final class FileEngineTransportTest extends TestCase
                 self::assertFalse($options['allow_redirects']);
                 self::assertSame('Bearer caller', $request->header('Authorization')[0]);
 
+                // Intentional mocked HTTPS-to-HTTP downgrade; the redirect must not be followed.
                 return $factory->response([], 302, ['Location' => 'http://other.internal']);
             });
             $response = (new FileEngineClient($factory, 'https://engine.internal/v1', 'caller'))->get('/tasks/id');
