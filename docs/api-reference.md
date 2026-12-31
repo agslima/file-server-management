@@ -98,7 +98,9 @@ return the same gRPC `NOT_FOUND` / HTTP 404 response without task details.
 Membership lookup failure also denies access. The Laravel proxy preserves the
 engine response in caller-bound profiles. See [CL-090](capability-ledger.md)
 for verification status. Old task records are not backfilled; mixed old/new
-worker deployments can discard ownership and must be avoided. Drain old API\ninstances before relying on the new authorization boundary; an old API would\nnot enforce it. Rollback must not re-expose unprotected task polling.
+worker deployments can discard ownership and must be avoided. Drain old API
+instances before relying on the new authorization boundary; an old API would
+not enforce it. Rollback must not re-expose unprotected task polling.
 
 **Response:**
 
