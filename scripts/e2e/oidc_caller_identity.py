@@ -327,8 +327,13 @@ AND metadata->>'actor_id' = :'subject' AND metadata->>'tenant_id' = 'acme';
         check_task_status(task_id, callers[bob if subject == alice else alice])
     # An already-issued valid token must not retain access after membership loss.
     sql(
-        """DELETE FROM user_tenants WHERE user_id = :'subject' AND tenant_id = 'acme';
-INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'beta') ON CONFLICT DO NOTHING;
+        """BEGIN;
+INSERT INTO tenants (id, name) VALUES ('e2e-task-foreign', 'E2E Task Foreign')
+ON CONFLICT (id) DO NOTHING;
+DELETE FROM user_tenants WHERE user_id = :'subject' AND tenant_id = 'acme';
+INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'e2e-task-foreign')
+ON CONFLICT DO NOTHING;
+COMMIT;
 """,
         subject=bob,
     )
@@ -337,8 +342,10 @@ INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'beta') ON CON
             check_task_status(task_id, second)
     finally:
         sql(
-            """DELETE FROM user_tenants WHERE user_id = :'subject' AND tenant_id = 'beta';
+            """BEGIN;
+DELETE FROM user_tenants WHERE user_id = :'subject' AND tenant_id = 'e2e-task-foreign';
 INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'acme') ON CONFLICT DO NOTHING;
+COMMIT;
 """,
             subject=bob,
         )
