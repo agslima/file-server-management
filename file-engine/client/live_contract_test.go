@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,12 +15,13 @@ import (
 	"testing"
 	"time"
 
-	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
 // Run only against the disposable OIDC Compose profile, never a deployed service.
@@ -62,21 +64,39 @@ func TestLiveSDKContract(t *testing.T) {
 	}
 
 	ready, err := h.Readyz(ctx)
-	if err != nil || !ready.Ready {
-		t.Fatalf("readiness: %v", err)
+	if err != nil {
+		t.Fatalf("readiness request failed: %v", err)
+	}
+	if !ready.Ready {
+		t.Fatal("readiness response reported ready=false")
 	}
 	const parent = "/tenants/acme/projects"
 	const folder = parent + "/e23-sdk-contract"
 	task, err := c.CreateFolder(auth, &pb.CreateFolderRequest{
 		ParentPath: parent, FolderName: "e23-sdk-contract", RequestedBy: "forged-sdk-actor",
 	})
-	if err != nil || task.GetTaskId() == "" || task.GetStatus() != "queued" {
-		t.Fatalf("CreateFolder contract: status=%v error=%v", task.GetStatus(), err)
+	if err != nil {
+		t.Fatalf("CreateFolder request failed: %v", err)
+	}
+	if task == nil {
+		t.Fatal("CreateFolder returned a nil response")
+	}
+	if task.GetTaskId() == "" {
+		t.Fatal("CreateFolder returned an empty task ID")
+	}
+	if task.GetStatus() != "queued" {
+		t.Fatalf("CreateFolder status=%q, want queued", task.GetStatus())
 	}
 	for {
 		result, err := c.GetTaskStatus(auth, &pb.TaskStatusRequest{TaskId: task.GetTaskId()})
-		if err != nil || result.GetTaskId() != task.GetTaskId() {
-			t.Fatalf("GetTaskStatus contract: %v", err)
+		if err != nil {
+			t.Fatalf("GetTaskStatus request failed: %v", err)
+		}
+		if result == nil {
+			t.Fatal("GetTaskStatus returned a nil response")
+		}
+		if result.GetTaskId() != task.GetTaskId() {
+			t.Fatalf("GetTaskStatus task ID=%q, want %q", result.GetTaskId(), task.GetTaskId())
 		}
 		if result.GetStatus() == "success" && result.GetProgress() == 100 {
 			break
@@ -100,8 +120,11 @@ func TestLiveSDKContract(t *testing.T) {
 		LegacyTaskID string `json:"task_id"`
 		Status       string `json:"status"`
 	}
-	if err := json.Unmarshal(gateway, &gatewayTask); err != nil || (gatewayTask.TaskID != task.GetTaskId() && gatewayTask.LegacyTaskID != task.GetTaskId()) || gatewayTask.Status != "success" {
-		t.Fatalf("gateway task contract: %v", err)
+	if err := json.Unmarshal(gateway, &gatewayTask); err != nil {
+		t.Fatalf("decode gateway task response: %v", err)
+	}
+	if (gatewayTask.TaskID != task.GetTaskId() && gatewayTask.LegacyTaskID != task.GetTaskId()) || gatewayTask.Status != "success" {
+		t.Fatalf("gateway task response=%+v, want task ID %q and status success", gatewayTask, task.GetTaskId())
 	}
 	contractHTTP(t, ctx, token, http.MethodGet, "/v1/tasks/e23-unknown", "", nil, http.StatusNotFound)
 	contractHTTP(t, ctx, token, http.MethodPost, taskPath, "", nil, http.StatusMethodNotAllowed)
@@ -111,8 +134,14 @@ func TestLiveSDKContract(t *testing.T) {
 	path := folder + "/grpc.txt"
 	payload := []byte("E2.3 SDK contract")
 	upload, err := c.client.UploadObject(metadata.AppendToOutgoingContext(auth, "x-idempotency-key", "e23-grpc"), &pb.UploadObjectRequest{Path: path, Content: payload})
-	if err != nil || !upload.GetSuccess() {
-		t.Fatalf("UploadObject: %v", err)
+	if err != nil {
+		t.Fatalf("UploadObject request failed: %v", err)
+	}
+	if upload == nil {
+		t.Fatal("UploadObject returned a nil response")
+	}
+	if !upload.GetSuccess() {
+		t.Fatal("UploadObject returned success=false")
 	}
 	list, err := c.client.ListObjects(auth, &pb.ListObjectsRequest{Prefix: folder})
 	if err != nil {
@@ -134,7 +163,7 @@ func TestLiveSDKContract(t *testing.T) {
 	var downloaded bytes.Buffer
 	for {
 		chunk, err := stream.Recv()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -166,8 +195,12 @@ func TestLiveSDKContract(t *testing.T) {
 	for range 2 {
 		body := contractHTTP(t, ctx, token, http.MethodPost, "/v1/uploads:initiate", "e23-init", initBody, http.StatusOK)
 		var got UploadInitiateResponse
-		if err := json.Unmarshal(body, &got); err != nil || got.UploadID == "" || got.TargetPath != nativePath || got.StagingToken != got.UploadID || got.UploadURL != "/v1/uploads/"+got.UploadID+":chunk" {
-			t.Fatalf("initiate response: %v", err)
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("decode initiation response: %v", err)
+		}
+		if got.UploadID == "" || got.TargetPath != nativePath || got.StagingToken != got.UploadID || got.UploadURL != "/v1/uploads/"+got.UploadID+":chunk" {
+			t.Fatalf("initiation response: upload ID=%q, target path=%q (want %q), staging token matches upload ID=%t, upload URL=%q (want %q)",
+				got.UploadID, got.TargetPath, nativePath, got.StagingToken == got.UploadID, got.UploadURL, "/v1/uploads/"+got.UploadID+":chunk")
 		}
 		if session.UploadID != "" && session.UploadID != got.UploadID {
 			t.Fatal("keyed initiation allocated a second session")
@@ -220,8 +253,11 @@ func TestLiveSDKContract(t *testing.T) {
 	for range 2 {
 		body := contractHTTP(t, ctx, token, http.MethodPost, completePath, "e23-complete", nil, http.StatusOK)
 		var got UploadCompleteResponse
-		if err := json.Unmarshal(body, &got); err != nil || got.Status != "completed" || got.ScanStatus != "clean" || got.Path != nativePath || got.UploadID != session.UploadID || got.Checksum == "" {
-			t.Fatalf("completion contract: %v", err)
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("decode completion response: %v", err)
+		}
+		if got.Status != "completed" || got.ScanStatus != "clean" || got.Path != nativePath || got.UploadID != session.UploadID || got.Checksum == "" {
+			t.Fatalf("completion response=%+v, want status completed, scan status clean, path %q, upload ID %q and nonempty checksum", got, nativePath, session.UploadID)
 		}
 		if checksum != "" && checksum != got.Checksum {
 			t.Fatal("keyed completion changed checksum")
@@ -233,15 +269,21 @@ func TestLiveSDKContract(t *testing.T) {
 	}
 	// Thin helpers do not carry keys; invoke once only.
 	thin, err := h.InitiateUpload(ctx, folder+"/thin.txt")
-	if err != nil || thin.UploadID == "" {
-		t.Fatalf("thin initiation: %v", err)
+	if err != nil {
+		t.Fatalf("thin initiation request failed: %v", err)
+	}
+	if thin.UploadID == "" {
+		t.Fatal("thin initiation returned an empty upload ID")
 	}
 	if err := h.UploadChunk(ctx, thin.UploadID, 0, payload); err != nil {
 		t.Fatal(err)
 	}
 	completed, err := h.CompleteUpload(ctx, thin.UploadID)
-	if err != nil || completed.Status != "completed" || completed.UploadID != thin.UploadID {
-		t.Fatalf("thin completion: %v", err)
+	if err != nil {
+		t.Fatalf("thin completion request failed: %v", err)
+	}
+	if completed.Status != "completed" || completed.UploadID != thin.UploadID {
+		t.Fatalf("thin completion response=%+v, want status completed and upload ID %q", completed, thin.UploadID)
 	}
 	t.Log("SDK_CONTRACT_OK: supported RPCs, stub/auth matrix, gateway and native lifecycle")
 }

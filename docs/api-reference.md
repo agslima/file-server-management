@@ -33,8 +33,8 @@ See the [maturity matrix](route-maturity-matrix.md) for validation status.
 | `ListObjects` | gRPC unary only | Items with best-effort metadata |
 | `UploadObject` | gRPC unary only | Publication success bit; see cleanup trailers below |
 | `DownloadObject` | gRPC server-streaming only | Byte chunks; check final stream status |
-| `InitiateUpload` | Not implemented | gRPC Unimplemented after existing authentication/root write permission checks; no session returned |
-| `CompleteUpload` | Not implemented | gRPC Unimplemented after existing authentication/root write permission checks; no publication or task returned |
+| `InitiateUpload` | Not implemented | gRPC Unimplemented after authentication and write permission checks against the normalized `target_path`; target-specific ACLs may return PermissionDenied before the stub; no session returned |
+| `CompleteUpload` | Not implemented | gRPC Unimplemented after authentication and write permission checks against `/`; no publication or task returned |
 | `GetTask` | Not implemented | gRPC Unimplemented after existing authentication/root read permission checks; no details returned |
 
 Missing or invalid credentials are rejected before reaching the stubs; an
@@ -123,7 +123,7 @@ not enforce it. Rollback must not re-expose unprotected task polling.
   "taskId": "tsk_01HRXKAF...",
   "status": "running",
   "progress": 0,
-  "message": "Folder creation scheduled"
+  "message": "task is running"
 }
 ```
 

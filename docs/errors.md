@@ -9,7 +9,7 @@ A retryable error does not make a mutation safe to repeat. See
 ## HTTP status codes
 
 | HTTP Code | Meaning | Typical causes |
-|---:|---|---|
+| ---: | --- | --- |
 | 200 | OK | Gateway enqueue/poll, native upload initiation or completed publication |
 | 201 | Created | Native direct upload published |
 | 202 | Accepted | Chunk accepted, or upload published with cleanup pending (inspect status) |
@@ -32,7 +32,7 @@ The HTTP column is the conventional gateway mapping, not a promise of an HTTP
 route for every RPC or that native handlers share these mappings.
 
 | gRPC Code | HTTP | Meaning |
-|---|---:|---|
+| --- | ---: | --- |
 | Unauthenticated | 401 | Missing/invalid auth |
 | PermissionDenied | 403 | Access denied |
 | InvalidArgument | 400 | Validation error |
