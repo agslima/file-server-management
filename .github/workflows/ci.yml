@@ -586,6 +586,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go for live SDK contract
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+          cache-dependency-path: file-engine/go.sum
       - name: Run OIDC docker-compose E2E (bounded)
         env:
           COMPOSE_PROJECT_NAME: oidc-${{ github.run_id }}-${{ github.run_attempt }}

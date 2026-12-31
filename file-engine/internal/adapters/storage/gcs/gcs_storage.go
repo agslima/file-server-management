@@ -149,5 +149,9 @@ func (g *GCSStorage) List(ctx context.Context, prefix string) ([]istorage.Object
 
 func (g *GCSStorage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
 	key := g.key(path)
-	return g.client.Bucket(g.bucket).Object(key).NewReader(ctx)
+	r, err := g.client.Bucket(g.bucket).Object(key).NewReader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }

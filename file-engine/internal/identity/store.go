@@ -6,15 +6,30 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Store struct {
-	pool *pgxpool.Pool
+type identityDB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
-func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
-func (s *Store) Ready() bool             { return s != nil && s.pool != nil }
+type Store struct {
+	pool identityDB
+}
+
+func NewStore(pool *pgxpool.Pool) *Store {
+	s := &Store{}
+	// Keep a nil concrete pool from becoming a non-nil interface.
+	if pool != nil {
+		s.pool = pool
+	}
+	return s
+}
+
+func (s *Store) Ready() bool { return s != nil && s.pool != nil }
 
 func (s *Store) CreateTenant(ctx context.Context, id, name string) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO tenants (id, name) VALUES ($1,$2) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`, id, name)

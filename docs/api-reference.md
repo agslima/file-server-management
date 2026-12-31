@@ -2,8 +2,8 @@
 
 ## Overview
 
-The File Engine exposes a **gRPC-first** API (source of truth). HTTP/JSON via gRPC-Gateway is baseline for `CreateFolder`, `GetTaskStatus`, and the upload lifecycle routes (`Initiate -> Upload chunk -> Complete`).
-Create-folder and async mutation flows return a **Task ID** you can poll. The upload lifecycle is session-based (`upload_id`) with deterministic complete/idempotency semantics.
+The File Engine exposes a gRPC API and native HTTP routes. Only `CreateFolder` and `GetTaskStatus` have gRPC-Gateway bindings. Resumable uploads are a separate native HTTP contract, not bindings of the similarly named proto RPCs.
+Create-folder returns a **Task ID** you can poll. Uploads use an `upload_id` or direct publication; object move, delete and restore are synchronous admin HTTP operations, not task-polling contracts.
 
 Route maturity and claim mapping: [`docs/route-maturity-matrix.md`](route-maturity-matrix.md).
 
@@ -18,17 +18,30 @@ Route maturity and claim mapping: [`docs/route-maturity-matrix.md`](route-maturi
 - Client → API: gRPC or HTTP/JSON
 - API → Redis: enqueue tasks
 - Worker → Storage backend: execute filesystem/object operations
-- Postgres (optional): persist ACL rules (and task status if enabled)
+- Postgres (optional): persist ACL rules and identity mappings; task status is stored in Redis
 
-## Baseline support (validated)
+## Supported operation discovery
 
-- `CreateFolder` (gRPC + HTTP/JSON) → async task enqueued
-- `GetTaskStatus` (gRPC + HTTP/JSON) → task status polling
-- `ListObjects` (gRPC-only) → list results + size/timestamps/ownership metadata
-- `DownloadObject` (gRPC streaming) → read path with tenant + ACL/RBAC final gate
-- `InitiateUpload` (`POST /v1/uploads:initiate`) → resumable session start (`upload_id`, `upload_url`)
-- `Upload chunk` (`PUT /v1/uploads/{uploadId}:chunk`) → append bytes at explicit offset
-- `CompleteUpload` (`POST /v1/uploads/{uploadId}:complete`) → deterministic clean/dirty completion with idempotent replay support
+The proto descriptor is a wire inventory, not a feature advertisement. The
+following classification applies to the current File Engine implementation.
+See the [maturity matrix](route-maturity-matrix.md) for validation status.
+
+| RPC | Supported transport | Successful response |
+| --- | --- | --- |
+| `CreateFolder` | gRPC unary; gateway POST /v1/folders | Queued task ID (HTTP 200, not completed mutation) |
+| `GetTaskStatus` | gRPC unary; gateway GET /v1/tasks/{task_id} | Owner-visible task state (HTTP 200) |
+| `ListObjects` | gRPC unary only | Items with best-effort metadata |
+| `UploadObject` | gRPC unary only | Publication success bit; see cleanup trailers below |
+| `DownloadObject` | gRPC server-streaming only | Byte chunks; check final stream status |
+| `InitiateUpload` | Not implemented | gRPC Unimplemented after authentication and write permission checks against the normalized `target_path`; target-specific ACLs may return PermissionDenied before the stub; no session returned |
+| `CompleteUpload` | Not implemented | gRPC Unimplemented after authentication and write permission checks against `/`; no publication or task returned |
+| `GetTask` | Not implemented | gRPC Unimplemented after existing authentication/root read permission checks; no details returned |
+
+Missing or invalid credentials are rejected before reaching the stubs; an
+unauthorized caller can receive PermissionDenied instead of Unimplemented.
+The three stubs have no gateway binding. Do not use them as feature probes
+with retry loops or treat a generated SDK method as a supported operation.
+Use native HTTP for resumable upload and GetTaskStatus for polling.
 
 ## Base URLs
 
@@ -42,7 +55,9 @@ Route maturity and claim mapping: [`docs/route-maturity-matrix.md`](route-maturi
 
 ## Authentication
 
-All endpoints require:
+Protected operations require the following bearer header (or gRPC metadata).
+The File Engine's health, readiness and metrics probes are public; restrict
+network exposure operationally:
 
 ```bash
 Authorization: Bearer <JWT>
@@ -71,8 +86,7 @@ curl -X POST http://<host>:8080/v1/folders \
   -H "Content-Type: application/json" \
   -d '{
     "parentPath": "/tenants/123/projects/alpha",
-    "folderName": "reports",
-    "requestedBy": "user-42"
+    "folderName": "reports"
   }'
 ```
 
@@ -108,10 +122,12 @@ not enforce it. Rollback must not re-expose unprotected task polling.
 {
   "taskId": "tsk_01HRXKAF...",
   "status": "running",
-  "progress": 35,
-  "message": "Moving object to final destination"
+  "progress": 0,
+  "message": "task is running"
 }
 ```
+
+Progress is a coarse flag (0 for queued/running, 100 for terminal status), not a byte or time estimate.
 
 ### 3) ListObjects
 
@@ -170,15 +186,28 @@ Notes:
 
 For baseline vs target-state route maturity with claim IDs, see [`docs/route-maturity-matrix.md`](route-maturity-matrix.md).
 
-Baseline routes:
+| Method and path | Dispatch | Success |
+| --- | --- | --- |
+| POST /v1/folders | Gateway | 200, queued task |
+| GET /v1/tasks/{taskId} | Gateway | 200, owner-visible status |
+| POST /v1/objects:upload?path=... | Native HTTP, raw bytes | 201 or 202 |
+| GET /v1/objects:download?path=... | Native HTTP, raw bytes | 200 (check complete body) |
+| POST /v1/uploads:initiate | Native HTTP, JSON path | 200, session fields |
+| PUT /v1/uploads/{uploadId}:chunk?offset=... | Native HTTP, raw bytes | 202, no body |
+| POST /v1/uploads/{uploadId}:complete | Native HTTP | 200 or 202 |
+| GET /healthz | Native public probe | 200 |
+| GET /readyz | Native public probe | 200 or 503 |
+| GET /metrics | Native public probe | 200 |
 
-- `POST /v1/folders` → `CreateFolder`
-- `GET /v1/tasks/{taskId}` → `GetTaskStatus`
-- `POST /v1/uploads:initiate` → `InitiateUpload`
-- `PUT /v1/uploads/{uploadId}:chunk` → Upload chunk
-- `POST /v1/uploads/{uploadId}:complete` → `CompleteUpload`
-- `GET /healthz` → health probe
-- `GET /readyz` → dependency readiness probe
+Native routes are not protobuf transcoding. In particular, native upload JSON
+uses snake_case response fields; gateway JSON uses protobuf JSON fields.
+The registered legacy path `POST /v1/uploads/complete` is **not a supported
+completion alias**: the current handler interprets `complete` as a session ID,
+not the JSON body field `uploadId`. Use the canonical ID-in-path route; a 404
+from the legacy route does not establish upload failure or publication.
+Admin/control-plane routes are classified separately in the
+[authorization inventory](api_storage_authz.md#authorization-inventory-cl-083).
+See [client retry rules](client-sdks.md) and [status semantics](errors.md).
 
 ## Upload publication and staging cleanup
 
@@ -278,4 +307,4 @@ See `docs/errors.md`.
 
 ## Caller identity for folder creation
 
-The legacy `requestedBy` field is accepted for wire compatibility and ignored for authorization, queue attribution, audit identity and throttling. The File Engine obtains the actor from the validated access token. Laravel forwards that token unchanged outside explicitly enabled dev/test demo mode. `/login` is disabled in stage/prod. Task polling ownership is not covered by this change.
+The legacy `requestedBy` field is accepted for wire compatibility and ignored for authorization, queue attribution, audit identity and throttling. The File Engine obtains the actor from the validated access token. Laravel forwards that token unchanged outside explicitly enabled dev/test demo mode. `/login` is disabled in stage/prod. Task polling independently enforces persisted ownership and current tenant membership (see GetTaskStatus above).
