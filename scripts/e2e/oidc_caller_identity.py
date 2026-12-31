@@ -24,27 +24,34 @@ COMPOSE = [
 ]
 
 
-def run(*args, sql=None):
+def run(*args, stdin=None):
     # Audited: fixed Docker Compose command, fixture-controlled arguments, no shell.
     return subprocess.check_output(  # noqa: S603
-        [*COMPOSE, *args], input=sql, text=True, timeout=90
+        [*COMPOSE, *args], input=stdin, text=True, timeout=90
     ).strip()
 
 
-def fetch(url, data=None, token=None, correlation=None):
+def fetch(url, data=None, token=None, correlation=None, method=None):
     if urllib.parse.urlsplit(url).scheme not in {"http", "https"}:
         raise ValueError("Only HTTP(S) URLs are permitted")
     headers = {}
     if data is not None:
-        headers["Content-Type"] = "application/json"
-        data = json.dumps(data).encode()
+        if isinstance(data, bytes):
+            headers["Content-Type"] = "application/octet-stream"
+        else:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(data).encode()
     if token is not None:
         headers["Authorization"] = "Bearer " + token
     if correlation is not None:
         headers["X-Request-Id"] = correlation
-    req = urllib.request.Request(url, data, headers)  # noqa: S310 - scheme validated above
+    req = urllib.request.Request(
+        url, data, headers, method=method
+    )  # noqa: S310 - scheme validated above
     try:
-        with urllib.request.urlopen(req, timeout=30) as reply:  # noqa: S310 - scheme validated above
+        with urllib.request.urlopen(
+            req, timeout=30
+        ) as reply:  # noqa: S310 - scheme validated above
             return reply.status, json.load(reply)
     except urllib.error.HTTPError as err:
         return err.code, json.load(err)
@@ -94,13 +101,63 @@ def sql(query, **variables):
         "-v",
         "ON_ERROR_STOP=1",
         *opts,
-        sql=query,
+        stdin=query,
     )
 
 
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+def check_tls_upload_chunks(backend, access):
+    for size_mib in (2, 20):
+        status, body = fetch(
+            backend + "/uploads/initiate",
+            {"path": f"/tenants/acme/projects/tls-chunk-{size_mib}.bin"},
+            token=access,
+        )
+        require(status == 200, "TLS upload initiation failed")
+        chunk_url = backend + "/uploads/" + body["upload_id"] + "/chunk?offset=0"
+        chunk = b"\0" * (size_mib * 1024 * 1024)
+        status, body = fetch(chunk_url, chunk, token=access, method="PUT")
+        require(
+            status == 202, f"{size_mib} MiB TLS chunk returned HTTP {status}: {body}"
+        )
+
+    # curl can capture an early 413 while the server closes the oversized body.
+    # The second request bypasses Laravel to check the proxy's own limit.
+    for endpoint, layer in (
+        ("http://127.0.0.1:8081/uploads/size-probe/chunk", "Laravel"),
+        ("https://file-engine.internal:8443/v1/uploads/size-probe:chunk", "TLS proxy"),
+    ):
+        status = run(
+            "exec",
+            "-T",
+            "backend",
+            "curl",
+            "--noproxy",
+            "*",
+            "--cacert",
+            "/etc/file-engine/ca.pem",
+            "--silent",
+            "--show-error",
+            "--output",
+            "/dev/null",
+            "--write-out",
+            "%{http_code}",
+            "--request",
+            "PUT",
+            "--data-binary",
+            "@-",
+            endpoint,
+            stdin="x" * (20 * 1024 * 1024 + 1),
+        )
+        require(
+            status == "413",
+            f"{layer} accepted a chunk larger than 20 MiB: HTTP {status}",
+        )
+    print("TLS_UPLOAD_CHUNKS_OK accepted_mib=2,20 oversized_status=413")
 
 
 def wrong_token(subject, issuer, audience):
@@ -147,7 +204,8 @@ INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'acme') ON CON
         "stage demo login accepted",
     )
     require(
-        fetch(backend + FOLDERS_PATH, payload)[0] == 401, "stage shared fallback accepted"
+        fetch(backend + FOLDERS_PATH, payload)[0] == 401,
+        "stage shared fallback accepted",
     )
     shared = run("exec", "-T", "backend", "printenv", "FILE_ENGINE_BEARER_TOKEN")
     require(
@@ -211,6 +269,7 @@ AND metadata->>'actor_id' = :'subject' AND metadata->>'tenant_id' = 'acme';
         if pending:
             time.sleep(1)
     require(not pending, "enqueue/worker audit identity missing")
+    check_tls_upload_chunks(backend, first)
     print(
         "E2_IDENTITY_OK principals=2 queue=2 audit=2 rejected_shared_and_invalid_tokens=4"
     )

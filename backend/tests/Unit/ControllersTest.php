@@ -89,10 +89,10 @@ final class ControllersTest extends TestCase
 
     public function test_upload_completion_preserves_pending_cleanup(): void
     {
-        $previous = \Illuminate\Container\Container::getInstance();
-        $app = new \Illuminate\Container\Container();
-        $app->instance('config', new \Illuminate\Config\Repository(['services' => ['fileengine' => ['profile' => 'prod']]]));
-        \Illuminate\Container\Container::setInstance($app);
+        $previous = Container::getInstance();
+        $app = new Container;
+        $app->instance('config', new Repository(['services' => ['fileengine' => ['profile' => 'prod']]]));
+        Container::setInstance($app);
         try {
             $http = new HttpFactory;
             $payload = [
@@ -109,7 +109,7 @@ final class ControllersTest extends TestCase
             self::assertSame(202, $response->getStatusCode());
             self::assertSame($payload, $response->getData(true));
         } finally {
-            \Illuminate\Container\Container::setInstance($previous);
+            Container::setInstance($previous);
         }
     }
 

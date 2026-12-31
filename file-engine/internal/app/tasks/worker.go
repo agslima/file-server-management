@@ -130,6 +130,10 @@ func (w *Worker) Start(ctx context.Context) {
 }
 
 func (w *Worker) processTask(ctx context.Context, task *redisq.TaskPayload) {
+	if task == nil {
+		w.log.Event("warn", "worker received nil task payload", map[string]any{"event": "task.invalid_payload"})
+		return
+	}
 	correlationID := task.Params["correlation_id"]
 	if correlationID == "" {
 		correlationID = task.Params["request_id"]

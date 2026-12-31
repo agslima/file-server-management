@@ -46,16 +46,20 @@ def token(secret, actor, roles):
     def encode(value):
         return b64(json.dumps(value, separators=(",", ":")).encode())
 
-    unsigned = b".".join([
-        encode({"alg": "HS256", "typ": "JWT"}),
-        encode({
-            "sub": actor,
-            "roles": roles,
-            "iss": "http://localhost:8082/realms/file-engine",
-            "aud": ["file-engine-dev"],
-            "exp": int(time.time()) + 600,
-        }),
-    ])
+    unsigned = b".".join(
+        [
+            encode({"alg": "HS256", "typ": "JWT"}),
+            encode(
+                {
+                    "sub": actor,
+                    "roles": roles,
+                    "iss": "http://localhost:8082/realms/file-engine",
+                    "aud": ["file-engine-dev"],
+                    "exp": int(time.time()) + 600,
+                }
+            ),
+        ]
+    )
     signature = b64(hmac.new(secret.encode(), unsigned, hashlib.sha256).digest())
     return (unsigned + b"." + signature).decode()
 
@@ -72,7 +76,9 @@ def request(path, payload=None, bearer=None, request_id=None):
         data = json.dumps(payload).encode()
         headers["Content-Type"] = "application/json"
     # The fixed HTTP base cannot be overridden by path; HTTP disables redirects.
-    req = urllib.request.Request(BACKEND + path, data=data, headers=headers)  # noqa: S310
+    req = urllib.request.Request(
+        BACKEND + path, data=data, headers=headers
+    )  # noqa: S310
     try:
         with HTTP.open(req, timeout=10) as response:
             status, raw = response.status, response.read()
@@ -111,16 +117,30 @@ def seed_memberships(compose, memberships):
                 f"INSERT INTO user_tenants (user_id, tenant_id) VALUES ('{actor}', '{tenant}');"  # noqa: S608
             )
     statements.append("COMMIT;")
-    compose("exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1",
-            "-U", "fileengine", "-d", "fileengine", input="\n".join(statements))
+    compose(
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "fileengine",
+        "-d",
+        "fileengine",
+        input="\n".join(statements),
+    )
 
 
 def run_cases(compose, fixture, secret):
     cases = fixture["cases"]
     require(fixture["schema_version"] == 1, "invalid contract schema")
-    require(len(cases) == 3 and {case["id"] for case in cases} ==
-            {"acme-to-beta", "beta-to-acme", "viewer-write"},
-            "missing or duplicated denial case")
+    require(
+        len(cases) == 3
+        and {case["id"] for case in cases}
+        == {"acme-to-beta", "beta-to-acme", "viewer-write"},
+        "missing or duplicated denial case",
+    )
     nonce = secrets.token_hex(6)
 
     def payload(parent, name, by):
@@ -142,11 +162,18 @@ def run_cases(compose, fixture, secret):
         bearer = token(secret, case["actor"], case["roles"])
         storage_check(parent, name, exists=False)
         status, body = request(
-            FOLDERS_PATH, payload(parent, name, case["requested_by"]),
-            bearer=bearer, request_id=case["request_id"],
+            FOLDERS_PATH,
+            payload(parent, name, case["requested_by"]),
+            bearer=bearer,
+            request_id=case["request_id"],
         )
-        require(status == 403 and status == case["expected_status"], f"{case['id']}: HTTP {status}")
-        require(body == case["expected_body"], f"{case['id']}: denial envelope mismatch")
+        require(
+            status == 403 and status == case["expected_status"],
+            f"{case['id']}: HTTP {status}",
+        )
+        require(
+            body == case["expected_body"], f"{case['id']}: denial envelope mismatch"
+        )
         denied.append((parent, name))
         print(f"PASS {case['id']}: HTTP 403 with exact denial contract", flush=True)
 
@@ -156,8 +183,13 @@ def run_cases(compose, fixture, secret):
         name = label + "-" + nonce
         parent = "/tenants/acme"
         storage_check(parent, name, exists=False)
-        status, body = request(FOLDERS_PATH, payload(parent, name, "stage7e-acme"), bearer=bearer)
-        require(status == 401 and body == [], f"{label}: expected HTTP 401 and empty JSON body")
+        status, body = request(
+            FOLDERS_PATH, payload(parent, name, "stage7e-acme"), bearer=bearer
+        )
+        require(
+            status == 401 and body == [],
+            f"{label}: expected HTTP 401 and empty JSON body",
+        )
         denied.append((parent, name))
         print(f"PASS {label}: HTTP 401", flush=True)
 
@@ -168,14 +200,24 @@ def run_cases(compose, fixture, secret):
         bearer = token(secret, actor, ["admin"])
         parent = "/tenants/" + tenant
         name = "allowed-" + nonce
-        status, body = request(FOLDERS_PATH, payload(parent, name, actor), bearer=bearer)
-        require(status == 200 and isinstance(body, dict), f"{tenant}: positive create HTTP {status}")
+        status, body = request(
+            FOLDERS_PATH, payload(parent, name, actor), bearer=bearer
+        )
+        require(
+            status == 200 and isinstance(body, dict),
+            f"{tenant}: positive create HTTP {status}",
+        )
         task_id = body.get("taskId")
-        require(isinstance(task_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", task_id),
-                "positive-control response missing safe task ID")
+        require(
+            isinstance(task_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", task_id),
+            "positive-control response missing safe task ID",
+        )
         wait_for_success(task_id, bearer)
         storage_check(parent, name, exists=True)
-        print(f"PASS {tenant}: same-tenant task completed and directory exists", flush=True)
+        print(
+            f"PASS {tenant}: same-tenant task completed and directory exists",
+            flush=True,
+        )
 
     for parent, name in denied:
         storage_check(parent, name, exists=False)
@@ -188,40 +230,83 @@ def main():
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     env = os.environ.copy()
     # Do not inherit a remote daemon, custom Compose project/profile or .env.
-    for name in ("DOCKER_HOST", "DOCKER_CONTEXT", "COMPOSE_FILE", "COMPOSE_PROJECT_NAME",
-                 "COMPOSE_PROFILES", "COMPOSE_ENV_FILES"):
+    for name in (
+        "DOCKER_HOST",
+        "DOCKER_CONTEXT",
+        "COMPOSE_FILE",
+        "COMPOSE_PROJECT_NAME",
+        "COMPOSE_PROFILES",
+        "COMPOSE_ENV_FILES",
+    ):
         env.pop(name, None)
     env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1"
     secret = secrets.token_hex(32)
-    env.update({
-        "STAGE7E_JWT_SECRET": secret,
-        "BACKEND_HOST_PORT": "127.0.0.1:8081",
-        "FILE_ENGINE_HTTP_HOST_PORT": "127.0.0.1:8080",
-        "FILE_ENGINE_GRPC_HOST_PORT": "127.0.0.1:50051",
-        "POSTGRES_HOST_PORT": "127.0.0.1:5432",
-        "REDIS_HOST_PORT": "127.0.0.1:6379",
-    })
+    env.update(
+        {
+            "STAGE7E_JWT_SECRET": secret,
+            "BACKEND_HOST_PORT": "127.0.0.1:8081",
+            "FILE_ENGINE_HTTP_HOST_PORT": "127.0.0.1:8080",
+            "FILE_ENGINE_GRPC_HOST_PORT": "127.0.0.1:50051",
+            "POSTGRES_HOST_PORT": "127.0.0.1:5432",
+            "REDIS_HOST_PORT": "127.0.0.1:6379",
+        }
+    )
     # Fixed Compose inputs, unique project and default local/dev services only.
     command = [
-        "docker", "--context", "default", "compose", "--env-file", "/dev/null",
-        "--project-name", "stage7e-" + secrets.token_hex(6),
-        "-f", str(ROOT / "docker-compose.yml"),
-        "-f", str(ROOT / "scripts/e2e/cross-tenant.compose.yml"),
+        "docker",
+        "--context",
+        "default",
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "--project-name",
+        "stage7e-" + secrets.token_hex(6),
+        "-f",
+        str(ROOT / "docker-compose.yml"),
+        "-f",
+        str(ROOT / "scripts/e2e/cross-tenant.compose.yml"),
     ]
 
     def compose(*args, input=None):
         # Audited: fixed Compose prefix, reviewed fixture arguments, shell=False.
-        subprocess.run([*command, *args], cwd=ROOT, env=env, input=input,  # noqa: S603
-                       text=True, check=True, timeout=300)
+        subprocess.run(
+            [*command, *args],
+            cwd=ROOT,
+            env=env,
+            input=input,  # noqa: S603
+            text=True,
+            check=True,
+            timeout=300,
+        )
 
     try:
         compose("build", "file-engine", "file-engine-worker", "backend")
-        compose("up", "-d", "redis", "postgres", "file-engine", "file-engine-worker", "backend")
+        compose(
+            "up",
+            "-d",
+            "redis",
+            "postgres",
+            "file-engine",
+            "file-engine-worker",
+            "backend",
+        )
         for url in ("http://127.0.0.1:8080/readyz", BACKEND + "/healthz"):
             # Audited: resolved Bash, repository script and fixed local health URLs.
-            subprocess.run([bash, str(ROOT / "scripts/wait-for-http.sh"), url, "120"],  # noqa: S603
-                           cwd=ROOT, env=env, check=True, timeout=125)
-        compose("exec", "-T", "backend", "sh", "-c", 'test -z "$FILE_ENGINE_BEARER_TOKEN"')
+            subprocess.run(
+                [
+                    bash,
+                    str(ROOT / "scripts/wait-for-http.sh"),
+                    url,
+                    "120",
+                ],  # noqa: S603
+                cwd=ROOT,
+                env=env,
+                check=True,
+                timeout=125,
+            )
+        compose(
+            "exec", "-T", "backend", "sh", "-c", 'test -z "$FILE_ENGINE_BEARER_TOKEN"'
+        )
         seed_memberships(compose, fixture["memberships"])
         run_cases(compose, fixture, secret)
     finally:

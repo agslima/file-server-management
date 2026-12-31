@@ -810,7 +810,9 @@ class VerificationPlanTests(unittest.TestCase):
                 condition = ci["jobs"][job_id]["if"]
                 assert "needs.changes.outputs.infra == 'true'" in condition
 
-    def test_stage7e_contract_paths_select_critical_assurance_and_both_suites(self) -> None:
+    def test_stage7e_contract_paths_select_critical_assurance_and_both_suites(
+        self,
+    ) -> None:
         fixture = "backend/tests/Fixtures/create-folder-denials.json"
         ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
         filters = _load_changes_filter_patterns(ci)
@@ -830,8 +832,11 @@ class VerificationPlanTests(unittest.TestCase):
                 assert plan["minimum_gauntlet_level"] == "L4"
                 assert {"INV-TENANT", "INV-AUTHZ"} <= set(plan["affected_invariants"])
                 assert {
-                    "backend-checks", "backend-coverage", "go-checks",
-                    "ci-integration-e2e", "ledger-baseline",
+                    "backend-checks",
+                    "backend-coverage",
+                    "go-checks",
+                    "ci-integration-e2e",
+                    "ledger-baseline",
                 } <= {item["id"] for item in plan["planned_verification"]}
         jobs = ci["jobs"]
         coverage = jobs["coverage-php"]
@@ -839,15 +844,24 @@ class VerificationPlanTests(unittest.TestCase):
         assert coverage["permissions"] == {"contents": "read"}
         assert "coverage-php" not in _needs_list(jobs["pr-merge-gate"])
         assert "coverage-php" not in _needs_list(jobs["pre-e2e-gate"])
-        upload = next(s for s in coverage["steps"] if s.get("name") == "Upload Backend Coverage to OtterWise")
+        upload = next(
+            s
+            for s in coverage["steps"]
+            if s.get("name") == "Upload Backend Coverage to OtterWise"
+        )
         assert "head.repo.full_name == github.repository" in upload["if"]
         assert "user.type != 'Bot'" in upload["if"]
         assert upload["with"]["component"] == "backend"
         assert re.fullmatch(r"[0-9a-f]{40}", upload["with"]["bash-uploader-sha"])
         assert str(upload["with"]["fail-on-errors"]).lower() == "true"
         acceptance = jobs["cl020-e2e"]
-        assert any("vs001_create_folder.sh" in s.get("run", "") for s in acceptance["steps"])
-        assert any("python3 scripts/e2e/cross_tenant_acceptance.py" in s.get("run", "") for s in acceptance["steps"])
+        assert any(
+            "vs001_create_folder.sh" in s.get("run", "") for s in acceptance["steps"]
+        )
+        assert any(
+            "python3 scripts/e2e/cross_tenant_acceptance.py" in s.get("run", "")
+            for s in acceptance["steps"]
+        )
         assert "cl020-e2e" in _needs_list(jobs["pr-merge-gate"])
 
     def test_infrastructure_deployment_paths_exclude_ci_gated_e2e_checks(self) -> None:
@@ -976,7 +990,10 @@ class VerificationPlanTests(unittest.TestCase):
             ([("D", alerts), ("M", infra)], {"monitoring", "infra"}),
             ([("D", ledger), ("M", "README.md")], {"ledger"}),
             ([("D", backend)], {"backend"}),
-            ([("D", "backend/tests/Fixtures/create-folder-denials.json")], {"backend", "file_engine"}),
+            (
+                [("D", "backend/tests/Fixtures/create-folder-denials.json")],
+                {"backend", "file_engine"},
+            ),
             ([("D", frontend)], {"frontend"}),
             ([("D", engine)], {"file_engine"}),
             ([("D", infra)], {"infra"}),

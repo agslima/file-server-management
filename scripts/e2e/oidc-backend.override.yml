@@ -1,6 +1,32 @@
 # Disposable OIDC CI fixture. Deliberately mis-set the demo flag to prove stage denies it.
 services:
+  file-engine:
+    environment:
+      # Exercise the HTTP chunk ceiling instead of the default 10 MiB object policy.
+      UPLOAD_MAX_OBJECT_SIZE_BYTES: "20971520"
+    networks:
+      default:
+        aliases:
+          - file-engine.internal
+
+  file-engine-tls:
+    image: nginx:1.25
+    network_mode: service:file-engine
+    volumes:
+      - ./infra/file-engine-tls/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${OIDC_TLS_DIR:?Run scripts/e2e/run_oidc_profile.sh}/server.pem:/etc/file-engine/tls/server.pem:ro
+      - ${OIDC_TLS_DIR:?Run scripts/e2e/run_oidc_profile.sh}/server-key.pem:/etc/file-engine/tls/server-key.pem:ro
+    depends_on:
+      - file-engine
+
   backend:
     environment:
       ENV_PROFILE: stage
       FILE_ENGINE_DEMO_AUTH: "true"
+      FILE_ENGINE_URL: https://file-engine.internal:8443/v1
+      FILE_ENGINE_ADMIN_URL: https://file-engine.internal:8443
+      FILE_ENGINE_CA_BUNDLE: /etc/file-engine/ca.pem
+    volumes:
+      - ${OIDC_TLS_DIR:?Run scripts/e2e/run_oidc_profile.sh}/ca.pem:/etc/file-engine/ca.pem:ro
+    depends_on:
+      - file-engine-tls

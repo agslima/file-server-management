@@ -20,6 +20,7 @@ type workerTestQueue struct {
 	task             *redisq.TaskPayload
 	popErr           error
 	popCalls         int
+	nilFirstPop      bool
 	cancelOnTerminal context.CancelFunc
 	completeCalls    map[string]int
 	failuresByStatus map[string]int
@@ -39,6 +40,9 @@ func newWorkerTestQueue(task *redisq.TaskPayload) *workerTestQueue {
 
 func (q *workerTestQueue) Pop(ctx context.Context) (*redisq.TaskPayload, error) {
 	q.popCalls++
+	if q.popCalls == 1 && q.nilFirstPop {
+		return nil, nil
+	}
 	if q.popCalls == 1 && q.popErr != nil {
 		return nil, q.popErr
 	}
@@ -213,6 +217,48 @@ func TestWorkerStartStopsOnContextCancel(t *testing.T) {
 			t.Fatalf("expected one failed pop and no status writes, got %d pops and %+v", q.popCalls, q.statuses)
 		}
 	})
+}
+
+func TestWorkerProcessTaskIgnoresNilPayload(t *testing.T) {
+	q := newWorkerTestQueue(nil)
+	st := &workerTestStorage{}
+	audit := &identityAudit{t: t}
+	w := NewWorkerWithAudit(q, NewProcessorWithStorage(st), logger.New("debug"), audit)
+
+	w.processTask(t.Context(), nil)
+
+	if len(q.statuses) != 0 || len(st.createAttempts) != 0 || len(audit.events) != 0 {
+		t.Fatalf("nil task caused side effects: statuses=%v paths=%v events=%v", q.statuses, st.createAttempts, audit.events)
+	}
+}
+
+func TestWorkerStartContinuesAfterNilPayload(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	task := &redisq.TaskPayload{
+		ID:     "task-after-nil",
+		Type:   "create_folder",
+		Params: map[string]string{"parent": "tenants/acme/projects", "name": "reports"},
+	}
+	q := newWorkerTestQueue(task)
+	q.nilFirstPop = true
+	q.cancelOnTerminal = cancel
+	st := &workerTestStorage{}
+	w := NewWorker(q, NewProcessorWithStorage(st), logger.New("debug"))
+
+	w.Start(ctx)
+
+	if q.popCalls != 2 || len(st.createAttempts) != 1 || st.createAttempts[0] != "tenants/acme/projects/reports" {
+		t.Fatalf("worker did not process the task after a nil payload: pops=%d paths=%v", q.popCalls, st.createAttempts)
+	}
+	if len(q.statuses) != 2 || q.statuses[0].Status != "running" || q.statuses[1].Status != "success" {
+		t.Fatalf("unexpected transitions after a nil payload: %+v", q.statuses)
+	}
+	for _, status := range q.statuses {
+		if status.TaskID != task.ID {
+			t.Errorf("status written for an unexpected task: %+v", status)
+		}
+	}
 }
 
 func TestWorkerStartProcessesTaskAndStops(t *testing.T) {

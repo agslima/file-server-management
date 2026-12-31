@@ -10,10 +10,10 @@ use PHPUnit\Framework\TestCase;
 
 final class FileEngineTransportTest extends TestCase
 {
-    public function testTransportPolicyAcrossProfiles(): void
+    public function test_transport_policy_across_profiles(): void
     {
         $previous = Container::getInstance();
-        $app = new Container();
+        $app = new Container;
         Container::setInstance($app);
         try {
             foreach (['dev', 'test', 'stage', 'prod', '', 'unknown'] as $profile) {
@@ -21,7 +21,7 @@ final class FileEngineTransportTest extends TestCase
                 foreach (['http', 'https'] as $scheme) {
                     $allowed = $scheme === 'https' || in_array($profile, ['dev', 'test'], true);
                     try {
-                        new FileEngineClient(new Factory(), $scheme.'://engine.internal/v1');
+                        new FileEngineClient(new Factory, $scheme.'://engine.internal/v1');
                         self::assertTrue($allowed, 'Insecure upstream accepted for '.$profile);
                     } catch (InvalidArgumentException $exception) {
                         self::assertFalse($allowed, $exception->getMessage());
@@ -33,16 +33,16 @@ final class FileEngineTransportTest extends TestCase
         }
     }
 
-    public function testHttpsRequestsVerifyCertificatesAndRejectRedirects(): void
+    public function test_https_requests_verify_certificates_and_reject_redirects(): void
     {
         $previous = Container::getInstance();
-        $app = new Container();
+        $app = new Container;
         Container::setInstance($app);
         try {
             $app->instance('config', new Repository(['services' => ['fileengine' => [
                 'profile' => 'prod', 'ca_bundle' => '/etc/backend/ca.pem',
             ]]]));
-            $factory = new Factory();
+            $factory = new Factory;
             $factory->fake(function ($request, array $options) use ($factory) {
                 self::assertSame('/etc/backend/ca.pem', $options['verify']);
                 self::assertFalse($options['allow_redirects']);
