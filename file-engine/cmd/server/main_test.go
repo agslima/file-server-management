@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"flag"
-	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -98,35 +96,24 @@ func TestDemoServerListenFailure(t *testing.T) {
 func TestDemoServerServesAndStopsOnSignals(t *testing.T) {
 	for _, stop := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
 		t.Run(stop.String(), func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-			defer cancel()
-			// Let the child bind an ephemeral port directly so nothing can claim it first.
-			cmd := demoCommand(t, ctx, "127.0.0.1:0")
-			stderr, err := cmd.StderrPipe()
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
 			}
+			address := listener.Addr().String()
+			if err := listener.Close(); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			cmd := demoCommand(t, ctx, address)
+			var output bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &output, &output
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			var output bytes.Buffer
-			addresses := make(chan string, 1)
 			done := make(chan error, 1)
-			go func() {
-				reader := bufio.NewReader(stderr)
-				line, _ := reader.ReadString('\n')
-				output.WriteString(line)
-				_, address, _ := strings.Cut(line, "gRPC server listening on ")
-				addresses <- strings.TrimSpace(address)
-				_, _ = io.Copy(&output, reader)
-				done <- cmd.Wait()
-			}()
-			address := <-addresses
-			if address == "" {
-				cancel()
-				waitErr := <-done
-				t.Fatalf("demo did not report a listen address: process exit=%v, output=%s", waitErr, output.String())
-			}
+			go func() { done <- cmd.Wait() }()
 			conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 			if err != nil {
 				cancel()
@@ -134,7 +121,7 @@ func TestDemoServerServesAndStopsOnSignals(t *testing.T) {
 				t.Fatalf("create demo client: %v; process exit=%v", err, waitErr)
 			}
 			defer func() { _ = conn.Close() }()
-			// Confirm readiness with an RPC after learning the bound address.
+			// Wait for an actual RPC, not a log written just before Serve starts.
 			response, err := pb.NewFileEngineClient(conn).CreateFolder(ctx, &pb.CreateFolderRequest{FolderName: "example"}, grpc.WaitForReady(true))
 			if err != nil || response.GetTaskId() != "tsk_stub_1" {
 				cancel()

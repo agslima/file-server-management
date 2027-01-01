@@ -1,4 +1,4 @@
-name: Go Mutation Testing (Auth & AuthZ)
+name: Go Mutation Testing
 
 on:
   pull_request:
@@ -6,6 +6,8 @@ on:
       - 'file-engine/internal/auth/**'
       - 'file-engine/internal/authz/**'
       - 'file-engine/internal/adapters/security/**'
+      - 'file-engine/internal/services/upload_service.go'
+      - 'file-engine/internal/services/upload_service_test.go'
       - 'file-engine/tests/integration/postgres_auth_test.go'
       - 'file-engine/tests/integration/postgres_test_helpers.go'
       - 'file-engine/db/migrations/0001_create_acl_entries.sql'
@@ -32,7 +34,7 @@ env:
 
 jobs:
   mutation-auth:
-    # Fork and Dependabot PRs cannot use the repository's database secret.
+    # Fork cannot use the repository's database secret.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.pull_request.head.repo.full_name == github.repository
@@ -183,5 +185,105 @@ jobs:
         with:
           name: scanner-claims-${{ github.run_id }}-run-${{ github.run_attempt }}
           path: ${{ runner.temp }}/scanner-claims/
+          if-no-files-found: error
+          retention-days: 30
+
+  mutation-upload:
+    name: Upload scan-gate mutation pilot (advisory, attempt ${{ matrix.attempt }})
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-mutation
+        with:
+          package: upload
+          attempt: ${{ matrix.attempt }}
+
+  upload-claims:
+    name: Upload scan-gate claim validation and fault controls (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+          cache-dependency-path: file-engine/go.sum
+      - name: Validate upload claims
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/upload-claims"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/revision.txt"
+          go test -json -count=1 ./internal/services -run 'TestContentIdentityBinding|TestRestoreQuarantinedObjectRequiresFreshCleanScan|TestRestoreRejectsStaleScan' | tee "$out/services.jsonl"
+          go test -json -count=1 ./internal/adapters/security -run 'TestClamAVScannerReturnsCleanAndInfected|TestClamAVRejectsMalformedStreamVerdicts' | tee "$out/scanner.jsonl"
+          go test -json -count=1 ./tests/integration -run 'TestStagedUploadAtomicPromote|TestUploadScanGateDirtyPreventsPromotion|TestUploadRealScannerIntegrationEmitsMetricsAndLogs' | tee "$out/integration.jsonl"
+          go test -json -count=1 ./internal/server -run 'TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden' | tee "$out/server.jsonl"
+          for log in "$out"/*.jsonl; do
+            jq -es 'any(.[]; .Action == "pass" and .Test != null) and all(.[]; .Action != "skip")' "$log"
+          done
+      - name: Independently inject scan-gate faults in Go overlays
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "upload-claims"
+          source = pathlib.Path("internal/services/upload_service.go").resolve()
+          original = source.read_text()
+          controls = [
+              ("identity", 'if err == nil || hex.EncodeToString(h.Sum(nil)) != meta.Checksum {', 'if err == nil {', "TestContentIdentityBindingSnapshotBoundaries", "invalid identity accepted"),
+              ("incomplete", "content.n != meta.Size", "content.n > meta.Size", "TestContentIdentityBindingRejectsIncompleteScan", "incomplete scan not denied"),
+              ("gate", "quarantine := snapshotErr != nil || (s.policy.RequireCleanScan && meta.ScanStatus != ports.MalwareStatusClean)", "quarantine := snapshotErr != nil", "TestUploadServiceBlocksWhenScanGateFails", "expected scan gate failure"),
+              ("publish-stage", "body := io.NewSectionReader(snapshot, 0, meta.Size)", "body, err := s.st.Open(ctx, meta.StagePath)\n\tif err != nil { return err }\n\tdefer func() { _ = body.Close() }()", "TestContentIdentityBindingPublishesOnlyScannedSnapshot", "published bytes differ from scanned bytes"),
+          ]
+          results = []
+          for name, old, new, test, assertion in controls:
+              if original.count(old) != 1:
+                  raise RuntimeError(f"{name}: expected one mutation site")
+              directory = out / name
+              directory.mkdir()
+              replacement = directory / source.name
+              replacement.write_text(original.replace(old, new, 1))
+              overlay = directory / "overlay.json"
+              overlay.write_text(json.dumps({"Replace": {str(source): str(replacement)}}))
+              base = ["go", "test", "-count=1", "-overlay", str(overlay)]
+              package = "./internal/services"
+              compile_check = subprocess.run(base + ["-run", "^$", package], capture_output=True, text=True, timeout=120)
+              (directory / "compile.log").write_text(compile_check.stdout + compile_check.stderr)
+              if compile_check.returncode:
+                  raise RuntimeError(f"{name}: compile check failed; not a kill")
+              result = subprocess.run(base + ["-json", "-run", f"^{test}$", package], capture_output=True, text=True, timeout=120)
+              (directory / "test.jsonl").write_text(result.stdout)
+              (directory / "stderr.log").write_text(result.stderr)
+              events = [json.loads(line) for line in result.stdout.splitlines()]
+              detected = result.returncode != 0 and any(e.get("Action") == "fail" and e.get("Test") == test for e in events) and any(assertion in e.get("Output", "") for e in events)
+              results.append({"control": name, "detected": detected, "exit": result.returncode})
+              (out / "controls.json").write_text(json.dumps(results, indent=2))
+          if not all(r["detected"] for r in results):
+              raise SystemExit("One or more negative controls not detected")
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: upload-claims-${{ github.run_id }}-run-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/upload-claims/
           if-no-files-found: error
           retention-days: 30
