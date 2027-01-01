@@ -29,14 +29,14 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 		wantAddrErr  bool
 		wantParseErr error
 	}{
-		{name: "secure_default", wantAddress: defaultClamAVAddress, wantTimeout: defaultClamAVTimeout},
-		{name: "dev_without_explicit_stub", profile: "dev", wantAddress: defaultClamAVAddress, wantTimeout: defaultClamAVTimeout},
+		{name: "secure_default", wantAddress: defaultClamAVAddress, wantTimeout: 3 * time.Second},
+		{name: "dev_without_explicit_stub", profile: "dev", wantAddress: defaultClamAVAddress, wantTimeout: 3 * time.Second},
 		{name: "clamav_explicit", scannerType: "clamav", profile: "prod", address: "127.0.0.1:3311", timeout: "2500", wantAddress: "127.0.0.1:3311", wantTimeout: 2500 * time.Millisecond},
 		{name: "remote_dns", address: "scanner:3310", wantError: envScannerCA},
 		{name: "remote_ip", address: "192.0.2.1:3310", wantError: envScannerCA},
 		{name: "remote_ipv6", address: "[2001:db8::1]:3310", wantError: envScannerCA},
 		{name: "localhost_requires_tls", address: "localhost:3310", wantError: envScannerCA},
-		{name: "clamav_ipv6", scannerType: "clamav", address: "[::1]:3310", wantAddress: "[::1]:3310", wantTimeout: defaultClamAVTimeout},
+		{name: "clamav_ipv6", scannerType: "clamav", address: "[::1]:3310", wantAddress: "[::1]:3310", wantTimeout: 3 * time.Second},
 		{name: "stub_dev", scannerType: "stub", profile: "dev", wantStub: true},
 		{name: "stub_test", scannerType: "stub", profile: "test", wantStub: true},
 		{name: "stub_unset_profile", scannerType: "stub", wantError: envProfile},
@@ -55,6 +55,7 @@ func TestBuildMalwareScannerFromEnv(t *testing.T) {
 		{name: "timeout_zero", timeout: "0", wantError: envScannerTimeoutMs},
 		{name: "timeout_negative", timeout: "-1", wantError: envScannerTimeoutMs},
 		{name: "timeout_malformed", timeout: "three", wantError: envScannerTimeoutMs, wantParseErr: strconv.ErrSyntax},
+		{name: "timeout_maximum", wantAddress: "127.0.0.1:3310", timeout: "9223372036854", wantTimeout: 9223372036854 * time.Millisecond},
 		{name: "timeout_duration_overflow", timeout: "9223372036855", wantError: envScannerTimeoutMs},
 		{name: "timeout_integer_overflow", timeout: "999999999999999999999", wantError: envScannerTimeoutMs, wantParseErr: strconv.ErrRange},
 	} {
@@ -135,7 +136,7 @@ func TestClamAVScannerReturnsCleanAndInfected(t *testing.T) {
 }
 
 func TestClamAVRejectsMalformedStreamVerdicts(t *testing.T) {
-	for _, response := range []string{"stream: OK", "other: OK\x00", "stream: NOT OK\x00", "INSTREAM size limit exceeded. ERROR\x00"} {
+	for _, response := range []string{"stream: OK", "other: OK\x00", "stream: NOT OK\x00", "stream:  FOUND\x00", "INSTREAM size limit exceeded. ERROR\x00"} {
 		t.Run(response, func(t *testing.T) {
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -154,8 +155,8 @@ func TestClamAVRejectsMalformedStreamVerdicts(t *testing.T) {
 			}()
 			scanner := NewClamAVScanner(ln.Addr().String(), time.Second)
 			result, err := scanner.Scan(t.Context(), "/ignored", strings.NewReader("payload"))
-			if err == nil || result.Status == ports.MalwareStatusClean {
-				t.Fatalf("unexpected clean verdict: %+v, %v", result, err)
+			if err == nil || result.Status == ports.MalwareStatusClean || result.Status == ports.MalwareStatusInfected {
+				t.Fatalf("unexpected accepted verdict: %+v, %v", result, err)
 			}
 		})
 	}
