@@ -74,7 +74,7 @@ This is a verification/governance roadmap, distinct from the product milestones 
 | 3 | Adversarial governance | ✅ Complete | Adversarial review and multi-agent workflow policies define review scope, findings, handoffs, disagreement handling, and human acceptance. |
 | 4 | Formal specifications | ✅ Specification baseline complete | Six critical domain invariants and the formal-methods approach are documented. Executable models and proofs are explicitly not complete. |
 | 5 | Repository-instruction integration | ✅ Complete | Root/scoped agent instructions and governance references direct agents to the canonical architecture, ledger, and verification policies without duplicating them. |
-| 6 | Progressive automation | 🟡 In progress | 6A–6E are complete for their approved scopes. 6F implementation and live ruleset alignment are merged; two post-merge PR-path acceptance scenarios remain pending. |
+| 6 | Progressive automation | 🟡 In progress | 6A–6E are complete for their approved scopes. 6F implementation and live ruleset alignment are merged; File Engine acceptance evidence is recorded; documentation-only acceptance remains pending. |
 
 Stage completion is evidence-based. A policy, script, workflow definition, or model file is not proof that the corresponding check executed successfully or that the implementation conforms.
 
@@ -165,7 +165,7 @@ Stage completion is evidence-based. A policy, script, workflow definition, or mo
 
 **Status:** 🟡 In progress — implementation complete; final post-merge acceptance pending.
 
-Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented and merged for their approved scopes. Stage 6 is not yet marked complete because the two Stage 6F post-merge path-selection acceptance scenarios below have not been executed and recorded. Future verification areas remain unscoped and are not prerequisites for this stage's defined exit criteria.
+Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented and merged for their approved scopes. Stage 6 is not yet marked complete because the documentation-only Stage 6F path-selection acceptance scenario below still requires hosted evidence. Future verification areas remain unscoped and are not prerequisites for this stage's defined exit criteria.
 
 #### Stage 6A — Automation baseline reconciliation
 
@@ -242,7 +242,7 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 **Scope and outcome:**
 
 - Selected TLA+/TLC for the INV-LIFECYCLE scan-to-promotion safety question.
-- The positive bounded model completed without invariant violations; the negative control produced the expected stale-verdict counterexample when content-version binding was disabled.
+- The original bounded model completed without invariant violations and its negative control produced the expected stale-verdict counterexample. The Stage 7A.4 revision adds seven fault controls and four reachability witnesses; hosted results are recorded in the [conformance document](verification/upload-scan-gate-conformance.md).
 - Added a Go/PHP implementation-conformance map covering enforcement points, existing executable evidence, deployment assumptions, and residual gaps.
 - Kept model execution advisory; no formal proof or model result is represented as proof of production implementation correctness.
 
@@ -255,7 +255,7 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 #### Stage 6F — Evidence reconciliation and selective enforcement
 
-**Status:** 🟡 Implementation merged; post-merge acceptance results pending.
+**Status:** 🟡 Implementation merged; File Engine acceptance recorded; documentation-only acceptance pending.
 
 **Merged scope and outcome:**
 
@@ -265,12 +265,19 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 - The planner, fuzzing, mutation analysis, and formal model remain advisory where documented; no universal coverage or mutation threshold was introduced.
 - CI policy validation checks the versioned manifest and documentation contract, and the aggregate gate requires a successful policy-validation result only when verification-policy paths change.
 
-**Post-merge acceptance scenarios — PENDING:**
+**Post-merge acceptance evidence (reviewed 2026-12-31 UTC):**
 
-1. **Documentation-only PR:** verify policy validation triggers, `PR Merge Gate` passes, and path-inapplicable component checks do not become required failures.
-2. **File Engine PR:** verify File Engine Go/security/E2E checks are selected and enforced as appropriate, and the planner recommendations remain distinct from actual check outcomes.
+1. **Documentation-only PR — pending:** this evidence-reconciliation change is the controlled scenario. Require successful policy validation and PR Merge Gate, appropriate skips for component/E2E paths, and all eight required contexts on the final PR head. Record the run, jobs, head and tested merge SHA after execution; do not infer results from workflow definitions.
+2. **File Engine PR — observed:** [PR #536](https://github.com/agslima/file-server-management/pull/536), head `5aef2fcb47a19d3827f278ec3a8267237a29c794`, tested merge `bdaedcf0830d58a349f9e7d575d2664557cc5354`, [CI run 52444763787](https://github.com/agslima/file-server-management/actions/runs/52444763787). Go checks (job 162236329696), coverage, lint, document drift, ledger, security ownership, pre-E2E, all three E2E jobs and [aggregate gate](https://github.com/agslima/file-server-management/actions/runs/52444763787/job/162239165743) succeeded. Backend, frontend, verification-policy and model jobs skipped as inapplicable. All eight required contexts on the head matched the active manifest's integration IDs and succeeded. The [planner job](https://github.com/agslima/file-server-management/actions/runs/52444763787/job/162236238074) succeeded; artifact 18112977362 recommended R3/L4 across six domains and flagged unknown paths for triage. This report is advisory, not evidence of execution. [PR #548](https://github.com/agslima/file-server-management/pull/548), [CI 52906991225](https://github.com/agslima/file-server-management/actions/runs/52906991225), tested merge `176350a8771c4fcaf64c4709bc52f86ceeb784b8`, also passed Go, policy validation, E2E and aggregate gate.
 
-No result is recorded for either scenario yet. Do not mark Stage 6F or Stage 6 complete until both scenarios have been executed, their tested commit SHAs and workflow/job outcomes recorded, and any mapping/enforcement discrepancies resolved.
+**Additional acceptance controls and discrepancies:**
+
+- [PR #546](https://github.com/agslima/file-server-management/pull/546), [CI 52675953802](https://github.com/agslima/file-server-management/actions/runs/52675953802), tested merge `3c7940d1efc3cf8b18e9886421911d88009b8913`: policy validation (163018275793), model and aggregate gate (163019804469) succeeded; application/E2E checks skipped. This is a model/policy change, not the pure documentation scenario. Planner artifact 18210215648 recommended R2/L3 for INV-LIFECYCLE/MUTATION; PR assessment was R3/L4. Accept the higher semantic risk for this review, not the automated recommendation. No automatic effective-risk enforcement is claimed.
+- Negative propagation: [PR #511, CI 51733400654](https://github.com/agslima/file-server-management/actions/runs/51733400654), head `c953532fda99a184a7447abc57c5a73cf35e3e1e`, tested merge `d2dc9637086b1146b3e7d1ff13bba8f86a5362a6`: compatibility check failed with no merge base (exit 128), pre-E2E and aggregate gate failed, E2E skipped. PR merge preceded completion of this failed run; this demonstrates failure propagation, not that the historical merge was prevented or that a bypass occurred. Separately investigate historical merge timing and checkout ancestry; do not waive or suppress the failed check.
+- Active ruleset 11270237 was re-read on 2026-12-31 and matched all eight manifest contexts and integration IDs. No workflow, ruleset, required-check, threshold or capability-status change was made in this reconciliation.
+- Repeated hosted [Auth](evidence/mutation_pilot_report_internal_auth.md) and [AuthZ](evidence/mutation_pilot_report_internal_authz.md) artifacts and [model controls](verification/upload-scan-gate-conformance.md) have been inspected. The uncovered AuthZ mutant remains explicitly classified; model evidence remains bounded. Stage 7E is already implemented (CL-089; see below).
+
+Do not mark Stage 6F or Stage 6 complete until the documentation-only result is recorded and acceptance-critical discrepancies are resolved. Historical merge timing, advisory risk recommendation and uncovered mutant follow-up are explicitly tracked limitations, not reasons to silently change enforcement.
 
 **Exit criterion:** Selective enforcement is justified and operationally documented, the active ruleset matches the repository manifest, and post-merge path-selection behavior is demonstrated with the two controlled PR scenarios.
 
@@ -285,9 +292,9 @@ No result is recorded for either scenario yet. Do not mark Stage 6F or Stage 6 c
 
 ### Stage 7E — PHP and cross-service assurance
 
-Approved scope: PHP coverage with OtterWise, authorization-negative tests, shared Go/PHP vectors and caller-bound cross-tenant acceptance. Implementation and hosted evidence are tracked in CL-088 and [behavioral acceptance](verification/behavioral-acceptance.md#stage-7e--caller-bound-cross-tenant-acceptance). The existing merge-gate contexts are retained; PHP coverage is advisory. No production authentication policy is changed. PHP mutation testing remains conditional on a meaningful scope and observed coverage baseline; see [evidence operations](verification/evidence-operations.md).
+Approved scope: PHP coverage with OtterWise, authorization-negative tests, shared Go/PHP vectors and caller-bound cross-tenant acceptance. Implementation and hosted evidence are tracked in CL-089 and [behavioral acceptance](verification/behavioral-acceptance.md#stage-7e--caller-bound-cross-tenant-acceptance). The existing merge-gate contexts are retained; PHP coverage is advisory. No production authentication policy is changed. PHP mutation testing remains conditional on a meaningful scope and observed coverage baseline; see [evidence operations](verification/evidence-operations.md).
 
-**Exit criterion:** PHP and Go tests, both positive and negative cross-tenant acceptance, existing required CI checks, and eligible backend coverage publication are evidenced on the same revision. Until then, the Stage 7E bounded slice is pending validation, with mutation testing deferred subject to the documented entry criteria.
+**Observed implementation and hosted evidence:** [PR #547](https://github.com/agslima/file-server-management/pull/547) merged; [CI 52759515340](https://github.com/agslima/file-server-management/actions/runs/52759515340), tested merge `a9949a681789c8ef06fdd62f50f226f123353172`: PHP smoke (28 tests, 105 assertions), Go denial vectors, disposable cross-tenant acceptance and aggregate gate passed. Backend Coverage generated and validated Clover (162/213 lines, 76.05%) and uploaded to OtterWise. The workflow does not retain Clover as a GitHub artifact; OtterWise processing/path mapping is not independently verified. See [acceptance evidence](verification/behavioral-acceptance.md#stage-7e--caller-bound-cross-tenant-acceptance). CL-089 remains partial pending separate claim promotion; PHP mutation testing remains conditional. Do not repeat the implemented Stage 7E scope.
 
 ### Future stages — not yet scoped
 
@@ -307,7 +314,7 @@ The following areas remain within the broader blueprint objective but have not b
 The following items must be resolved as the corresponding work is planned; they do not invalidate the documentation baseline:
 
 1. **Planner mapping governance:** Define how new repository areas are detected and how false-positive/false-negative classifications are periodically reviewed; the existing PR #477 regression tests protect known workflow-trigger relationships but do not eliminate semantic mapping drift.
-2. **Behavioral acceptance expansion:** The upload-lifecycle pilot is complete; the Stage 7E bounded caller-bound folder slice awaits hosted evidence, while a general multi-tenant authorization matrix remains outside scope.
+2. **Behavioral acceptance expansion:** The upload-lifecycle pilot is complete; the Stage 7E bounded caller-bound folder slice has hosted evidence, while a general multi-tenant authorization matrix remains outside scope.
 3. **Formal assurance expansion:** The upload scan-gate pilot is complete. Future candidates must resolve their own semantics first, including queued-work authorization consistency (`INV-AUTHZ`), filesystem symlink/TOCTOU and adapter-specific confinement (`INV-PATH`), content-to-verdict binding and adapter publication semantics (`INV-LIFECYCLE`/`INV-MUTATION`), and audit durability/failure behavior (`INV-AUDIT`).
 4. **Advisory campaign observation:** Fuzzing, mutation, and model checking remain advisory. Define an observation period and evidence-based promotion criteria before making any of them required; no global coverage or mutation threshold is approved.
 5. **Evidence ownership and retention:** Maintain accountable owners for planner mappings, periodic campaigns, and durable retention beyond the configured 30-day artifact windows.

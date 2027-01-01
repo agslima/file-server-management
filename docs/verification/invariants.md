@@ -23,8 +23,8 @@ The [Threat Model](../threat-model.md) remains authoritative for assets, threats
 
 | ID | Guarantee | Related Capability Ledger claims |
 | :-- | :-- | :-- |
-| **INV-TENANT** | Trusted tenant resolution and isolation | CL-012, CL-042, CL-046, CL-055, CL-064, CL-066–CL-068, CL-088, CL-090 |
-| **INV-AUTHZ** | Final authorization before protected effects | CL-012, CL-014, CL-015, CL-033, CL-046, CL-055, CL-067, CL-088, CL-090 |
+| **INV-TENANT** | Trusted tenant resolution and isolation | CL-012, CL-042, CL-046, CL-055, CL-064, CL-066–CL-068, CL-088, CL-089, CL-090 |
+| **INV-AUTHZ** | Final authorization before protected effects | CL-012, CL-014, CL-015, CL-033, CL-046, CL-055, CL-067, CL-088, CL-089, CL-090 |
 | **INV-PATH** | Storage-root and tenant-namespace confinement | CL-012, CL-015, CL-025, CL-037, CL-045, CL-059, CL-063 |
 | **INV-LIFECYCLE** | Scan-gated upload publication | CL-025, CL-033, CL-040, CL-043, CL-047, CL-055, CL-068, CL-079, CL-080 |
 | **INV-MUTATION** | Exclusive mutation boundary and truthful commit visibility | CL-025, CL-037, CL-045, CL-055, CL-066–CL-068 |
@@ -224,6 +224,6 @@ A single operation may be subject to all six invariants. A test or claim mapped 
 
 ## Specification maturity
 
-These invariants are specified in reviewable natural language and abstract safety conditions. They have not yet been encoded in Lean or another formal language, model-checked, proved, or comprehensively mapped to implementation code. Existing Capability Ledger statuses and test results remain unchanged. No implementation or proof status may be inferred from this document.
+These invariants are specified in reviewable natural language and abstract safety conditions. The bounded upload scan-gate abstraction of INV-LIFECYCLE, with INV-MUTATION as a related boundary, has been model-checked in TLA+/TLC; see [conformance and limitations](upload-scan-gate-conformance.md). No complete invariant set has been encoded in Lean, proved against the implementation, or comprehensively mapped to implementation code. Existing Capability Ledger statuses and test results remain unchanged. No implementation or proof status may be inferred from this document.
 
 The open policy decisions above must be resolved before a formal model depends on them. Changes to an invariant's meaning require review of affected claim mappings, Threat Model assumptions, architecture decisions, and implementation-conformance evidence.

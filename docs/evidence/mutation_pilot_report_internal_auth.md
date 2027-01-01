@@ -142,3 +142,21 @@ fault would be detected or that other packages have the same test sensitivity.
 No new formal model was introduced. Implementation, adversarial self-review
 and verification were performed by the same AI assistant. Independent human
 review was unavailable. Human maintainer acceptance remains outstanding.
+
+## Stage 6F — repeated hosted campaign evidence (2026-12-31)
+
+The original reports above are historical baselines. During reconciliation, all twelve source artifact ZIPs across [run 52444763825](https://github.com/agslima/file-server-management/actions/runs/52444763825) (PR #536, tested merge `bdaedcf0830d58a349f9e7d575d2664557cc5354`) and [run 52906991212](https://github.com/agslima/file-server-management/actions/runs/52906991212) (PR #548, tested merge `176350a8771c4fcaf64c4709bc52f86ceeb784b8`) were downloaded, checked for archive integrity and inspected. Each full run contains three attempts per package. All installation, prerequisite and mutation outcomes succeeded; no timed-out, skipped, errored or lived mutations. Gremlins v0.8.0; no threshold or new mandatory context. Results apply to the tested revisions and generated operators, not all authorization behavior.
+
+| Package | Classified records per attempt | Killed | NOT COVERED | NOT VIABLE | Test efficacy | Mutator coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Auth | 83 | 80 | 0 | 3 | 100% | 100% |
+| AuthZ | 20 | 16 | 1 | 3 | 100% | 94.117647% |
+
+Artifact IDs (attempts 1–3, respectively) are retained for precise retrieval:
+
+| Run | Auth | AuthZ |
+| --- | --- | --- |
+| 52444763825 | 18112068552, 18112474181, 18112926755 | 18113405315, 18113216458, 18113375305 |
+| 52906991212 | 18306405750, 18305836940, 18305652804 | 18304679164, 18305198003, 18306376193 |
+
+The Auth prerequisite JSONL records show 16 passing named tests/subtests and zero skips in each of the six Auth attempts. These results establish a repeated hosted baseline for the disposable PostgreSQL integration scope. See the [AuthZ report](mutation_pilot_report_internal_authz.md) for the remaining uncovered enum mutation. CL-075 remains partial; no promotion is implied.
