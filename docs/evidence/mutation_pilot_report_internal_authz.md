@@ -161,7 +161,24 @@ The AuthZ job is advisory and runs three independent campaigns per invocation on
 The existing workflow now defines separate `mutation-authz` and
 `mutation-auth` jobs. Only [Auth](mutation_pilot_report_internal_auth.md)
 provisions PostgreSQL. Run `49167806272` and its artifact names above refer
-to the original AuthZ workflow. The expanded workflow awaits hosted
-validation for both packages. See [evidence operations](../verification/evidence-operations.md)
+to the original AuthZ workflow. The expanded workflow has subsequent hosted evidence (below). See [evidence operations](../verification/evidence-operations.md)
 for artifact names and interpretation. The [local validation record](mutation_pilot_report_internal_auth.md#shared-workflow-local-validation)
 includes the inconclusive third AuthZ attempt and its retry.
+
+## Stage 6F — repeated hosted campaign evidence (2026-12-31)
+
+The original reports above are historical baselines. During reconciliation, all twelve source artifact ZIPs across [run 52444763825](https://github.com/agslima/file-server-management/actions/runs/52444763825) (PR #536, tested merge `bdaedcf0830d58a349f9e7d575d2664557cc5354`) and [run 52906991212](https://github.com/agslima/file-server-management/actions/runs/52906991212) (PR #548, tested merge `176350a8771c4fcaf64c4709bc52f86ceeb784b8`) were downloaded, checked for archive integrity and inspected. Each full run contains three attempts per package. All installation, prerequisite and mutation outcomes succeeded; no timed-out, skipped, errored or lived mutations. Gremlins v0.8.0; no threshold or new mandatory context. Results apply to the tested revisions and generated operators, not all authorization behavior.
+
+| Package | Classified records per attempt | Killed | NOT COVERED | NOT VIABLE | Test efficacy | Mutator coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Auth | 83 | 80 | 0 | 3 | 100% | 100% |
+| AuthZ | 20 | 16 | 1 | 3 | 100% | 94.117647% |
+
+Artifact IDs (attempts 1–3, respectively) are retained for precise retrieval:
+
+| Run | Auth | AuthZ |
+| --- | --- | --- |
+| 52444763825 | 18112068552, 18112474181, 18112926755 | 18113405315, 18113216458, 18113375305 |
+| 52906991212 | 18306405750, 18305836940, 18305652804 | 18304679164, 18305198003, 18306376193 |
+
+The one uncovered mutation is `internal/authz/method_map.go:11:28`, `tenantRPC:ARITHMETIC_BASE#1`. Both tested revisions declare `type rpcScope uint8` and `tenantRPC rpcScope = iota + 1`. Gremlins v0.8.0's arithmetic-base operator replaces `+` with `-`, so the first constant would evaluate to -1, outside uint8. This suggests a compile-invalid mutation not exercised by runtime coverage instrumentation, but the pinned Go compiler was not available during reconciliation. Retain the reported NOT COVERED classification until confirmed by an isolated compile test; do not reclassify or add a meaningless numeric assertion just to raise the score. CL-075 remains partial; no promotion is implied.
