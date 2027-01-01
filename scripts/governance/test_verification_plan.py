@@ -205,6 +205,61 @@ class VerificationPlanTests(unittest.TestCase):
                     item["id"] for item in plan["planned_verification"]
                 }
 
+    def test_scanner_mutation_workflow_alignment(self) -> None:
+        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
+        paths = set(_workflow_triggers(workflow)["pull_request"]["paths"])
+        assert "file-engine/internal/adapters/security/**" in paths
+        assert "docs/evidence/mutation_pilot_report_scanner.md" in paths
+
+        scanner = workflow["jobs"]["mutation-scanner"]
+        claims = workflow["jobs"]["scanner-claims"]
+        for job in (scanner, claims):
+            assert not _needs_list(job)
+            assert "if" not in job
+            assert job["timeout-minutes"] == 20
+        assert scanner["strategy"]["fail-fast"] is False
+        assert scanner["strategy"]["matrix"]["attempt"] == [1, 2, 3]
+        step = next(s for s in scanner["steps"] if s.get("uses") == "./.github/actions/go-mutation")
+        assert step["with"] == {"package": "scanner", "attempt": "${{ matrix.attempt }}"}
+        assert claims["continue-on-error"] is True
+
+        action = _load_yaml_mapping(ROOT / ".github" / "actions" / "go-mutation" / "action.yml")
+        mutation = next(s for s in action["runs"]["steps"] if s.get("id") == "mutation")
+        assert "scanner) target=./internal/adapters/security;" in mutation["run"]
+        assert "timeout 10m gremlins unleash" in mutation["run"]
+        assert mutation["continue-on-error"] is True
+
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        assert {"mutation-scanner", "scanner-claims"}.isdisjoint(_needs_list(ci["jobs"]["pr-merge-gate"]))
+
+    def test_upload_mutation_workflow_alignment(self) -> None:
+        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
+        paths = set(_workflow_triggers(workflow)["pull_request"]["paths"])
+        assert {
+            "file-engine/internal/services/upload_service.go",
+            "file-engine/internal/services/upload_service_test.go",
+        }.issubset(paths)
+        upload = workflow["jobs"]["mutation-upload"]
+        claims = workflow["jobs"]["upload-claims"]
+        assert upload["strategy"]["matrix"]["attempt"] == [1, 2, 3]
+        assert upload["strategy"]["fail-fast"] is False
+        assert claims["continue-on-error"] is True
+        for job in (upload, claims):
+            assert not _needs_list(job)
+            assert "services" not in job
+            assert "MUTATION_POSTGRES_PASSWORD" not in str(job)
+        step = next(s for s in upload["steps"] if s.get("uses") == "./.github/actions/go-mutation")
+        assert step["with"] == {"package": "upload", "attempt": "${{ matrix.attempt }}"}
+        action = _load_yaml_mapping(ROOT / ".github" / "actions" / "go-mutation" / "action.yml")
+        mutation = next(s for s in action["runs"]["steps"] if s.get("id") == "mutation")
+        assert mutation["continue-on-error"] is True
+        assert "--dry-run" in mutation["run"]
+        assert "--mutant" in mutation["run"]
+        assert "selected-ids.txt" in mutation["run"]
+        assert "judged-ids.txt" in mutation["run"]
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        assert {"mutation-upload", "upload-claims"}.isdisjoint(_needs_list(ci["jobs"]["pr-merge-gate"]))
+
     def test_mutation_postgres_password_is_scoped_to_auth(self) -> None:
         workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
         auth = workflow["jobs"]["mutation-auth"]

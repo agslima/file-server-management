@@ -46,13 +46,13 @@ def fetch(url, data=None, token=None, correlation=None, method=None):
         headers["Authorization"] = "Bearer " + token
     if correlation is not None:
         headers["X-Request-Id"] = correlation
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310 - scheme validated above
         url, data, headers, method=method
-    )  # noqa: S310 - scheme validated above
+    )
     try:
-        with urllib.request.urlopen(
+        with urllib.request.urlopen(  # noqa: S310 - scheme validated above
             req, timeout=30
-        ) as reply:  # noqa: S310 - scheme validated above
+        ) as reply:
             return reply.status, json.load(reply)
     except urllib.error.HTTPError as err:
         return err.code, json.load(err)
