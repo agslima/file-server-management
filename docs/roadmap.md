@@ -74,7 +74,7 @@ This is a verification/governance roadmap, distinct from the product milestones 
 | 3 | Adversarial governance | ✅ Complete | Adversarial review and multi-agent workflow policies define review scope, findings, handoffs, disagreement handling, and human acceptance. |
 | 4 | Formal specifications | ✅ Specification baseline complete | Six critical domain invariants and the formal-methods approach are documented. Executable models and proofs are explicitly not complete. |
 | 5 | Repository-instruction integration | ✅ Complete | Root/scoped agent instructions and governance references direct agents to the canonical architecture, ledger, and verification policies without duplicating them. |
-| 6 | Progressive automation | 🟡 In progress | 6A–6E are complete for their approved scopes. 6F implementation and live ruleset alignment are merged; File Engine acceptance evidence is recorded; documentation-only acceptance remains pending. |
+| 6 | Progressive automation | ✅ Acceptance demonstrated | 6A–6E are complete for their approved scopes. Both 6F post-merge acceptance scenarios are evidenced; closure takes effect on merge of the evidence reconciliation PR with mandatory checks satisfied. |
 
 Stage completion is evidence-based. A policy, script, workflow definition, or model file is not proof that the corresponding check executed successfully or that the implementation conforms.
 
@@ -163,9 +163,9 @@ Stage completion is evidence-based. A policy, script, workflow definition, or mo
 
 **Goal:** Turn the documented verification requirements into reproducible, traceable evidence without creating duplicate CI jobs, premature merge gates, or unmaintainable formal machinery.
 
-**Status:** 🟡 In progress — implementation complete; final post-merge acceptance pending.
+**Status:** ✅ Acceptance demonstrated for the approved scope; closure on merge of the Stage 6F evidence record after mandatory final checks.
 
-Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented and merged for their approved scopes. Stage 6 is not yet marked complete because the documentation-only Stage 6F path-selection acceptance scenario below still requires hosted evidence. Future verification areas remain unscoped and are not prerequisites for this stage's defined exit criteria.
+Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented and merged for their approved scopes. Both post-merge path-selection acceptance scenarios are now evidenced below; closure takes effect when the Stage 6F evidence reconciliation PR merges with mandatory final checks satisfied. Future verification areas remain unscoped and are not prerequisites for this stage's defined exit criteria.
 
 #### Stage 6A — Automation baseline reconciliation
 
@@ -255,7 +255,7 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 #### Stage 6F — Evidence reconciliation and selective enforcement
 
-**Status:** 🟡 Implementation merged; File Engine acceptance recorded; documentation-only acceptance pending.
+**Status:** ✅ Both controlled post-merge acceptance scenarios demonstrated; closure on merge of the evidence record after mandatory final checks.
 
 **Merged scope and outcome:**
 
@@ -267,7 +267,7 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 
 **Post-merge acceptance evidence (reviewed 2026-12-31 UTC):**
 
-1. **Documentation-only PR — pending:** this evidence-reconciliation change is the controlled scenario. Require successful policy validation and PR Merge Gate, appropriate skips for component/E2E paths, and all eight required contexts on the final PR head. Record the run, jobs, head and tested merge SHA after execution; do not infer results from workflow definitions.
+1. **Documentation-only PR — observed:** [PR #553](https://github.com/agslima/file-server-management/pull/553), initial head `4ed5da60c302ffa6ccf32127d1ca494076e8cfd6`, tested merge `611b19b7807596c2581706fc6592a86a97a62034` into base `7925063e693114b5f29818a102f2fe7348a7695b`, [CI run 53059417475](https://github.com/agslima/file-server-management/actions/runs/53059417475) (2027-01-01 UTC / 2026-12-31 São Paulo). Change Detection, [Verification Policy Validation](https://github.com/agslima/file-server-management/actions/runs/53059417475/job/164300601393), Doc Drift Check (164300601355), Ledger Baseline Gate (164300601261), Pre-E2E Gate (164301971632) and [PR Merge Gate](https://github.com/agslima/file-server-management/actions/runs/53059417475/job/164302126344) succeeded. All eight required check contexts succeeded on the initial head with exact integration IDs (CodeQL 57789; other seven 15368). Dedicated backend/frontend/File Engine component jobs and all three E2E jobs (OIDC, CL-020, upload lifecycle) skipped as inapplicable; the curated ledger baseline still ran. Aggregate gate log confirms `CHANGED_VERIFICATION_POLICY: true`, `VERIFICATION_POLICY_RESULT: success` and the three E2E results skipped. Planner artifact 18368267701 recommends R3/L4, incomplete invariant assessment across the two mutation reports and roadmap; semantic review confirms evidence-only changes, normative invariants unchanged. Advisory model job 164300601608 repeated all controls and [mutation run 53059417460](https://github.com/agslima/file-server-management/actions/runs/53059417460) repeated the same classifications on the tested merge; all six source artifacts inspected (see PR evidence). These are results for the original eight-file documentation-only revision, not a claim that later commits have already passed CI. The final evidence-only commit must itself satisfy all required checks before merge.
 2. **File Engine PR — observed:** [PR #536](https://github.com/agslima/file-server-management/pull/536), head `5aef2fcb47a19d3827f278ec3a8267237a29c794`, tested merge `bdaedcf0830d58a349f9e7d575d2664557cc5354`, [CI run 52444763787](https://github.com/agslima/file-server-management/actions/runs/52444763787). Go checks (job 162236329696), coverage, lint, document drift, ledger, security ownership, pre-E2E, all three E2E jobs and [aggregate gate](https://github.com/agslima/file-server-management/actions/runs/52444763787/job/162239165743) succeeded. Backend, frontend, verification-policy and model jobs skipped as inapplicable. All eight required contexts on the head matched the active manifest's integration IDs and succeeded. The [planner job](https://github.com/agslima/file-server-management/actions/runs/52444763787/job/162236238074) succeeded; artifact 18112977362 recommended R3/L4 across six domains and flagged unknown paths for triage. This report is advisory, not evidence of execution. [PR #548](https://github.com/agslima/file-server-management/pull/548), [CI 52906991225](https://github.com/agslima/file-server-management/actions/runs/52906991225), tested merge `176350a8771c4fcaf64c4709bc52f86ceeb784b8`, also passed Go, policy validation, E2E and aggregate gate.
 
 **Additional acceptance controls and discrepancies:**
@@ -277,7 +277,7 @@ Stage 6 is intentionally progressive. Sub-stages 6A–6F have been implemented a
 - Active ruleset 11270237 was re-read on 2026-12-31 and matched all eight manifest contexts and integration IDs. No workflow, ruleset, required-check, threshold or capability-status change was made in this reconciliation.
 - Repeated hosted [Auth](evidence/mutation_pilot_report_internal_auth.md) and [AuthZ](evidence/mutation_pilot_report_internal_authz.md) artifacts and [model controls](verification/upload-scan-gate-conformance.md) have been inspected. The uncovered AuthZ mutant remains explicitly classified; model evidence remains bounded. Stage 7E is already implemented (CL-089; see below).
 
-Do not mark Stage 6F or Stage 6 complete until the documentation-only result is recorded and acceptance-critical discrepancies are resolved. Historical merge timing, advisory risk recommendation and uncovered mutant follow-up are explicitly tracked limitations, not reasons to silently change enforcement.
+Both controlled scenarios now have recorded results. Selective enforcement is demonstrated for the reviewed revisions; closure is conditional on the evidence record satisfying mandatory checks and being merged. Historical merge timing, advisory risk recommendation and uncovered mutant follow-up are explicitly tracked limitations, not reasons to silently change enforcement.
 
 **Exit criterion:** Selective enforcement is justified and operationally documented, the active ruleset matches the repository manifest, and post-merge path-selection behavior is demonstrated with the two controlled PR scenarios.
 
