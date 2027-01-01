@@ -1,4 +1,4 @@
-name: Go Mutation Testing (Auth & AuthZ)
+name: Go Mutation Testing
 
 on:
   pull_request:
@@ -34,7 +34,7 @@ env:
 
 jobs:
   mutation-auth:
-    # Fork and Dependabot PRs cannot use the repository's database secret.
+    # Fork cannot use the repository's database secret.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.pull_request.head.repo.full_name == github.repository
