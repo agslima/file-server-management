@@ -1,0 +1,176 @@
+# M1 baseline experiment only. Not a required status or permanent integration.
+name: M1 Scanner Mutation Baseline (advisory)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/m1-scanner-mutation-baseline.yml'
+
+permissions:
+  contents: read
+
+env:
+  GOLANG_VERSION: '1.27.5'
+  GREMLINS_VERSION: 'v0.8.0'
+
+jobs:
+  scanner-mutation:
+    name: M1 scanner mutation (attempt ${{ matrix.attempt }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 48d1dcbc5a4cb7ad13929bd6d155d8fb37c6c1a7
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+          cache-dependency-path: file-engine/go.sum
+      - name: Install tool and record identity
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/m1-scanner"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/revision.txt"
+          go version > "$out/go-version.txt"
+          LC_ALL=C sha256sum internal/adapters/security/*.go > "$out/source.sha256"
+          go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
+          go version -m "$(command -v gremlins)" > "$out/gremlins-version.txt"
+          sha256sum "$(command -v gremlins)" > "$out/gremlins.sha256"
+      - name: Baseline unit, race, coverage and vet
+        id: baseline
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/m1-scanner"
+          go test -json -count=1 ./internal/adapters/security | tee "$out/unit.jsonl"
+          jq -es '
+            [.[] | select(.Test != null)] as $tests |
+            all($tests[]; .Action != "skip") and
+            all("TestBuildMalwareScannerFromEnv", "TestClamAVScannerReturnsCleanAndInfected",
+                "TestClamAVRejectsMalformedStreamVerdicts", "TestClamAVScannerMTLS",
+                "TestClamAVCannotDowngrade";
+                . as $name | any($tests[]; .Action == "pass" and .Test == $name))
+          ' "$out/unit.jsonl"
+          go test -race -count=1 ./internal/adapters/security | tee "$out/race.log"
+          go test -count=1 -coverprofile="$out/coverage.out" ./internal/adapters/security | tee "$out/coverage.log"
+          go vet ./internal/adapters/security 2>&1 | tee "$out/vet.log"
+      - name: Run bounded mutation campaign
+        id: mutation
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/m1-scanner"
+          timeout 10m gremlins unleash ./internal/adapters/security --workers=2 --timeout-coefficient=5 \
+            --output="$out/mutation-report.json" 2>&1 | tee "$out/mutation-run.log"
+          jq -er -f ../.github/actions/go-mutation/summary.jq "$out/mutation-report.json" | tee "$out/summary.txt"
+          jq -e '.baseline_verified == true and ([.files[].mutations[].status] | length > 0 and all(.[]; . == "KILLED" or . == "LIVED" or . == "NOT COVERED" or . == "NOT VIABLE"))' "$out/mutation-report.json"
+          git diff --exit-code
+      - name: Retain outcomes
+        if: always()
+        shell: bash
+        env:
+          BASELINE: ${{ steps.baseline.outcome }}
+          MUTATION: ${{ steps.mutation.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/m1-scanner"
+          printf 'baseline=%s\nmutation=%s\n' "$BASELINE" "$MUTATION" > "$RUNNER_TEMP/m1-scanner/outcome.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: m1-scanner-${{ github.run_id }}-run-${{ github.run_attempt }}-attempt-${{ matrix.attempt }}
+          path: ${{ runner.temp }}/m1-scanner/
+          if-no-files-found: error
+          retention-days: 30
+
+  scanner-claims:
+    name: M1 scanner claim validation and fault controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 48d1dcbc5a4cb7ad13929bd6d155d8fb37c6c1a7
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+          cache-dependency-path: file-engine/go.sum
+      - name: Validate CL-079 and CL-080
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/m1-claims"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/revision.txt"
+          go test -json -count=1 ./internal/adapters/security ./internal/di -run 'TestBuildMalwareScannerFromEnv|TestBuildRequiredUploadScanner' | tee "$out/cl079.jsonl"
+          go test -json -count=1 ./internal/services -run TestContentIdentityBinding | tee "$out/cl080-services.jsonl"
+          go test -json -count=1 ./internal/adapters/security -run 'TestClamAVScannerReturnsCleanAndInfected|TestClamAVRejectsMalformedStreamVerdicts' | tee "$out/cl080-scanner.jsonl"
+          go test -json -count=1 ./tests/integration -run 'TestUploadRealScannerIntegrationEmitsMetricsAndLogs|TestUploadScanGateDirtyPreventsPromotion' | tee "$out/cl080-integration.jsonl"
+          for log in "$out"/*.jsonl; do
+            jq -es 'any(.[]; .Action == "pass" and .Test != null) and all(.[]; .Action != "skip")' "$log"
+          done
+      - name: Negative controls in separate Go overlays
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "m1-claims"
+          controls = [
+              ("stub-profile", "clamav_scanner.go", 'profile != "dev" && profile != "test"', 'profile != "dev" && profile != "test" && profile != "prod"', "TestBuildMalwareScannerFromEnv", "expected ENV_PROFILE configuration error"),
+              ("verdict", "clamav_scanner.go", 'response == "stream: OK"', 'response == "stream: OK" || response == "stream: NOT OK"', "TestClamAVRejectsMalformedStreamVerdicts", "unexpected clean verdict"),
+              ("client-auth", "clamav_transport.go", "if !requested {", "if !requested && false {", "TestClamAVScannerMTLS", "expected rejection before reading content"),
+          ]
+          results = []
+          for name, filename, old, new, test, assertion in controls:
+              source = pathlib.Path("internal/adapters/security", filename).resolve()
+              original = source.read_text()
+              if original.count(old) != 1:
+                  raise RuntimeError(f"{name}: expected one mutation site")
+              directory = out / name
+              directory.mkdir()
+              replacement = directory / filename
+              replacement.write_text(original.replace(old, new, 1))
+              overlay = directory / "overlay.json"
+              overlay.write_text(json.dumps({"Replace": {str(source): str(replacement)}}))
+              base = ["go", "test", "-count=1", "-overlay", str(overlay)]
+              package = "./internal/adapters/security"
+              compile_check = subprocess.run(base + ["-run", "^$", package], capture_output=True, text=True, timeout=120)
+              (directory / "compile.log").write_text(compile_check.stdout + compile_check.stderr)
+              if compile_check.returncode:
+                  raise RuntimeError(f"{name}: compile check failed; not a kill")
+              result = subprocess.run(base + ["-json", "-run", f"^{test}$", package], capture_output=True, text=True, timeout=120)
+              (directory / "test.jsonl").write_text(result.stdout)
+              (directory / "stderr.log").write_text(result.stderr)
+              events = [json.loads(line) for line in result.stdout.splitlines()]
+              detected = result.returncode != 0 and any(e.get("Action") == "fail" and e.get("Test") == test for e in events) and any(assertion in e.get("Output", "") for e in events)
+              results.append({"control": name, "detected": detected, "exit": result.returncode})
+              (out / "controls.json").write_text(json.dumps(results, indent=2))
+          if not all(r["detected"] for r in results):
+              raise SystemExit("One or more negative controls not detected")
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: m1-scanner-claims-${{ github.run_id }}-run-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m1-claims/
+          if-no-files-found: error
+          retention-days: 30
