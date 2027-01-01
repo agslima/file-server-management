@@ -11,6 +11,7 @@ This document defines operational ownership and evidence handling for the report
 | Activity | Accountable role | Operational responsibility |
 | :-- | :-- | :-- |
 | Change mapping and planner tests | Engineering Governance | Maintain path rules, check catalog, deterministic planner behavior, and workflow-alignment regression tests. |
+| Risk-to-evidence observation | Engineering Governance | Maintain the scoped assurance record, trusted-base classifier/validator, evidence disposition and observations; do not assert review independence or change gate enforcement through this report. |
 | Backend Coverage and caller-bound contract fixtures | Backend and File Engine maintainers | Maintain PHP coverage scope, shared vectors, negative cases and positive controls; review OtterWise path mapping and upload outcomes. |
 | Go fuzz campaigns and mutation campaigns for Auth and AuthZ | File Engine maintainers | Maintain target selection, seed corpus, tool versions, campaign bounds, and interpretation of findings. |
 | Upload scan-gate TLA+ model | Security Architecture / File Engine maintainers | Maintain the model, positive/negative configurations, runner, and implementation-conformance limitations. |
@@ -23,6 +24,7 @@ These are role assignments, not claims of independent review. Where one maintain
 | Activity | Trigger and scope | Timeout | Retention | Merge-gate status |
 | :-- | :-- | :-- | :-- | :-- |
 | Verification planner | Every PR to main; computes a report from the PR base/head diff and runs planner/API-adapter tests | 5 minutes | JSON/Markdown artifact: 30 days | Advisory; excluded from PR Merge Gate dependencies |
+| Risk-to-Evidence Report | Every PR to main after aggregate and selected CI jobs; current PR metadata and trusted-base plan/validator, candidate bootstrap explicitly identified | 5 minutes | JSON/Markdown report and plan: 30 days | Advisory; excluded from PR Merge Gate dependencies; a green report job does not mean completeness passed |
 | Backend Coverage | Backend-path PRs and pushes to main; PCOV/Clover for app/ via tests/Unit; OtterWise only on main pushes or same-repository non-bot PRs | 10 minutes | Clover XML generated and validated in job; not uploaded as a GitHub artifact | Advisory; excluded from PR Merge Gate dependencies; the existing unit smoke gate remains required |
 | Go fuzz campaign | Weekly Monday 03:40 UTC and manual dispatch; three selected targets, 60 seconds each | 15 minutes | Logs artifact: 30 days | Advisory; not a required PR check |
 | Auth and AuthZ mutation pilot | PR changes to either package, the PostgreSQL authorization test or helper, migrations 0001/0002, Go module files, workflow, shared action or either pilot Markdown report. Manual dispatch also runs both packages. | 15 minutes per job, including a 10-minute cap on Gremlins | Three attempts per package, 30 days per artifact | Advisory without score thresholds |
@@ -33,6 +35,7 @@ The PR model job is path-scoped in .github/workflows/ci.yml. The scheduled/manua
 ## Failure interpretation and reruns
 
 - **Planner:** a successful planner job means policy validation, tests, and report generation completed for that run. Inspect the JSON/Markdown artifact and the actual workflow jobs separately; planner recommendations do not prove those jobs ran. If the planner job fails, treat its report as unavailable. Rerun only for a credible transient runner/service failure; fix policy, test, or parsing failures rather than repeatedly retrying them.
+- **Risk-to-evidence:** inspect the report disposition separately from job success; missing, stale, malformed or cancelled evidence is inconclusive. A failed observed aggregate gate cannot be overridden. Update the PR assurance record and rerun this advisory job only if the same head/base are current. See [Stage 7B](risk-to-evidence.md) for requirements and rollout.
 - **Go fuzz:** a failed campaign is a finding or an inconclusive run until the log is inspected. Preserve and investigate any reproducer before rerunning. Retry only when evidence points to infrastructure/tooling failure; do not erase a reproducible crash by replacing it with a later green run.
 - **Auth and AuthZ mutation:** inspect each package independently. Installation, prerequisite and mutation steps allow failures. A failed installation skips prerequisites and a failed prerequisite skips Gremlins. Each Auth job has a disposable PostgreSQL 16 service. Its prerequisite runs the PostgreSQL auth and integration tests and rejects missing required cases or skips. AuthZ runs its unit suite without PostgreSQL. The planner retains the `authz-mutation-pilot` identifier for both jobs.
   - Set the Actions repository secret `MUTATION_POSTGRES_PASSWORD` to a unique password used only by the disposable service. Auth passes it separately from the connection URL via `PGPASSWORD`. A missing secret prevents database startup. Fork and Dependabot PRs run only AuthZ. For complete evidence, dispatch the workflow on a trusted revision with the secret configured.
@@ -47,7 +50,7 @@ For any activity, use GitHub's failed-job rerun only when the failure is plausib
 
 ## Evidence retention and records
 
-- The planner, fuzz, mutation and model workflows explicitly retain their uploaded artifacts for **30 days**; this does not include PHP Clover XML. Evidence needed beyond 30 days must be copied to durable storage **before** it is linked from a PR, issue, release record, or investigation record; a link to the original workflow artifact alone is insufficient once the artifact expires.
+- The planner, risk-to-evidence report, fuzz, mutation and model workflows explicitly retain their uploaded artifacts for **30 days**; this does not include PHP Clover XML. Evidence needed beyond 30 days must be copied to durable storage **before** it is linked from a PR, issue, release record, or investigation record; a link to the original workflow artifact alone is insufficient once the artifact expires.
 - GitHub Actions run-log retention is controlled separately by repository settings. This policy does not assert a specific retention period for hosted run logs.
 - Record the workflow run URL, job, commit/PR, result, and artifact name for material findings. For model evidence, include both positive and negative-control outcomes. For mutation evidence, include all three attempts for each package and their outcome files.
 - A green aggregate merge gate does not imply that an advisory campaign ran, passed, or was reviewed.

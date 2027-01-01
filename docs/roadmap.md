@@ -290,6 +290,14 @@ Both controlled scenarios now have recorded results. Selective enforcement is de
 5. CI enforcement is limited to checks whose reliability and maintenance costs are understood and whose scope is justified.
 6. No planner recommendation is mistaken for an executed check, no model proof is mistaken for implementation proof, and no policy document is mistaken for implemented capability.
 
+### Stage 7B — Risk-to-evidence enforcement (report-only observation)
+
+**Status:** 🟡 Introducing the advisory first increment; hosted and trusted-base representative observations remain pending.
+
+Approved scope: effective risk is max(planner, reviewed); machine-readable evidence requirements for selected R3/L4 changes; a revision-bound assurance record links claim, argument, assumptions, limitations, actual outcomes and acceptance, with ledger IDs and invariant triage. Distinguish pass, fail, inconclusive and justified N/A. The trusted-base planner remains advisory. Observe actual CI job results without introducing another required status context, a blanket campaign requirement, automatic capability promotion or independent-review claim.
+
+[Stage 7B policy and observation protocol](verification/risk-to-evidence.md) and CL-092 describe the bounded pilot. A successful report job does not imply completeness or merge authorization; the existing required checks remain unchanged. Only after representative complete/incomplete/escalated/lower-risk PRs and documented evidence review may a separate selective enforcement decision be proposed.
+
 ### Stage 7E — PHP and cross-service assurance
 
 Approved scope: PHP coverage with OtterWise, authorization-negative tests, shared Go/PHP vectors and caller-bound cross-tenant acceptance. Implementation and hosted evidence are tracked in CL-089 and [behavioral acceptance](verification/behavioral-acceptance.md#stage-7e--caller-bound-cross-tenant-acceptance). The existing merge-gate contexts are retained; PHP coverage is advisory. No production authentication policy is changed. PHP mutation testing remains conditional on a meaningful scope and observed coverage baseline; see [evidence operations](verification/evidence-operations.md).

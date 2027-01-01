@@ -73,7 +73,9 @@ the same PR.
 
 The `.github/workflows/ci.yml` runs `Verification Plan (report-only)` on pull requests. It publishes a deterministic change-to-risk/invariant plan and remains advisory; it is not a required status context and is not execution evidence.
 
-A separate `Verification Policy Validation (conditional)` job runs only when planner/mapping policy, its tests, merge-gate evaluator, branch-rules manifest, governance documentation, or required-check producer workflows change. It validates JSON, planner/API-adapter tests, the exact required-check manifest contract, and aggregate-gate tests. It is a dependency of `PR Merge Gate`, so failure blocks a policy-changing PR without adding a ninth required status context. For unrelated PRs it is skipped and the aggregate accepts that skip.
+A separate `Verification Policy Validation (conditional)` job runs only when planner/mapping policy, its tests, merge-gate evaluator, branch-rules manifest, governance documentation, or required-check producer workflows change. It validates JSON, planner/API-adapter and risk-to-evidence tests, the exact required-check manifest contract, and aggregate-gate tests. It is a dependency of `PR Merge Gate`, so failure blocks a policy-changing PR without adding a ninth required status context. For unrelated PRs it is skipped and the aggregate accepts that skip.
+
+The `Risk-to-Evidence Report (advisory)` job runs downstream of the existing gate and is not a required context. See [Stage 7B](verification/risk-to-evidence.md); no planner, report, label or manual declaration bypasses or changes any required check.
 
 ## Documentation and ADR drift contract
 

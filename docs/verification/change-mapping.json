@@ -22,7 +22,8 @@
       "additional_check_ids": [
         "adversarial-review",
         "invariant-assurance-argument",
-        "implementation-conformance-review"
+        "implementation-conformance-review",
+        "risk-evidence-report"
       ]
     }
   },
@@ -54,11 +55,17 @@
       "supply-chain-validation",
       "adversarial-review",
       "invariant-assurance-argument",
-      "implementation-conformance-review"
+      "implementation-conformance-review",
+      "risk-evidence-report"
     ],
     "rationale": "At least one changed path has no explicit mapping. Do not infer that no invariant is affected; require conservative review of all critical invariant domains."
   },
   "check_catalog": {
+    "risk-evidence-report": {
+      "label": "Scoped risk-to-evidence completeness observation",
+      "availability": "automated_advisory",
+      "source": ".github/workflows/ci.yml — Risk-to-Evidence Report (advisory); not a required context"
+    },
     "backend-checks": {
       "label": "Backend tests and static checks",
       "availability": "automated_existing",
@@ -673,6 +680,23 @@
         "docs/verification/evidence-operations.md"
       ],
       "risk_profile": "R2",
+      "invariants": [],
+      "check_ids": [
+        "doc-drift-check"
+      ],
+      "areas": [
+        "governance"
+      ]
+    },
+    {
+      "id": "risk-to-evidence-policy",
+      "patterns": [
+        "docs/verification/risk-to-evidence.md",
+        "scripts/governance/verification_evidence.py",
+        "scripts/governance/test_verification_evidence.py",
+        ".github/pull_request_template.md"
+      ],
+      "risk_profile": "R3",
       "invariants": [],
       "check_ids": [
         "doc-drift-check"

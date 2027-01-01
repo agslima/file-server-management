@@ -53,6 +53,8 @@ Risk-driven planner output (advisory only):
 
 <!-- The planner is report-only. Its output does not replace the author's risk rationale or human review. -->
 
+Stage 7B assurance record (report-only observation): copy the single `fsm-assurance` JSON block from [Risk-to-Evidence Observation](docs/verification/risk-to-evidence.md), fill the current full base/head SHAs, reviewed risk and triage. For effective R3/L4 include all six evidence dispositions, bounded argument, assumptions, limitations and review disclosure. Effective risk is max(planner, reviewed); no lower reviewed rating waives the floor. Machine completeness is not approval. Do not claim unexecuted checks passed.
+
 Capability Ledger
 
 Related claims:
