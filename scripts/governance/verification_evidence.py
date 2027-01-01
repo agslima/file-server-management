@@ -182,7 +182,7 @@ def observe_jobs(needs: Any) -> dict[str, str]:
     needs = obj(needs, "CI needs")
     results = {}
     for job_id, entry in needs.items():
-        require(re.fullmatch(r"[a-z][a-z0-9-]*", job_id) is not None, "invalid job identifier")
+        require(re.fullmatch(r"[a-z][a-z0-9_-]*", job_id) is not None, "invalid job identifier")
         result = obj(entry, "CI job").get("result")
         require(isinstance(result, str) and result in JOB_RESULTS, "invalid CI job result")
         results[job_id] = result
