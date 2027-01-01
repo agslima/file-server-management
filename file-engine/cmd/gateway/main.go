@@ -14,18 +14,14 @@ import (
 	pb "github.com/agslima/file-server-management/file-engine/pkg/generated"
 )
 
-func run() error {
-	ctx := context.Background()
+func run(ctx context.Context, endpoint string, serve func(*http.Server) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	mux := runtime.NewServeMux()
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
 
-	// After generating the code, the following function will be available:
-	// pb.RegisterFileEngineHandlerFromEndpoint(ctx, mux, "localhost:50051", opts)
-	// Use the generated pkg to register handlers.
-	if err := pb.RegisterFileEngineHandlerFromEndpoint(ctx, mux, "localhost:50051", opts); err != nil {
+	if err := pb.RegisterFileEngineHandlerFromEndpoint(ctx, mux, endpoint, opts); err != nil {
 		return err
 	}
 
@@ -38,12 +34,12 @@ func run() error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	return srv.ListenAndServe()
+	return serve(srv)
 }
 
 func main() {
 	flag.Parse()
-	if err := run(); err != nil {
+	if err := run(context.Background(), "localhost:50051", (*http.Server).ListenAndServe); err != nil {
 		log.Fatal(err)
 	}
 }
