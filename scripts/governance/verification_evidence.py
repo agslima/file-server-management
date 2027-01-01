@@ -229,7 +229,7 @@ def assess_requirement(name: str, raw: Any, jobs: dict[str, str]) -> dict:
     elif ref.strip():
         ref = nonblank(ref, "evidence reference")
     job = row["ci_job"]
-    require(job is None or (isinstance(job, str) and re.fullmatch(r"[a-z][a-z0-9-]*", job)), "invalid evidence job ID")
+    require(job is None or (isinstance(job, str) and re.fullmatch(r"[a-z][a-z0-9_-]*", job)), "invalid evidence job ID")
     require(job != "pr-merge-gate", "aggregate gate is not scoped assurance evidence")
     require(job != MODEL_JOB or name == "model_analysis", "model job cannot establish implementation or other assurance")
     require(name != "model_analysis" or job in (None, MODEL_JOB), "the selected model job is the only same-run model evidence")
