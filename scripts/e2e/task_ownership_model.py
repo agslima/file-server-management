@@ -44,11 +44,7 @@ def verify(fault=None):
                 raise AssertionError((fault, initial, events, "ownership changed"))
             for caller, member in product(CALLERS, (False, True)):
                 allowed = disclose(record, caller, member, fault)
-                safety = (
-                    expected is not None
-                    and caller == expected[:2]
-                    and member
-                )
+                safety = expected is not None and caller == expected[:2] and member
                 if allowed != safety:
                     raise AssertionError((fault, initial, events, caller, member))
                 checked += 1

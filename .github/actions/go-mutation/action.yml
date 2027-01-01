@@ -2,7 +2,7 @@ name: Go mutation pilot
 description: Run one advisory Gremlins campaign and retain its evidence
 inputs:
   package:
-    description: File Engine package (auth or authz)
+    description: File Engine package (auth, authz or scanner)
     required: true
   attempt:
     description: Matrix attempt number
@@ -16,11 +16,41 @@ runs:
         go-version: ${{ env.GOLANG_VERSION }}
         cache-dependency-path: file-engine/go.sum
 
-    - name: Install pinned Gremlins
+    - name: Fetch locked Gremlins source
+      id: tool-source
+      continue-on-error: true
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: go-gremlins/gremlins
+        ref: f5764b6970f39363dad65fa4c30f0d8b34468f41 # v0.8.0
+        path: .mutation-tool
+        persist-credentials: false
+
+    - name: Build Gremlins from locked dependencies
       id: install
       continue-on-error: true
       shell: bash
-      run: go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
+      if: steps.tool-source.outcome == 'success'
+      working-directory: .mutation-tool
+      env:
+        GOWORK: 'off'
+        GOTOOLCHAIN: local
+      run: |
+        set -euo pipefail
+        out="${RUNNER_TEMP}/mutation-artifacts"
+        mkdir -p "${out}" "${RUNNER_TEMP}/mutation-bin"
+        test "$(git rev-parse HEAD)" = f5764b6970f39363dad65fa4c30f0d8b34468f41
+        test "$(git hash-object go.mod)" = 036b6350234a0492c3f6b11229e9d06cd2b50dc3
+        test "$(git hash-object go.sum)" = 4d11d87a69694a21b4cf06acc49ef83dc814673d
+        go mod download
+        go mod verify
+        go build -mod=readonly -trimpath -o "${RUNNER_TEMP}/mutation-bin/gremlins" ./cmd/gremlins
+        git diff --exit-code -- go.mod go.sum
+        git rev-parse HEAD > "${out}/gremlins-source.txt"
+        sha256sum go.mod go.sum "${RUNNER_TEMP}/mutation-bin/gremlins" > "${out}/tool.sha256"
+        go version -m "${RUNNER_TEMP}/mutation-bin/gremlins" > "${out}/gremlins-version.txt"
+        echo "${RUNNER_TEMP}/mutation-bin" >> "${GITHUB_PATH}"
+
 
     - name: Verify package prerequisites
       id: prerequisite
@@ -46,6 +76,27 @@ runs:
             ' "${out}/prerequisites.jsonl"
             ;;
           authz) go test -count=1 ./internal/authz | tee "${out}/prerequisites.txt" ;;
+          scanner)
+            target=./internal/adapters/security
+            git rev-parse HEAD > "${out}/revision.txt"
+            go version > "${out}/go-version.txt"
+            LC_ALL=C sha256sum internal/adapters/security/*.go > "${out}/source.sha256"
+            test -z "$(gofmt -l internal/adapters/security/*.go)"
+            go test -json -count=1 "$target" | tee "${out}/prerequisites.jsonl"
+            jq -es '
+              [.[] | select(.Test != null)] as $tests |
+              all($tests[]; .Action != "skip") and
+              all("TestScannerStreamProgress", "TestScannerStreamReadError", "TestScannerShortWrites",
+                  "TestClamAVConstructorTimeout", "TestBuildMalwareScannerFromEnv",
+                  "TestClamAVRejectsMalformedStreamVerdicts", "TestClamAVScannerMTLS",
+                  "TestClamAVCannotDowngrade";
+                  . as $name | any($tests[]; .Action == "pass" and .Test == $name))
+            ' "${out}/prerequisites.jsonl"
+            go test -race -count=1 "$target" | tee "${out}/race.log"
+            go test -count=1 -coverprofile="${out}/coverage.out" "$target" | tee "${out}/coverage.log"
+            go vet "$target" 2>&1 | tee "${out}/vet.log"
+            ;;
+
           *) exit 1 ;;
         esac
 
@@ -61,12 +112,17 @@ runs:
         set -euo pipefail
         out="${RUNNER_TEMP}/mutation-artifacts"
         case "${PACKAGE}" in
-          auth) limit=--timeout-min=15s ;;
-          authz) limit=--timeout-coefficient=5 ;;
+          auth) target=./internal/auth; limit=--timeout-min=15s ;;
+          authz) target=./internal/authz; limit=--timeout-coefficient=5 ;;
+          scanner) target=./internal/adapters/security; limit=--timeout-min=10s; export FSM_SCANNER_MUTATION=1 ;;
           *) exit 1 ;;
         esac
-        timeout 10m gremlins unleash "./internal/${PACKAGE}" "${limit}" --workers=2 \
+        timeout 10m gremlins unleash "${target}" "${limit}" --workers=2 \
           --output="${out}/mutation-report.json" 2>&1 | tee "${out}/mutation-run.log"
+        if [[ "${PACKAGE}" == scanner ]]; then
+          jq -e '.baseline_verified == true and ([.files[].mutations[].status] | length > 0 and all(.[]; . == "KILLED" or . == "LIVED" or . == "NOT COVERED" or . == "NOT VIABLE"))' "${out}/mutation-report.json"
+          git diff --exit-code
+        fi
 
     - name: Record advisory outcomes
       if: always()

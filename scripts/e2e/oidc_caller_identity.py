@@ -46,9 +46,13 @@ def fetch(url, data=None, token=None, correlation=None, method=None):
         headers["Authorization"] = "Bearer " + token
     if correlation is not None:
         headers["X-Request-Id"] = correlation
-    req = urllib.request.Request(url, data, headers, method=method)  # noqa: S310 - scheme validated above
+    req = urllib.request.Request(  # noqa: S310 - scheme validated above
+        url, data, headers, method=method
+    )
     try:
-        with urllib.request.urlopen(req, timeout=30) as reply:  # noqa: S310 - scheme validated above
+        with urllib.request.urlopen(  # noqa: S310 - scheme validated above
+            req, timeout=30
+        ) as reply:
             return reply.status, json.load(reply)
     except urllib.error.HTTPError as err:
         return err.code, json.load(err)
@@ -196,9 +200,13 @@ def check_task_status(task_id, access, expected_status=None):
             require(code == 404, f"task denial returned HTTP {code}")
             require(
                 body.get("message") == "task not found"
-                and not {"taskId", "task_id", "status", "progress", "tenant_id"}.intersection(
-                    body
-                ),
+                and not {
+                    "taskId",
+                    "task_id",
+                    "status",
+                    "progress",
+                    "tenant_id",
+                }.intersection(body),
                 "task denial disclosed details",
             )
         else:
@@ -283,7 +291,15 @@ INSERT INTO user_tenants (user_id, tenant_id) VALUES (:'subject', 'acme') ON CON
             check_task_status(task_id, callers[subject], "queued")
             check_task_status(task_id, callers[bob if subject == alice else alice])
             record = json.loads(
-                run("exec", "-T", "redis", "redis-cli", "--raw", "GET", "task:" + task_id)
+                run(
+                    "exec",
+                    "-T",
+                    "redis",
+                    "redis-cli",
+                    "--raw",
+                    "GET",
+                    "task:" + task_id,
+                )
             )
             require(
                 record.get("owner_user_id") == subject
