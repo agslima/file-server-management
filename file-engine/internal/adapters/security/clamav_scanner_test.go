@@ -62,6 +62,7 @@ func TestScannerStreamProgress(t *testing.T) {
 }
 
 func testScannerWireFrames(t *testing.T) {
+	t.Helper()
 	const block = 32 * 1024
 	for _, size := range []int{0, 1, block - 1, block, block + 1, 2 * block} {
 		payload := make([]byte, size)
