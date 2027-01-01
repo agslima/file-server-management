@@ -256,7 +256,10 @@ class EvidenceTests(unittest.TestCase):
 
             def git(*args: str) -> str:
                 return subprocess.check_output(
-                    ["git", "-c", "user.name=Verification Fixture", "-c", "user.email=verification@example.invalid", *args],
+                    [
+                        "git", "-c", "commit.gpgsign=false", "-c", "user.name=Verification Fixture",
+                        "-c", "user.email=verification@example.invalid", *args,
+                    ],
                     cwd=repo, stderr=subprocess.STDOUT, text=True,
                 ).strip()
 
