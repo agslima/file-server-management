@@ -2,7 +2,7 @@ name: Go mutation pilot
 description: Run one advisory Gremlins campaign and retain its evidence
 inputs:
   package:
-    description: File Engine package (auth, authz or scanner)
+    description: File Engine package (auth, authz, scanner or upload)
     required: true
   attempt:
     description: Matrix attempt number
@@ -97,6 +97,25 @@ runs:
             go vet "$target" 2>&1 | tee "${out}/vet.log"
             ;;
 
+          upload)
+            target=./internal/services
+            git rev-parse HEAD > "${out}/revision.txt"
+            go version > "${out}/go-version.txt"
+            LC_ALL=C sha256sum internal/services/*.go go.mod go.sum > "${out}/source.sha256"
+            test -z "$(gofmt -l internal/services/upload_service_test.go)"
+            go test -json -count=1 "$target" | tee "${out}/prerequisites.jsonl"
+            jq -es '
+              [.[] | select(.Test != null)] as $tests |
+              all("TestContentIdentityBindingRejectsChangedStage", "TestContentIdentityBindingPublishesOnlyScannedSnapshot",
+                  "TestContentIdentityBindingRejectsIncompleteScan", "TestContentIdentityBindingSnapshotBoundaries",
+                  "TestContentIdentityBindingRetryRescansFromStart", "TestRestoreQuarantinedObjectRequiresFreshCleanScan",
+                  "TestRestoreRejectsStaleScan";
+                  . as $name | any($tests[]; .Action == "pass" and .Test == $name))
+            ' "${out}/prerequisites.jsonl"
+            go test -race -count=1 "$target" -run 'TestContentIdentityBinding|TestRestoreQuarantinedObjectRequiresFreshCleanScan|TestRestoreRejectsStaleScan' | tee "${out}/race.log"
+            go test -count=1 -coverprofile="${out}/coverage.out" "$target" | tee "${out}/coverage.log"
+            go vet "$target" 2>&1 | tee "${out}/vet.log"
+            ;;
           *) exit 1 ;;
         esac
 
@@ -115,6 +134,39 @@ runs:
           auth) target=./internal/auth; limit=--timeout-min=15s ;;
           authz) target=./internal/authz; limit=--timeout-coefficient=5 ;;
           scanner) target=./internal/adapters/security; limit=--timeout-min=10s; export FSM_SCANNER_MUTATION=1 ;;
+          upload)
+            # Discover every generated mutant in the named methods; do not
+            # select by status or mutate unrelated service files.
+            target=./internal/services
+            timeout 3m gremlins unleash "$target" --dry-run --output="${out}/inventory.json" 2>&1 | tee "${out}/inventory.log"
+            jq -e '.baseline_verified == true' "${out}/inventory.json"
+            jq -er '
+              [.files[].mutations[] | .id |
+                select(test("^internal/services/upload_service[.]go:(UploadService[.](UploadStream|scanStagedUpload|recordQuarantine|snapshotStagedContent|publishSnapshot|scanWithRetry|RestoreQuarantinedObject|RetryScanDLQ)|countingReader[.]Read):"))] |
+              sort | unique | select(length > 0) | .[]
+            ' "${out}/inventory.json" > "${out}/selected-ids.txt"
+            # Require all eight UploadService methods to be represented.
+            # countingReader.Read is included whenever it generates a mutant.
+            for method in UploadStream scanStagedUpload recordQuarantine snapshotStagedContent publishSnapshot scanWithRetry RestoreQuarantinedObject RetryScanDLQ; do
+              grep -F "UploadService.${method}:" "${out}/selected-ids.txt" > /dev/null
+            done
+            ids="$(paste -sd, "${out}/selected-ids.txt")"
+            set +e
+            timeout 10m gremlins unleash "$target" --mutant "$ids" --test-selection --timeout-min=15s --workers=2 \
+              --output="${out}/mutation-report.json" 2>&1 | tee "${out}/mutation-run.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            printf '%s\n' "$rc" > "${out}/gremlins-exit.txt"
+            # Selected-mutant mode has status-specific exit codes. Survivors
+            # and uncovered/nonviable mutants are observations, not gates.
+            case "$rc" in 0|13|14|16) ;; *) exit "$rc" ;; esac
+            jq -er '
+              [.files[].mutations[] | select(.status == "KILLED" or .status == "LIVED" or .status == "NOT COVERED" or .status == "NOT VIABLE") | .id] | sort | .[]
+            ' "${out}/mutation-report.json" > "${out}/judged-ids.txt"
+            cmp "${out}/selected-ids.txt" "${out}/judged-ids.txt"
+            git diff --exit-code
+            exit 0
+            ;;
           *) exit 1 ;;
         esac
         timeout 10m gremlins unleash "${target}" "${limit}" --workers=2 \
@@ -148,7 +200,10 @@ runs:
           echo
           echo "Install ${INSTALL} · Prerequisites ${PREREQUISITE} · Mutation ${MUTATION}"
           echo
-          if [[ "${INSTALL}/${PREREQUISITE}/${MUTATION}" != success/success/success ]] ||
+          if [[ "${PACKAGE}" == upload && "${INSTALL}/${PREREQUISITE}/${MUTATION}" == success/success/success ]]; then
+            echo "Selected-method campaign; independent baseline is inventory.json (dry-run) and prerequisite tests."
+            jq -r '[.files[].mutations[].status] | group_by(.) | map({status: .[0], count: length})' "${out}/mutation-report.json"
+          elif [[ "${INSTALL}/${PREREQUISITE}/${MUTATION}" != success/success/success ]] ||
              ! jq -er -f "${GITHUB_ACTION_PATH}/summary.jq" "${out}/mutation-report.json"; then
             echo "**Inconclusive.** Inspect the outcome files and available logs."
           fi

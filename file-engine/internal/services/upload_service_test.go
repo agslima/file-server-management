@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -816,14 +817,120 @@ func assertScannedSnapshotPublished(t *testing.T, svc *UploadService, target str
 }
 
 func TestContentIdentityBindingRejectsIncompleteScan(t *testing.T) {
+	for _, operation := range []string{"upload", "restore", "retry"} {
+		t.Run(operation, func(t *testing.T) {
+			for _, tc := range []struct {
+				name    string
+				readOne bool
+			}{{name: "zero"}, {name: "partial", readOne: true}} {
+				t.Run(tc.name, func(t *testing.T) {
+					st := localstorage.New(t.TempDir())
+					scanner := contentScanFunc(func(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+						if tc.readOne {
+							var b [1]byte
+							if _, err := io.ReadFull(content, b[:]); err != nil {
+								return ports.MalwareScanResult{}, err
+							}
+						}
+						return ports.MalwareScanResult{Status: ports.MalwareStatusClean}, nil
+					})
+					svc := NewUploadService(st, alwaysFailScanner{}, UploadPolicy{RequireCleanScan: true, ScanRetryAttempts: 1})
+					const target = "/tenants/acme/docs/restore.txt"
+					_, err := publishWithStageReplacement(t, svc, operation, target, scanner)
+					meta, ok := svc.metadata[target]
+					if err == nil || !ok || meta.ScanStatus != ports.MalwareStatusQuarantined {
+						t.Fatalf("incomplete scan not denied: %+v %v", meta, err)
+					}
+					assertRestoreStorage(t, svc, target, meta.StagePath, false)
+				})
+			}
+		})
+	}
+}
+
+func TestContentIdentityBindingSnapshotBoundaries(t *testing.T) {
+	const stage = "/quarantine/acme/identity"
+	for _, tc := range []struct {
+		name    string
+		content string
+		size    int64
+		digest  string
+		maxSize int64
+		wantErr bool
+	}{
+		{name: "empty", content: "", size: 0, digest: contentIdentityDigest("")},
+		{name: "at_limit", content: "abc", size: 3, digest: contentIdentityDigest("abc"), maxSize: 3},
+		{name: "over_limit", content: "abc", size: 3, digest: contentIdentityDigest("abc"), maxSize: 2, wantErr: true},
+		{name: "negative", content: "", size: -1, digest: contentIdentityDigest(""), wantErr: true},
+		{name: "missing_digest", content: "abc", size: 3, wantErr: true},
+		{name: "truncated", content: "ab", size: 3, digest: contentIdentityDigest("abc"), wantErr: true},
+		{name: "longer", content: "abcd", size: 3, digest: contentIdentityDigest("abc"), wantErr: true},
+		{name: "different_digest", content: "abd", size: 3, digest: contentIdentityDigest("abc"), wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := localstorage.New(t.TempDir())
+			if err := st.AtomicWrite(t.Context(), stage, strings.NewReader(tc.content)); err != nil {
+				t.Fatal(err)
+			}
+			svc := NewUploadService(st, nil, UploadPolicy{MaxObjectSizeBytes: tc.maxSize})
+			snapshot, err := svc.snapshotStagedContent(t.Context(), UploadMetadata{StagePath: stage, Size: tc.size, Checksum: tc.digest})
+			if snapshot != nil {
+				defer func() { _ = snapshot.Close() }()
+			}
+			if tc.wantErr {
+				if err == nil || snapshot != nil {
+					t.Fatalf("invalid identity accepted: snapshot=%v err=%v", snapshot, err)
+				}
+				return
+			}
+			if err != nil || snapshot == nil {
+				t.Fatalf("valid identity rejected: %v", err)
+			}
+			got, err := io.ReadAll(io.NewSectionReader(snapshot, 0, tc.size))
+			if err != nil || string(got) != tc.content {
+				t.Fatalf("snapshot bytes=%q err=%v", got, err)
+			}
+		})
+	}
+}
+
+func contentIdentityDigest(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestContentIdentityBindingRetryRescansFromStart(t *testing.T) {
+	const stage = "/quarantine/acme/retry"
+	const payload = "original"
 	st := localstorage.New(t.TempDir())
-	scanner := contentScanFunc(func(context.Context, string, io.Reader) (ports.MalwareScanResult, error) {
+	if err := st.AtomicWrite(t.Context(), stage, strings.NewReader(payload)); err != nil {
+		t.Fatal(err)
+	}
+	meta := UploadMetadata{StagePath: stage, Size: int64(len(payload)), Checksum: contentIdentityDigest(payload)}
+	calls := 0
+	scanner := contentScanFunc(func(_ context.Context, _ string, content io.Reader) (ports.MalwareScanResult, error) {
+		calls++
+		if calls == 1 {
+			var b [1]byte
+			if _, err := io.ReadFull(content, b[:]); err != nil {
+				return ports.MalwareScanResult{}, err
+			}
+			return ports.MalwareScanResult{Status: ports.MalwareStatusClean}, nil
+		}
+		got, err := io.ReadAll(content)
+		if err != nil || string(got) != payload {
+			return ports.MalwareScanResult{}, errors.New("retry did not scan original bytes")
+		}
 		return ports.MalwareScanResult{Status: ports.MalwareStatusClean}, nil
 	})
-	svc := NewUploadService(st, scanner, UploadPolicy{RequireCleanScan: true, ScanRetryAttempts: 1})
-	meta, err := svc.Upload(t.Context(), "/tenants/acme/docs/restore.txt", []byte("original"))
-	if err == nil || meta.ScanStatus != ports.MalwareStatusQuarantined {
-		t.Fatalf("incomplete scan not denied: %+v %v", meta, err)
+	svc := NewUploadService(st, scanner, UploadPolicy{ScanRetryAttempts: 2, ScanRetryBackoff: time.Millisecond})
+	snapshot, err := svc.snapshotStagedContent(t.Context(), meta)
+	if err != nil {
+		t.Fatal(err)
 	}
-	assertRestoreStorage(t, svc, meta.Path, meta.StagePath, false)
+	defer func() { _ = snapshot.Close() }()
+	result, attempts, err := svc.scanWithRetry(t.Context(), meta, snapshot)
+	if err != nil || result.Status != ports.MalwareStatusClean || attempts != 2 || calls != 2 {
+		t.Fatalf("retry expected fresh complete scan: attempts=%d calls=%d result=%+v err=%v", attempts, calls, result, err)
+	}
 }
