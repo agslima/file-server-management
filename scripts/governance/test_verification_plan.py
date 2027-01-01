@@ -245,6 +245,9 @@ class VerificationPlanTests(unittest.TestCase):
         assert upload["strategy"]["matrix"]["attempt"] == [1, 2, 3]
         assert upload["strategy"]["fail-fast"] is False
         assert claims["continue-on-error"] is True
+        claim_run = "\n".join(s.get("run", "") for s in claims["steps"])
+        assert "missing or skipped required tests" in claim_run
+        assert "exact unmodified test did not pass" in claim_run
         for job in (upload, claims):
             assert not _needs_list(job)
             assert "services" not in job
