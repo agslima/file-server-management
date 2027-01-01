@@ -114,7 +114,7 @@ runs:
         case "${PACKAGE}" in
           auth) target=./internal/auth; limit=--timeout-min=15s ;;
           authz) target=./internal/authz; limit=--timeout-coefficient=5 ;;
-          scanner) target=./internal/adapters/security; limit=--timeout-min=10s ;;
+          scanner) target=./internal/adapters/security; limit=--timeout-min=10s; export FSM_SCANNER_MUTATION=1 ;;
           *) exit 1 ;;
         esac
         timeout 10m gremlins unleash "${target}" "${limit}" --workers=2 \
