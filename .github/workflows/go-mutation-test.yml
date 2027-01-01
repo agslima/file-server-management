@@ -129,29 +129,9 @@ jobs:
           go test -json -count=1 ./internal/services -run TestContentIdentityBinding | tee "$out/cl080-services.jsonl"
           go test -json -count=1 ./internal/adapters/security -run 'TestClamAVScannerReturnsCleanAndInfected|TestClamAVRejectsMalformedStreamVerdicts' | tee "$out/cl080-scanner.jsonl"
           go test -json -count=1 ./tests/integration -run 'TestUploadRealScannerIntegrationEmitsMetricsAndLogs|TestUploadScanGateDirtyPreventsPromotion' | tee "$out/cl080-integration.jsonl"
-          python3 - <<'PY'
-          import json
-          import os
-          import pathlib
-
-          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "upload-claims"
-          required = {
-              "services": ["TestContentIdentityBindingRejectsChangedStage", "TestContentIdentityBindingPublishesOnlyScannedSnapshot", "TestContentIdentityBindingRejectsIncompleteScan",
-                           "TestContentIdentityBindingSnapshotBoundaries", "TestContentIdentityBindingRetryRescansFromStart", "TestContentIdentityBindingRetryBudget",
-                           "TestContentIdentityBindingRetryCancellation", "TestContentIdentityBindingTrailingReadError", "TestContentIdentityBindingClosesSnapshot",
-                           "TestContentIdentityBindingScanErrorLog", "TestRestoreQuarantinedObjectRequiresFreshCleanScan", "TestRestoreRejectsStaleScan",
-                           "TestUploadServiceBlocksWhenScanGateFails"],
-              "scanner": ["TestClamAVScannerReturnsCleanAndInfected", "TestClamAVRejectsMalformedStreamVerdicts"],
-              "integration": ["TestStagedUploadAtomicPromote", "TestUploadScanGateDirtyPreventsPromotion", "TestUploadRealScannerIntegrationEmitsMetricsAndLogs"],
-              "server": ["TestUploadLifecycleEndpointsCleanAndDirty", "TestUploadChunkAndCompleteRequireAuthorization", "TestCompatibilityUploadLifecycleGolden"],
-          }
-          for group, names in required.items():
-              events = [json.loads(line) for line in (out / f"{group}.jsonl").read_text().splitlines()]
-              passed = {e.get("Test") for e in events if e.get("Action") == "pass"}
-              missing = set(names) - passed
-              if missing or any(e.get("Action") == "skip" for e in events):
-                  raise RuntimeError(f"{group}: missing or skipped required tests: {sorted(missing)}")
-          PY
+          for log in "$out"/*.jsonl; do
+            jq -es 'any(.[]; .Action == "pass" and .Test != null) and all(.[]; .Action != "skip")' "$log"
+          done
       - name: Negative controls in separate Go overlays
         shell: bash
         working-directory: file-engine
@@ -251,9 +231,29 @@ jobs:
           go test -json -count=1 ./internal/adapters/security -run 'TestClamAVScannerReturnsCleanAndInfected|TestClamAVRejectsMalformedStreamVerdicts' | tee "$out/scanner.jsonl"
           go test -json -count=1 ./tests/integration -run 'TestStagedUploadAtomicPromote|TestUploadScanGateDirtyPreventsPromotion|TestUploadRealScannerIntegrationEmitsMetricsAndLogs' | tee "$out/integration.jsonl"
           go test -json -count=1 ./internal/server -run 'TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden' | tee "$out/server.jsonl"
-          for log in "$out"/*.jsonl; do
-            jq -es 'any(.[]; .Action == "pass" and .Test != null) and all(.[]; .Action != "skip")' "$log"
-          done
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "upload-claims"
+          required = {
+              "services": ["TestContentIdentityBindingRejectsChangedStage", "TestContentIdentityBindingPublishesOnlyScannedSnapshot", "TestContentIdentityBindingRejectsIncompleteScan",
+                           "TestContentIdentityBindingSnapshotBoundaries", "TestContentIdentityBindingRetryRescansFromStart", "TestContentIdentityBindingRetryBudget",
+                           "TestContentIdentityBindingRetryCancellation", "TestContentIdentityBindingTrailingReadError", "TestContentIdentityBindingClosesSnapshot",
+                           "TestContentIdentityBindingScanErrorLog", "TestRestoreQuarantinedObjectRequiresFreshCleanScan", "TestRestoreRejectsStaleScan",
+                           "TestUploadServiceBlocksWhenScanGateFails"],
+              "scanner": ["TestClamAVScannerReturnsCleanAndInfected", "TestClamAVRejectsMalformedStreamVerdicts"],
+              "integration": ["TestStagedUploadAtomicPromote", "TestUploadScanGateDirtyPreventsPromotion", "TestUploadRealScannerIntegrationEmitsMetricsAndLogs"],
+              "server": ["TestUploadLifecycleEndpointsCleanAndDirty", "TestUploadChunkAndCompleteRequireAuthorization", "TestCompatibilityUploadLifecycleGolden"],
+          }
+          for group, names in required.items():
+              events = [json.loads(line) for line in (out / f"{group}.jsonl").read_text().splitlines()]
+              passed = {e.get("Test") for e in events if e.get("Action") == "pass"}
+              missing = set(names) - passed
+              if missing or any(e.get("Action") == "skip" for e in events):
+                  raise RuntimeError(f"{group}: missing or skipped required tests: {sorted(missing)}")
+          PY
       - name: Independently inject scan-gate faults in Go overlays
         shell: bash
         working-directory: file-engine
