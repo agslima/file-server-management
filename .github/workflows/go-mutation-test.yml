@@ -8,6 +8,7 @@ on:
       - 'file-engine/internal/adapters/security/**'
       - 'file-engine/internal/services/upload_service.go'
       - 'file-engine/internal/services/upload_service_test.go'
+      - 'file-engine/internal/services/content_identity_test.go'
       - 'file-engine/tests/integration/postgres_auth_test.go'
       - 'file-engine/tests/integration/postgres_test_helpers.go'
       - 'file-engine/db/migrations/0001_create_acl_entries.sql'
@@ -252,6 +253,12 @@ jobs:
               ("incomplete", "content.n != meta.Size", "content.n > meta.Size", "TestContentIdentityBindingRejectsIncompleteScan", "incomplete scan not denied"),
               ("gate", "quarantine := snapshotErr != nil || (s.policy.RequireCleanScan && meta.ScanStatus != ports.MalwareStatusClean)", "quarantine := snapshotErr != nil", "TestUploadServiceBlocksWhenScanGateFails", "expected scan gate failure"),
               ("publish-stage", "body := io.NewSectionReader(snapshot, 0, meta.Size)", "body, err := s.st.Open(ctx, meta.StagePath)\n\tif err != nil { return err }\n\tdefer func() { _ = body.Close() }()", "TestContentIdentityBindingPublishesOnlyScannedSnapshot", "published bytes differ from scanned bytes"),
+              ("trailing-read", "if err != nil && !errors.Is(err, io.EOF) {", "if err == nil && !errors.Is(err, io.EOF) {", "TestContentIdentityBindingTrailingReadError", "trailing read error accepted"),
+              ("retry-progress", "for attempt := 1; attempt <= attempts; attempt++ {", "for attempt := 1; attempt <= attempts; attempt-- {", "TestContentIdentityBindingRetryBudget", "retry budget exceeded"),
+              ("retry-backoff", "if attempt < attempts {", "if attempt <= attempts {", "TestContentIdentityBindingRetryBudget", "unexpected final-attempt backoff"),
+              ("pre-cancel-count", "return ports.MalwareScanResult{}, attempt - 1, err", "return ports.MalwareScanResult{}, attempt + 1, err", "TestContentIdentityBindingRetryCancellation", "incorrect cancellation"),
+              ("snapshot-close", "if snapshot != nil {\n\t\tdefer closeScanSnapshot(snapshot)\n\t}", "if snapshot == nil {\n\t\tdefer closeScanSnapshot(snapshot)\n\t}", "TestContentIdentityBindingClosesSnapshot", "snapshot descriptor left open"),
+              ("error-log", "if err != nil {\n\t\t\tfields[\"scan_error\"] = message", "if err == nil {\n\t\t\tfields[\"scan_error\"] = message", "TestContentIdentityBindingScanErrorLog", "incorrect scan_error field"),
           ]
           results = []
           for name, old, new, test, assertion in controls:

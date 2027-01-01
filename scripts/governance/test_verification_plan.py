@@ -238,6 +238,7 @@ class VerificationPlanTests(unittest.TestCase):
         assert {
             "file-engine/internal/services/upload_service.go",
             "file-engine/internal/services/upload_service_test.go",
+            "file-engine/internal/services/content_identity_test.go",
         }.issubset(paths)
         upload = workflow["jobs"]["mutation-upload"]
         claims = workflow["jobs"]["upload-claims"]
@@ -257,6 +258,7 @@ class VerificationPlanTests(unittest.TestCase):
         assert "--mutant" in mutation["run"]
         assert "selected-ids.txt" in mutation["run"]
         assert "judged-ids.txt" in mutation["run"]
+        assert "FSM_UPLOAD_MUTATION=1 timeout 10m gremlins unleash" in mutation["run"]
         ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
         assert {"mutation-upload", "upload-claims"}.isdisjoint(_needs_list(ci["jobs"]["pr-merge-gate"]))
 
