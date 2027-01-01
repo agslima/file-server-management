@@ -66,10 +66,10 @@ evaluation (`always()`). It validates the results of all relevant jobs in
 `ci.yml`:
 
 - `Change Detection` and `Doc Drift Check` must always succeed.
-- `Verification Policy Validation (conditional)` must succeed when planner, verification-policy, merge-gate policy, or ruleset paths change; it may be skipped for unrelated PRs.
+- `Verification Policy Validation (conditional)` must succeed when planner, risk-to-evidence validator/template, verification-policy, merge-gate policy, or ruleset paths change; it may be skipped for unrelated PRs.
 - Backend, frontend, File Engine, and lint jobs must succeed when their
   corresponding path scopes change.
-- Backend Coverage collects an advisory PHP coverage artifact and eligible OtterWise upload; it does not select or affect the PR Merge Gate. The required backend unit-smoke/ledger and existing E2E gates remain unchanged.
+- Backend Coverage generates advisory PHP Clover XML and reports eligible OtterWise upload; GitHub XML artifact retention is not implemented; it does not select or affect the PR Merge Gate. The required backend unit-smoke/ledger and existing E2E gates remain unchanged.
 - File Engine coverage must succeed for non-bot File Engine PRs; the existing
   Dependabot/bot coverage exclusion is explicitly allowed.
 - Security/platform ownership metadata checks must succeed when their
@@ -104,10 +104,12 @@ required validation job, update the evaluator and this document in the same chan
 
 The detailed change predicates are defined by `tj-actions/changed-files` in
 `.github/workflows/ci.yml`; the table is explanatory and does not replace
-those predicates. The conditional policy job validates the planner/mapping tests,
+those predicates. The conditional policy job validates planner/mapping and risk-to-evidence tests,
 branch-rules manifest contract, and aggregate-gate tests only when governance
 or verification-policy paths change. It is a dependency of the existing
 `PR Merge Gate`, not a ninth required status context.
+
+The [Stage 7B risk-to-evidence report](verification/risk-to-evidence.md) is downstream of the existing aggregate gate, reads same-run job results and compares planner/reviewed risk. It is advisory, not a new required context or prerequisite. Completeness failures cannot block or authorize a merge during the observation phase.
 
 ## Documentation and ADR drift contract
 

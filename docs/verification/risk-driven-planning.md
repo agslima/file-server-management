@@ -72,6 +72,7 @@ The planner reports availability; it does not assert that any activity ran for t
 - Phase 1: deterministic local planner and adversarial unit fixtures; no CI changes.
 - Phase 2: report-only job in the existing pull-request CI workflow that uploads JSON and Markdown plans; it is intentionally excluded from the PR Merge Gate dependencies.
 - Phase 3: compare planned activities with actual workflow/job outcomes and review false positives/false negatives over multiple PRs.
+- Stage 7B: [risk-to-evidence observation](risk-to-evidence.md) consumes the trusted-base classification, reviewed semantic risk and actual same-run job conclusions; it reports scoped completeness without changing the merge gate. The maximum of planner and reviewed risk is the floor.
 - Phase 4: only after evidence and an explicit governance decision, consider targeted required checks. Do not automatically promote planner recommendations into required status checks.
 
 The planner must never modify, skip, downgrade, or replace existing CI jobs. It has read-only repository permissions, emits a report, and does not make merge decisions. Unknown paths, parser failures, missing base commits, and invalid policy fail closed by producing an error or conservative fallback—not by producing fewer checks.
