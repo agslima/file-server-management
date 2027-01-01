@@ -363,7 +363,7 @@ def main() -> int:
         # A non-readable artifact is an infrastructure failure, not a completeness pass.
         print("risk-to-evidence input unavailable; no report can be accepted")
         return 2
-    args.output.write_text(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=True) + "\n", encoding="utf-8")
+    args.output.write_text(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
     args.summary.write_text(summary(report), encoding="utf-8")
     return 0  # Completeness disposition lives in the report, never in merge status.
 
