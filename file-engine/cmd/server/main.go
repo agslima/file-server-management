@@ -50,7 +50,7 @@ func main() {
 	pb.RegisterFileEngineServer(srv, &server{})
 
 	go func() {
-		log.Printf("gRPC server listening on %s", *grpcAddr)
+		log.Printf("gRPC server listening on %s", lis.Addr())
 		if err := srv.Serve(lis); err != nil {
 			log.Fatalf("gRPC serve error: %v", err)
 		}
