@@ -46,13 +46,17 @@ func TestScannerStreamProgress(t *testing.T) {
 		testScannerWireFrames(t)
 		return
 	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("locate test executable: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestScannerStreamProgress$")
+	cmd := exec.CommandContext(ctx, executable, "-test.run=^TestScannerStreamProgress$")
 	cmd.Env = append(os.Environ(), "FSM_SCANNER_PROGRESS_CHILD=1")
 	output, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		t.Fatalf("scan stream made no bounded progress: %v", ctx.Err())
+		t.Fatalf("scan stream made no bounded progress: %v\n%s", ctx.Err(), output)
 	}
 	if err != nil {
 		t.Fatalf("wire framing child failed: %v\n%s", err, output)

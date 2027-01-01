@@ -54,11 +54,15 @@ class UploadURLTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "invalid upload_id"):
                     harness.check_tls_upload_chunks(BACKEND, "fixture-token")
                 self.assertEqual(send.call_count, 1)
-                self.assertEqual(send.call_args.args[0].full_url, BACKEND + "/uploads/initiate")
+                self.assertEqual(
+                    send.call_args.args[0].full_url, BACKEND + "/uploads/initiate"
+                )
                 run.assert_not_called()
 
     def test_rejects_missing_response_id(self):
-        with patch.object(harness.urllib.request, "urlopen", return_value=reply(200, {})) as send:
+        with patch.object(
+            harness.urllib.request, "urlopen", return_value=reply(200, {})
+        ) as send:
             with self.assertRaisesRegex(RuntimeError, "invalid upload_id"):
                 harness.check_tls_upload_chunks(BACKEND, "fixture-token")
             self.assertEqual(send.call_count, 1)
@@ -71,7 +75,9 @@ class UploadURLTests(unittest.TestCase):
             reply(202, {}),
         ]
         with (
-            patch.object(harness.urllib.request, "urlopen", side_effect=responses) as send,
+            patch.object(
+                harness.urllib.request, "urlopen", side_effect=responses
+            ) as send,
             patch.object(harness, "run", return_value="413") as run,
             patch("builtins.print"),
         ):
@@ -82,10 +88,16 @@ class UploadURLTests(unittest.TestCase):
             (3, 20, "upl_" + "0123456789abcdef" * 2),
         ):
             request = send.call_args_list[index].args[0]
-            self.assertEqual(request.full_url, BACKEND + "/uploads/" + upload_id + "/chunk?offset=0")
+            self.assertEqual(
+                request.full_url, BACKEND + "/uploads/" + upload_id + "/chunk?offset=0"
+            )
             self.assertEqual(request.get_method(), "PUT")
-            self.assertEqual(request.get_header("Authorization"), "Bearer fixture-token")
-            self.assertEqual(request.get_header("Content-type"), "application/octet-stream")
+            self.assertEqual(
+                request.get_header("Authorization"), "Bearer fixture-token"
+            )
+            self.assertEqual(
+                request.get_header("Content-type"), "application/octet-stream"
+            )
             self.assertEqual(len(request.data), size_mib * 1024 * 1024)
         self.assertEqual(run.call_count, 2)
 

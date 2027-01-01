@@ -76,9 +76,7 @@ def request(path, payload=None, bearer=None, request_id=None):
         data = json.dumps(payload).encode()
         headers["Content-Type"] = "application/json"
     # The fixed HTTP base cannot be overridden by path; HTTP disables redirects.
-    req = urllib.request.Request(
-        BACKEND + path, data=data, headers=headers
-    )  # noqa: S310
+    req = urllib.request.Request(BACKEND + path, data=data, headers=headers)
     try:
         with HTTP.open(req, timeout=10) as response:
             status, raw = response.status, response.read()
@@ -273,7 +271,7 @@ def main():
             [*command, *args],
             cwd=ROOT,
             env=env,
-            input=input,  # noqa: S603
+            input=input,
             text=True,
             check=True,
             timeout=300,
@@ -298,7 +296,7 @@ def main():
                     str(ROOT / "scripts/wait-for-http.sh"),
                     url,
                     "120",
-                ],  # noqa: S603
+                ],
                 cwd=ROOT,
                 env=env,
                 check=True,
