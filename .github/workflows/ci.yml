@@ -837,7 +837,7 @@ jobs:
             origin=candidate_bootstrap
           fi
           export VALIDATOR_ORIGIN="$origin"
-          python3 - <<'PYTHON'
+          python3 -I - <<'PYTHON'
           import json
           import os
           from pathlib import Path
@@ -858,18 +858,12 @@ jobs:
               encoding="utf-8",
           )
           PYTHON
-          python3 "$validator" \
-            --plan "$RUNNER_TEMP/risk-evidence-plan.json" \
-            --pr "$RUNNER_TEMP/risk-evidence-pr.json" \
-            --context "$RUNNER_TEMP/risk-evidence-context.json" \
-            --needs "$RUNNER_TEMP/risk-evidence-needs.json" \
-            --ledger "$base_tree/docs/capability-ledger.md" \
-            --invariants "$base_tree/docs/verification/invariants.md" \
-            --output "$RUNNER_TEMP/risk-evidence-report.json" \
-            --summary "$RUNNER_TEMP/risk-evidence-report.md"
+          # Only the runner selects the directory. The validator accepts no paths.
+          (cd -P -- "$RUNNER_TEMP" && umask 077 && python3 -Es "$validator")
           cat "$RUNNER_TEMP/risk-evidence-report.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain scoped assurance report
-        if: always()
+        # A failed producer may have left partial files. Valid non-pass reports exit 0.
+        if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: risk-to-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}

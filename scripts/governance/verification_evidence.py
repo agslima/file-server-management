@@ -3,16 +3,19 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
+import os
 import re
-from pathlib import Path
+import stat
+import sys
+from contextlib import ExitStack
 from typing import Any
 
 from verification_plan import LEVEL_FOR_RISK, RISK_ORDER
 
 REPOSITORY = "agslima/file-server-management"
+JOB_ID = re.compile(r"[a-z][a-z0-9_-]*")  # Existing FSM subset, not the full Actions grammar.
 SHA = re.compile(r"[0-9a-f]{40}")
 CL = re.compile(r"^\| `(CL-\d{3})` \|", re.M)
 INV = re.compile(r"^## (INV-[A-Z]+)\b", re.M)
@@ -59,6 +62,10 @@ def nonblank(value: Any, label: str) -> str:
         and len(value) <= MAX_TEXT and not any(ord(c) < 32 and c not in "\n\t\r" for c in value),
         f"{label} must be bounded nonblank text",
     )
+    try:
+        value.encode("utf-8")
+    except UnicodeError as exc:
+        raise EvidenceError(f"{label} must be valid UTF-8") from exc
     return value.strip()
 
 
@@ -182,7 +189,7 @@ def observe_jobs(needs: Any) -> dict[str, str]:
     needs = obj(needs, "CI needs")
     results = {}
     for job_id, entry in needs.items():
-        require(re.fullmatch(r"[a-z][a-z0-9_-]*", job_id) is not None, "invalid job identifier")
+        require(JOB_ID.fullmatch(job_id) is not None, "invalid job identifier")
         result = obj(entry, "CI job").get("result")
         require(isinstance(result, str) and result in JOB_RESULTS, "invalid CI job result")
         results[job_id] = result
@@ -229,7 +236,7 @@ def assess_requirement(name: str, raw: Any, jobs: dict[str, str]) -> dict:
     elif ref.strip():
         ref = nonblank(ref, "evidence reference")
     job = row["ci_job"]
-    require(job is None or (isinstance(job, str) and re.fullmatch(r"[a-z][a-z0-9_-]*", job)), "invalid evidence job ID")
+    require(job is None or (isinstance(job, str) and JOB_ID.fullmatch(job)), "invalid evidence job ID")
     require(job != "pr-merge-gate", "aggregate gate is not scoped assurance evidence")
     require(job != MODEL_JOB or name == "model_analysis", "model job cannot establish implementation or other assurance")
     require(name != "model_analysis" or job in (None, MODEL_JOB), "the selected model job is the only same-run model evidence")
@@ -349,22 +356,42 @@ def summary(report: dict) -> str:
     ])
 
 
+def _read_input(*parts: str) -> str:
+    """Read fixed, single-component names beneath the runner's working directory."""
+    require(bool(parts) and all(p not in ("", ".", "..") and "/" not in p for p in parts),
+            "invalid input component")
+    with ExitStack() as stack:
+        parent = None
+        for name in parts[:-1]:
+            parent = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            stack.callback(os.close, parent)
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, encoding="utf-8") as stream:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "expected private regular input")
+            return stream.read()
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    for label in ("plan", "pr", "context", "needs", "ledger", "invariants", "output", "summary"):
-        parser.add_argument("--" + label, type=Path, required=True)
-    args = parser.parse_args()
     try:
-        def read(path: Path) -> Any:
-            return strict_json(path.read_text(encoding="utf-8"))
-        report = build_report(read(args.plan), read(args.pr), read(args.context), read(args.needs),
-                              args.ledger.read_text(encoding="utf-8"), args.invariants.read_text(encoding="utf-8"))
+        require(len(sys.argv) == 1, "unexpected CLI arguments")
+        require(os.getcwd() == os.environ.get("RUNNER_TEMP") and os.getcwd() != "/", "wrong working directory")
+        report = build_report(
+            strict_json(_read_input("risk-evidence-plan.json")),
+            strict_json(_read_input("risk-evidence-pr.json")),
+            strict_json(_read_input("risk-evidence-context.json")),
+            strict_json(_read_input("risk-evidence-needs.json")),
+            _read_input("risk-evidence-base", "docs", "capability-ledger.md"),
+            _read_input("risk-evidence-base", "docs", "verification", "invariants.md"),
+        )
+        payload = json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        with open("risk-evidence-report.md", "x", encoding="utf-8") as md:
+            md.write(summary(report))
+        with open("risk-evidence-report.json", "x", encoding="utf-8") as output:
+            output.write(payload)
     except (EvidenceError, OSError, UnicodeError):
-        # A non-readable artifact is an infrastructure failure, not a completeness pass.
-        print("risk-to-evidence input unavailable; no report can be accepted")
+        print("risk-to-evidence I/O or invocation invalid; no report can be accepted", file=sys.stderr)
         return 2
-    args.output.write_text(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
-    args.summary.write_text(summary(report), encoding="utf-8")
     return 0  # Completeness disposition lives in the report, never in merge status.
 
 

@@ -245,6 +245,114 @@ class EvidenceTests(unittest.TestCase):
         data["assurance"]["assumptions"] = ""
         self.assertEqual(self.report(data=data)["outcome"], "inconclusive")
 
+    def test_job_id_contract_and_observed_results(self) -> None:
+        data = record()
+        row = data["evidence"]["behavioral_acceptance"]
+        row["ci_job"] = "test_one-2"
+        jobs = {"pr-merge-gate": {"result": "success"}}
+        self.assertEqual(self.report(data=data, jobs=jobs)["outcome"], "inconclusive")
+        for actual, expected in (("success", "pass"), ("failure", "fail"), ("skipped", "inconclusive")):
+            jobs[row["ci_job"]] = {"result": actual}
+            self.assertEqual(self.report(data=data, jobs=jobs)["outcome"], expected)
+        for bad in ("bad job", "id/other", "1job", "name\n"):
+            row["ci_job"] = bad
+            invalid = self.report(data=data, jobs=jobs)
+            self.assertEqual(invalid["outcome"], "inconclusive")
+            self.assertIn("behavioral_acceptance: invalid evidence job ID", invalid["diagnostics"])
+            self.assertFalse(self.report(jobs=jobs | {bad: {"result": "success"}})["classification_valid"])
+
+    def test_reporter_fixed_io_contract(self) -> None:
+        script = ROOT / "scripts/governance/verification_evidence.py"
+        plan = build_plan([{"status": "M", "path": "file-engine/internal/authz/method_map.go"}],
+                          self.policy, BASE, HEAD)
+        data = record()
+        data["risk_rationale"] = "Revisão de segurança"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            run = root / "run"
+            docs = run / "risk-evidence-base/docs"
+            (docs / "verification").mkdir(parents=True)
+            ledger = docs / "capability-ledger.md"
+            catalog = docs / "verification/invariants.md"
+            ledger.write_text(LEDGER, encoding="utf-8")
+            catalog.write_text(INVARIANTS, encoding="utf-8")
+            inputs = {"plan": plan, "context": CONTEXT, "pr": pr(data),
+                      "needs": {"pr-merge-gate": {"result": "success"}}}
+            files = [run / f"risk-evidence-{key}.json" for key in inputs]
+            for path, value in zip(files, inputs.values()):
+                path.write_text(json.dumps(value), encoding="utf-8")
+            out = run / "risk-evidence-report.json"
+            md = run / "risk-evidence-report.md"
+            other = root / "other"
+            other.write_text("untouched", encoding="utf-8")
+
+            def invoke(*args: str, expected: int = 2, cwd: Path = run) -> None:
+                proc = subprocess.run([sys.executable, "-Es", str(script), *args], cwd=cwd,
+                                      env=dict(os.environ, RUNNER_TEMP=str(run)),
+                                      capture_output=True, text=True, timeout=10, check=False)
+                self.assertEqual(proc.returncode, expected, proc.stderr)
+                self.assertEqual(other.read_text(encoding="utf-8"), "untouched")
+
+            invoke(cwd=root)
+            self.assertFalse((root / out.name).exists() or (root / md.name).exists())
+            for path in files:
+                with self.subTest(missing=path.name):
+                    backup = path.read_bytes()
+                    path.unlink()
+                    invoke()
+                    path.write_bytes(b"{")
+                    invoke()
+                    path.write_bytes(backup)
+                    self.assertFalse(md.exists() or out.exists())
+            for flag in (*inputs, "ledger", "invariants", "output", "summary"):
+                with self.subTest(flag=flag):
+                    invoke("--" + flag, "../other")
+                    invoke("--" + flag, str(other))
+            self.assertFalse(md.exists() or out.exists())
+            # The targets contain valid inputs, so following the link would pass.
+            for path in [*files, ledger, catalog, docs / "verification", docs, docs.parent]:
+                with self.subTest(path=path.name):
+                    saved = root / "saved"
+                    path.rename(saved)
+                    path.symlink_to(saved)
+                    invoke()
+                    path.unlink()
+                    saved.rename(path)
+                    self.assertFalse(out.exists() or md.exists())
+            alias = root / "alias"
+            os.link(ledger, alias)
+            invoke()
+            alias.unlink()
+            ledger.rename(alias)
+            os.mkfifo(ledger)
+            invoke()
+            ledger.unlink()
+            alias.rename(ledger)
+            for target in (md, out):
+                for kind in ("symlink", "hardlink", "existing"):
+                    with self.subTest(target=target.name, kind=kind):
+                        if kind == "symlink":
+                            target.symlink_to(other)
+                        elif kind == "hardlink":
+                            os.link(other, target)
+                        else:
+                            target.write_text("untouched", encoding="utf-8")
+                        invoke()
+                        self.assertEqual(target.read_text(encoding="utf-8"), "untouched")
+                        md.unlink(missing_ok=True)
+                        out.unlink(missing_ok=True)
+            invoke(expected=0)
+            raw = out.read_text(encoding="utf-8")
+            self.assertIn(data["risk_rationale"], raw)
+            self.assertEqual(json.loads(raw)["outcome"], "pass")
+            self.assertNotIn(data["risk_rationale"], md.read_text(encoding="utf-8"))
+            md.unlink()
+            out.unlink()
+            data["risk_rationale"] = "\ud800"  # Escaped inside the nested JSON block.
+            (run / "risk-evidence-pr.json").write_text(json.dumps(pr(data)), encoding="utf-8")
+            invoke(expected=0)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["outcome"], "inconclusive")
+
     def test_synthetic_workflow_uses_base_and_never_trusts_stale_metadata(self) -> None:
         ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
         job = ci["jobs"]["risk-evidence-report"]
@@ -327,6 +435,10 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn("risk-evidence-report", jobs["pr-merge-gate"]["needs"])
         self.assertNotIn("risk-evidence-report", jobs["pre-e2e-gate"]["needs"])
         self.assertEqual(set(report["needs"]), set(jobs["pr-merge-gate"]["needs"]) | {"pr-merge-gate", "coverage-php", "upload-scan-gate-model"})
+        producer = next(s["run"] for s in report["steps"] if "run" in s)
+        self.assertIn("python3 -I - <<'PYTHON'", producer)
+        self.assertIn('python3 -Es "$validator")', producer)
+        self.assertEqual(report["steps"][-1]["if"], "success()")
         self.assertEqual(report["permissions"], {"contents": "read", "pull-requests": "read"})
         self.assertEqual(report["if"], "${{ always() && github.event_name == 'pull_request' }}")
         self.assertIn("persist-credentials: false", (ROOT / ".github/workflows/ci.yml").read_text())
