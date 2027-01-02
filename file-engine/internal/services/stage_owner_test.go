@@ -671,6 +671,7 @@ func TestStageOwnerOperationIDValidation(t *testing.T) {
 	}{
 		{"valid", "upl_" + strings.Repeat("a", 32), true},
 		{"prefix", "bad_" + strings.Repeat("a", 32), false},
+		{"missing-prefix", strings.Repeat("a", 32), false},
 		{"short", "upl_" + strings.Repeat("a", 31), false},
 		{"long", "upl_" + strings.Repeat("a", 33), false},
 		{"nonhex", "upl_" + strings.Repeat("z", 32), false},
