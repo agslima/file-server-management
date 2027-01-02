@@ -142,7 +142,15 @@ runs:
                   "TestStageOwnerPreservesDisputedCopies",
                   "TestStageOwnerPolicyRebind",
                   "TestTerminalStageSweep",
-                  "TestSweepRejectsUnownedStage";
+                  "TestSweepRejectsUnownedStage",
+                  "TestRetirementPersistsExponentialBackoff",
+                  "TestRetirementDefersBeforeDeadline",
+                  "TestPublicationWarnsOnPostCommitEvidenceFailure",
+                  "TestStageOwnerAcceptsHistoryBoundary",
+                  "TestStageOwnerAcceptsEmptyContent",
+                  "TestStageOwnerOperationIDValidation",
+                  "TestStageOwnerRetainsRecentCleanupAttempts",
+                  "TestStageOwnerCleanupEventSemantics";
                   . as $name | any($tests[]; .Action == "pass" and .Test == $name))
             ' "${out}/prerequisites.jsonl"
             go test -race -count=1 "$target" -run 'TestPublication|TestRetirement|TestReceipt|TestConcurrentRetirement|TestResumableRetirement|TestRecordedRetirement|TestReconciliation|TestStageOwner|TestTerminalStageSweep|TestSweepRejectsUnownedStage' | tee "${out}/race.log"

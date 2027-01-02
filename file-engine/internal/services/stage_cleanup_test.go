@@ -1,9 +1,12 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,8 @@ import (
 
 	local "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
+	"github.com/agslima/file-server-management/file-engine/internal/logger"
+	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
 func expireStage(t *testing.T, root string, m UploadMetadata) {
@@ -222,5 +227,160 @@ func TestRetryPublicationAllowsUnrelatedWork(t *testing.T) {
 	}
 	if got := svc.metadata[m.Path]; got.ScanStatus != ports.MalwareStatusClean || got.CleanupPending {
 		t.Fatalf("retry metadata: %+v", got)
+	}
+}
+
+// The concrete logger uses Go's standard logger. These tests are deliberately
+// non-parallel; restore the global writer, flags and prefix after each case.
+func captureRecoveryLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var output bytes.Buffer
+	writer, flags, prefix := log.Writer(), log.Flags(), log.Prefix()
+	log.SetOutput(&output)
+	log.SetFlags(0)
+	log.SetPrefix("")
+	t.Cleanup(func() {
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+		log.SetPrefix(prefix)
+	})
+	return &output
+}
+
+type recoveryLogEntry struct {
+	Level       string `json:"level"`
+	Message     string `json:"message"`
+	TenantID    string `json:"tenant_id"`
+	OperationID string `json:"operation_id"`
+	Attempt     int    `json:"attempt"`
+	Deleted     *bool  `json:"deleted"`
+}
+
+func recoveryLogEntries(t *testing.T, output *bytes.Buffer) []recoveryLogEntry {
+	t.Helper()
+	var events []recoveryLogEntry
+	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var event recoveryLogEntry
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("invalid log entry: %v", err)
+		}
+		events = append(events, event)
+	}
+	return events
+}
+
+// Keep the real stage lease and generation checks. Abort the removal after
+// the callback has persisted its attempt, before the adapter unlinks bytes.
+type cleanupAttemptFault struct {
+	*local.LocalStorage
+}
+
+type cleanupAttemptFaultLease struct {
+	storage.StageLease
+}
+
+func (f *cleanupAttemptFault) ClaimStage(ctx context.Context, stage string) (storage.StageLease, []byte, error) {
+	lease, raw, err := f.LocalStorage.ClaimStage(ctx, stage)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &cleanupAttemptFaultLease{lease}, raw, nil
+}
+
+func (l *cleanupAttemptFaultLease) DiscardExpired(ctx context.Context, id storage.PublicationIdentity, cutoff time.Time, record func() error) error {
+	return l.StageLease.DiscardExpired(ctx, id, cutoff, func() error {
+		if err := record(); err != nil {
+			return err
+		}
+		return context.Canceled
+	})
+}
+
+func TestStageOwnerCleanupEventSemantics(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		fail       bool
+		deny       bool
+		pending    bool
+		disableLog bool
+	}{
+		{name: "deleted"},
+		{name: "failed", fail: true},
+		{name: "denied", deny: true},
+		{name: "pending", pending: true},
+		{name: "nil-logger", disableLog: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			svc := stageService(t, root)
+			var m UploadMetadata
+			if tc.pending {
+				svc.scanner = alwaysFailScanner{}
+				m = quarantineForRestore(t, svc, "payload")
+			} else {
+				m = infectedStage(t, svc)
+			}
+			expireStage(t, root, m)
+			if tc.fail {
+				f := &cleanupAttemptFault{local.New(root)}
+				svc.st = f
+				svc.ConfigurePublicationRecovery()
+			}
+			if tc.deny {
+				if err := svc.SetGovernancePolicy(GovernancePolicy{
+					PathHolds: []string{m.Path},
+					Lifecycle: LifecyclePolicy{QuarantineTTLSeconds: 60},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			logs := captureRecoveryLogs(t)
+			if !tc.disableLog {
+				svc.log = logger.New("info")
+			}
+			deleted := !tc.fail && !tc.deny && !tc.pending
+			if got := svc.discardTerminalStage(t.Context(), m.StagePath, time.Now().UTC()); got != deleted {
+				t.Fatalf("cleanup outcome: got %t want %t", got, deleted)
+			}
+			assertRestartCopy(t, svc.st, m.StagePath, !deleted)
+			if !deleted {
+				owner, err := stageService(t, root).claimStage(t.Context(), m.StagePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantAttempts := 0
+				if tc.fail {
+					wantAttempts = 1
+				}
+				if owner.CleanupAttempts != wantAttempts || len(owner.RecentAttempts) != wantAttempts {
+					owner.release()
+					t.Fatalf("cleanup attempt not persisted correctly: %+v", owner.stageOwner)
+				}
+				owner.release()
+			}
+			var cleanupEvents []recoveryLogEntry
+			for _, event := range recoveryLogEntries(t, logs) {
+				if event.Message == "upload.stage.cleanup" {
+					cleanupEvents = append(cleanupEvents, event)
+				}
+			}
+			wantEvents := 1
+			if tc.deny || tc.pending || tc.disableLog {
+				wantEvents = 0
+			}
+			if len(cleanupEvents) != wantEvents {
+				t.Fatalf("cleanup event count: got %d want %d", len(cleanupEvents), wantEvents)
+			}
+			if wantEvents != 0 {
+				event := cleanupEvents[0]
+				if event.Level != "info" || event.TenantID != m.TenantID || event.OperationID != m.OperationID ||
+					event.Attempt != 1 || event.Deleted == nil || *event.Deleted != deleted {
+					t.Fatalf("cleanup event fields: %+v want deleted=%t", event, deleted)
+				}
+			}
+		})
 	}
 }

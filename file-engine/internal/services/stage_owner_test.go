@@ -2,11 +2,14 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -583,5 +586,159 @@ func TestStageOwnerRejectsMalformedRecord(t *testing.T) {
 				t.Fatal("malformed owner accepted")
 			}
 		})
+	}
+}
+
+func TestStageOwnerAcceptsHistoryBoundary(t *testing.T) {
+	svc := stageService(t, t.TempDir())
+	m := infectedStage(t, svc)
+	owner, err := svc.claimStage(t.Context(), m.StagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.release()
+	for _, tc := range []struct {
+		history, attempts int
+		valid             bool
+	}{
+		{0, 0, true},
+		{4, 4, true},
+		{5, 5, true},
+		{5, 6, true},
+		{6, 6, false},
+		{5, 4, false},
+	} {
+		t.Run(fmt.Sprintf("%d-of-%d", tc.history, tc.attempts), func(t *testing.T) {
+			record := owner.stageOwner
+			record.CleanupAttempts = tc.attempts
+			record.RecentAttempts = make([]time.Time, tc.history)
+			for i := range record.RecentAttempts {
+				record.RecentAttempts[i] = record.Meta.CreatedAt.Add(time.Duration(i+1) * time.Second)
+			}
+			if got := record.valid(m.StagePath); got != tc.valid {
+				t.Fatalf("history boundary: got %t want %t", got, tc.valid)
+			}
+		})
+	}
+}
+
+func TestStageOwnerAcceptsEmptyContent(t *testing.T) {
+	root := t.TempDir()
+	svc := stageService(t, root)
+	svc.scanner = scannerStub{result: ports.MalwareScanResult{Status: ports.MalwareStatusInfected}}
+	m := quarantineForRestore(t, svc, "")
+	want := fmt.Sprintf("%x", sha256.Sum256(nil))
+	if m.Size != 0 || m.Checksum != want {
+		t.Fatalf("empty stage identity: %+v", m)
+	}
+	reopened := stageService(t, root)
+	owner, err := reopened.claimStage(t.Context(), m.StagePath)
+	if err != nil {
+		t.Fatalf("valid empty owner rejected: %v", err)
+	}
+	defer owner.release()
+	if owner.Meta.Size != 0 || owner.Meta.Checksum != want {
+		t.Fatalf("reopened empty stage identity: %+v", owner.Meta)
+	}
+	bad := owner.stageOwner
+	bad.Meta.Size = -1
+	if bad.valid(m.StagePath) {
+		t.Fatal("negative size accepted")
+	}
+	bad = owner.stageOwner
+	bad.Meta.Checksum = "invalid"
+	if bad.valid(m.StagePath) {
+		t.Fatal("invalid digest accepted")
+	}
+	// Validate the actual generation at the lease boundary, not just the
+	// digest encoding in stageOwner.valid.
+	if err := owner.lease.WithUnpublishedStage(t.Context(), owner.identity(), func() error { return nil }); err != nil {
+		t.Fatalf("empty content generation rejected: %v", err)
+	}
+}
+
+func TestStageOwnerOperationIDValidation(t *testing.T) {
+	svc := stageService(t, t.TempDir())
+	m := infectedStage(t, svc)
+	owner, err := svc.claimStage(t.Context(), m.StagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.release()
+	for _, tc := range []struct {
+		name, operation string
+		valid           bool
+	}{
+		{"valid", "upl_" + strings.Repeat("a", 32), true},
+		{"prefix", "bad_" + strings.Repeat("a", 32), false},
+		{"short", "upl_" + strings.Repeat("a", 31), false},
+		{"long", "upl_" + strings.Repeat("a", 33), false},
+		{"nonhex", "upl_" + strings.Repeat("z", 32), false},
+		{"empty", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validStageOperation(tc.operation); got != tc.valid {
+				t.Fatalf("operation ID validation: got %t want %t", got, tc.valid)
+			}
+			record := owner.stageOwner
+			record.Meta.OperationID = tc.operation
+			// Make the stage path match even for malformed IDs, so the
+			// owner validation cannot succeed for the wrong reason.
+			record.Meta.StagePath = quarantinePrefix + "/acme/" + tc.operation + "-" + filepath.Base(m.Path)
+			if got := record.valid(record.Meta.StagePath); got != tc.valid {
+				t.Fatalf("matching operation path validation: got %t want %t", got, tc.valid)
+			}
+		})
+	}
+}
+
+func TestStageOwnerRetainsRecentCleanupAttempts(t *testing.T) {
+	root := t.TempDir()
+	svc := stageService(t, root)
+	m := infectedStage(t, svc)
+	owner, err := svc.claimStage(t.Context(), m.StagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := time.Now().UTC().Add(-time.Hour)
+	for i := range 4 {
+		owner.RecentAttempts = append(owner.RecentAttempts, seed.Add(time.Duration(i)*time.Second))
+	}
+	owner.CleanupAttempts = 4
+	if err := owner.persist(); err != nil {
+		owner.release()
+		t.Fatal(err)
+	}
+	expected := slices.Clone(owner.RecentAttempts)
+	owner.release()
+	for attempt := 5; attempt <= 7; attempt++ {
+		owner, err := stageService(t, root).claimStage(t.Context(), m.StagePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := time.Now().UTC()
+		err = owner.recordAttempt()
+		after := time.Now().UTC()
+		record := owner.stageOwner
+		owner.release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record.CleanupAttempts != attempt || len(record.RecentAttempts) != 5 {
+			t.Fatalf("cleanup history boundary: attempts=%d history=%v", record.CleanupAttempts, record.RecentAttempts)
+		}
+		last := record.RecentAttempts[4]
+		if last.Before(before) || last.After(after) {
+			t.Fatalf("cleanup timestamp outside attempt: %v", last)
+		}
+		expected = append(expected, last)
+		if len(expected) > 5 {
+			expected = expected[1:]
+		}
+		items, err := stageService(t, root).InspectStages(t.Context(), m.Path)
+		if err != nil || len(items) != 1 || items[0].CleanupAttempts != attempt ||
+			!slices.EqualFunc(items[0].RecentAttempts, expected, time.Time.Equal) {
+			t.Fatalf("persisted cleanup history: got %+v err=%v want %v", items, err, expected)
+		}
 	}
 }
