@@ -273,6 +273,16 @@ func TestM8WorkerEnvironmentDefaultsAndBoundaries(t *testing.T) {
 	}
 }
 
+type m8ObservedContext struct {
+	context.Context
+	doneCalls int
+}
+
+func (c *m8ObservedContext) Done() <-chan struct{} {
+	c.doneCalls++
+	return c.Context.Done()
+}
+
 func TestM8RetryDelayCancellation(t *testing.T) {
 	q := &m8StatusQueue{workerTestQueue: newWorkerTestQueue(nil), err: errors.New("unavailable"), t: t, limit: 1}
 	w := NewWorker(q, NewProcessorWithStorage(&workerTestStorage{}), logger.New("info"))
@@ -283,7 +293,10 @@ func TestM8RetryDelayCancellation(t *testing.T) {
 	if err := w.persistStatus(ctx, "id", "failed", "req", "message"); !errors.Is(err, context.Canceled) || q.calls != 1 {
 		t.Fatalf("retry delay did not respect cancellation: err=%v calls=%d", err, q.calls)
 	}
-	if !w.sleepWithContext(ctx, 0) {
-		t.Fatal("zero delay must not wait")
+	// A zero-duration timer and a canceled context may both be ready.
+	// Observe the short-circuit directly rather than depending on select order.
+	observed := &m8ObservedContext{Context: context.Background()}
+	if !w.sleepWithContext(observed, 0) || observed.doneCalls != 0 {
+		t.Fatalf("zero delay consulted context: %d", observed.doneCalls)
 	}
 }
