@@ -131,6 +131,11 @@
       "availability": "automated_advisory",
       "source": ".github/workflows/go-fuzz.yml — Go Fuzz Campaign; periodic/manual, not a required PR gate"
     },
+    "local-storage-mutation": {
+      "label": "Local storage confinement mutation analysis",
+      "availability": "automated_advisory",
+      "source": ".github/workflows/go-mutation-test.yml — three local-storage campaigns and local-storage-claims"
+    },
     "authz-mutation-pilot": {
       "label": "Auth and AuthZ mutation analysis",
       "availability": "automated_advisory",
@@ -285,6 +290,16 @@
         "backend",
         "file-engine"
       ]
+    },
+    {
+      "id": "local-storage-mutation",
+      "patterns": [
+        "file-engine/internal/adapters/storage/local/**"
+      ],
+      "risk_profile": "R3",
+      "invariants": ["INV-PATH", "INV-MUTATION"],
+      "check_ids": ["local-storage-mutation"],
+      "areas": ["storage", "file-engine"]
     },
     {
       "id": "critical-path-and-storage-confinement",
