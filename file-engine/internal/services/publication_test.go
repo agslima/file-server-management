@@ -12,6 +12,7 @@ import (
 
 	local "github.com/agslima/file-server-management/file-engine/internal/adapters/storage/local"
 	"github.com/agslima/file-server-management/file-engine/internal/app/ports"
+	"github.com/agslima/file-server-management/file-engine/internal/logger"
 	"github.com/agslima/file-server-management/file-engine/internal/storage"
 )
 
@@ -366,5 +367,145 @@ func TestPublicationRejectsMalformedReceipt(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// publicationReceiptForTest reads the actual journal, not service memory.
+func publicationReceiptForTest(t *testing.T, st storage.PublicationStore) publicationReceipt {
+	t.Helper()
+	var receipt publicationReceipt
+	err := st.WithReceipts(t.Context(), func(j storage.Receipts) error {
+		r, err := readReceipt(j, requestKeys(actorContext(t), receiptPath, replayKey).current)
+		if err != nil {
+			return err
+		}
+		if r == nil {
+			return errors.New("receipt missing")
+		}
+		receipt = *r
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return receipt
+}
+
+func TestRetirementPersistsExponentialBackoff(t *testing.T) {
+	root := t.TempDir()
+	f := &retirementFault{LocalStorage: local.New(root)}
+	before := time.Now().UTC()
+	m := canceledPublication(t, f)
+	after := time.Now().UTC()
+	assertBackoff := func(attempt int, delay time.Duration, start, end time.Time) {
+		t.Helper()
+		r := publicationReceiptForTest(t, local.New(root))
+		if r.Attempts != attempt || !r.Meta.CleanupPending || !r.RetiredAt.IsZero() {
+			t.Fatalf("unexpected persisted attempt: %+v", r)
+		}
+		if r.NextAttempt.Before(start.Add(delay)) || r.NextAttempt.After(end.Add(delay)) {
+			t.Fatalf("incorrect persisted backoff: attempt=%d deadline=%v want [%v, %v]", attempt, r.NextAttempt, start.Add(delay), end.Add(delay))
+		}
+	}
+	assertBackoff(1, time.Second, before, after)
+	// Force a genuine generation mismatch; no removal may succeed.
+	if err := f.AtomicWrite(t.Context(), m.StagePath, strings.NewReader("payload")); err != nil {
+		t.Fatal(err)
+	}
+	for _, delay := range []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second} {
+		previous := publicationReceiptForTest(t, local.New(root))
+		allowRetry(t, f)
+		before := time.Now().UTC()
+		got, err := recordingService(f).UploadStream(actorContext(t), receiptPath, nil, replayKey)
+		after := time.Now().UTC()
+		if err != nil || !got.Replayed || !got.CleanupPending || got.OperationID != m.OperationID {
+			t.Fatalf("recovery replay: %+v, %v", got, err)
+		}
+		assertBackoff(previous.Attempts+1, delay, before, after)
+	}
+	allowRetry(t, f)
+	if _, err := recordingService(f).UploadStream(actorContext(t), receiptPath, nil, replayKey); err != nil || f.removals.Load() != 5 || f.writes.Load() != 1 {
+		t.Fatalf("retirement budget exceeded or republished: removals=%d writes=%d err=%v", f.removals.Load(), f.writes.Load(), err)
+	}
+	assertRestartCopy(t, f, m.StagePath, true)
+}
+
+func TestRetirementDefersBeforeDeadline(t *testing.T) {
+	root := t.TempDir()
+	f := &retirementFault{LocalStorage: local.New(root)}
+	m := canceledPublication(t, f)
+	key := requestKeys(actorContext(t), receiptPath, replayKey).current
+	// Persist a comfortably future deadline so the denial is independent of
+	// scheduler speed. The exponential calculation is tested separately.
+	if err := f.WithReceipts(t.Context(), func(j storage.Receipts) error {
+		r, err := readReceipt(j, key)
+		if err != nil {
+			return err
+		}
+		if r == nil {
+			return errors.New("receipt missing")
+		}
+		r.NextAttempt = time.Now().UTC().Add(time.Hour)
+		return r.save(j, key)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := publicationReceiptForTest(t, local.New(root))
+	f.LocalStorage = local.New(root)
+	got, err := recordingService(f).UploadStream(actorContext(t), receiptPath, nil, replayKey)
+	after := publicationReceiptForTest(t, local.New(root))
+	if err != nil || !got.Replayed || !got.CleanupPending || got.OperationID != m.OperationID ||
+		after.Attempts != before.Attempts || !after.NextAttempt.Equal(before.NextAttempt) ||
+		f.removals.Load() != 1 || f.writes.Load() != 1 {
+		t.Fatalf("retry before persisted deadline: before=%+v after=%+v result=%+v err=%v", before, after, got, err)
+	}
+	assertRestartCopy(t, f, m.StagePath, true)
+}
+
+func TestPublicationWarnsOnPostCommitEvidenceFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failSave int
+		warnings int
+	}{
+		{"success", 0, 0},
+		{"precommit", 1, 0},
+		{"postcommit", 3, 1},
+		{"retirement", 4, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := captureRecoveryLogs(t)
+			f := &retirementFault{LocalStorage: local.New(t.TempDir()), failSave: tc.failSave}
+			svc := recordingService(f)
+			svc.log = logger.New("info")
+			m, err := svc.UploadStream(actorContext(t), receiptPath, strings.NewReader("payload"), replayKey)
+			if tc.failSave == 1 {
+				if err == nil || f.writes.Load() != 0 {
+					t.Fatalf("published without intent: %+v %v", m, err)
+				}
+			} else if err != nil || f.writes.Load() != 1 || m.CleanupPending != (tc.failSave != 0) {
+				t.Fatalf("publication result: %+v %v", m, err)
+			}
+			count := 0
+			for _, event := range recoveryLogEntries(t, logs) {
+				if event.Level == "warn" && strings.HasPrefix(event.Message, "upload retirement pending ") {
+					count++
+					if !strings.Contains(event.Message, "operation_id="+m.OperationID+" ") ||
+						!strings.Contains(event.Message, "injected receipt persistence failure") {
+						t.Fatalf("incorrect retirement warning: %+v", event)
+					}
+				}
+			}
+			if count != tc.warnings {
+				t.Fatalf("incorrect post-commit warning count: got %d want %d", count, tc.warnings)
+			}
+			if tc.failSave >= 3 {
+				if f.removals.Load() != 0 {
+					t.Fatal("removal attempted without persisted receipt evidence")
+				}
+				assertRestartCopy(t, f, m.StagePath, true)
+				assertReplayAfterReceiptFailure(t, f, tc.failSave)
+			}
+		})
 	}
 }

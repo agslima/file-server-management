@@ -376,7 +376,7 @@ jobs:
 
           out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "recovery-claims"
           required = {
-              "services": ["TestConcurrentRetirementAfterRestart","TestRetirementPreservesReplacements","TestReceiptPersistenceFailure","TestResumableRetirementAfterLostDeleteResponse","TestRetirementHonorsCurrentHoldAndSweeperExclusion","TestRecordedRetirementAfterRescan","TestStageOwnerRejectsMalformedRecord","TestPublicationRejectsMalformedReceipt","TestReconciliationDecisionPersistence","TestReconciliationOwnerPersistence","TestStageOwnerNeverOverridesIntent","TestStageOwnerPreservesDisputedCopies","TestStageOwnerPolicyRebind","TestTerminalStageSweep","TestSweepRejectsUnownedStage"],
+              "services": ["TestConcurrentRetirementAfterRestart","TestRetirementPreservesReplacements","TestReceiptPersistenceFailure","TestResumableRetirementAfterLostDeleteResponse","TestRetirementHonorsCurrentHoldAndSweeperExclusion","TestRecordedRetirementAfterRescan","TestStageOwnerRejectsMalformedRecord","TestPublicationRejectsMalformedReceipt","TestReconciliationDecisionPersistence","TestReconciliationOwnerPersistence","TestStageOwnerNeverOverridesIntent","TestStageOwnerPreservesDisputedCopies","TestStageOwnerPolicyRebind","TestTerminalStageSweep","TestSweepRejectsUnownedStage","TestRetirementPersistsExponentialBackoff","TestRetirementDefersBeforeDeadline","TestPublicationWarnsOnPostCommitEvidenceFailure","TestStageOwnerAcceptsHistoryBoundary","TestStageOwnerAcceptsEmptyContent","TestStageOwnerOperationIDValidation","TestStageOwnerRetainsRecentCleanupAttempts","TestStageOwnerCleanupEventSemantics"],
               "integration": ["TestRecoveryDecisionReopen"],
               "server": ["TestAdminDurableStageRecovery", "TestAdminPublicationReconciliationDenials"],
           }
@@ -404,6 +404,10 @@ jobs:
               ("owner-cleanup", "stage_owner.go", " || m.CleanupPending", "", "TestStageOwnerRejectsMalformedRecord", "malformed owner accepted"),
               ("owner-policy", "stage_owner.go", ' || o.PolicyHash == ""', "", "TestStageOwnerRejectsMalformedRecord", "malformed owner accepted"),
               ("retirement-budget", "publication.go", " || r.Attempts >= retirementLimit {", " {", "TestRetirementPreservesReplacements", "retirement budget exceeded"),
+              ("retirement-backoff", "publication.go", "time.Second << (r.Attempts - 1)", "time.Second << (r.Attempts + 1)", "TestRetirementPersistsExponentialBackoff", "incorrect persisted backoff"),
+              ("owner-operation-id", "stage_owner.go", "!validStageOperation(m.OperationID) || ", "", "TestStageOwnerOperationIDValidation", "matching operation path validation"),
+              ("owner-operation-prefix", "stage_owner.go", 'suffix, ok := strings.CutPrefix(operation, "upl_")\n\tif !ok || len(suffix) != 32 {', 'suffix, _ := strings.CutPrefix(operation, "upl_")\n\tif len(suffix) != 32 {', "TestStageOwnerOperationIDValidation", "operation ID validation"),
+              ("cleanup-event-outcome", "stage_cleanup.go", '"deleted": err == nil', '"deleted": err != nil', "TestStageOwnerCleanupEventSemantics", "cleanup event fields"),
           ]
           results = []
           for name, filename, old, new, test, assertion in controls:
