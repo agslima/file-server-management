@@ -702,11 +702,12 @@ jobs:
           mkdir -p "$out"
           go test -race -json -count=10 ./internal/app/tasks -run '^(TestProcessorActiveReservationSurvivesEviction|TestProcessorReservationOwnershipAndHeapBound|TestProcessorCapacityKeepsActiveAndEvictsCompleted|TestProcessorCanceledReservationReleasesCapacity|TestWorkerReservationCapacityReportsFailure|TestM8CompletedKeyCapacityBoundary)$' | tee "$out/issue567-regression.jsonl"
           jq -es '
+            . as $events |
             all(.[]; .Action != "skip") and
             all("TestProcessorActiveReservationSurvivesEviction", "TestProcessorReservationOwnershipAndHeapBound",
                 "TestProcessorCapacityKeepsActiveAndEvictsCompleted", "TestProcessorCanceledReservationReleasesCapacity",
                 "TestWorkerReservationCapacityReportsFailure", "TestM8CompletedKeyCapacityBoundary";
-                . as $name | [.[] | select(.Action == "pass" and .Test == $name)] | length == 10)
+                . as $name | [$events[] | select(.Action == "pass" and .Test == $name)] | length == 10)
           ' "$out/issue567-regression.jsonl"
           git diff --exit-code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
