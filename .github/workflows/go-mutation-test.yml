@@ -6,6 +6,7 @@ on:
       - 'file-engine/internal/auth/**'
       - 'file-engine/internal/authz/**'
       - 'file-engine/internal/adapters/security/**'
+      - 'file-engine/internal/adapters/storage/local/**'
       - 'file-engine/internal/services/upload_service.go'
       - 'file-engine/internal/services/upload_service_test.go'
       - 'file-engine/internal/services/content_identity_test.go'
@@ -449,5 +450,134 @@ jobs:
         with:
           name: recovery-claims-${{ github.run_id }}-run-${{ github.run_attempt }}
           path: ${{ runner.temp }}/recovery-claims/
+          if-no-files-found: error
+          retention-days: 30
+
+  mutation-local-storage:
+    name: Local storage confinement mutation pilot (advisory, attempt ${{ matrix.attempt }})
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-mutation
+        with:
+          package: local-storage
+          attempt: ${{ matrix.attempt }}
+
+  local-storage-claims:
+    name: Local storage claims and independent fault controls (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+          cache-dependency-path: file-engine/go.sum
+      - name: Validate CL-015, CL-025, CL-037, CL-045 and CL-074
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/local-storage-claims"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/revision.txt"
+          go version > "$out/go-version.txt"
+          go test -json -count=1 ./internal/authz -run 'TestExtractPathNormalizesCreateFolder|TestExtractPathRejectsTraversal|TestNormalizePathHandlesWindowsAndWhitespace|TestNormalizePathAllowsDotContainingNames|TestTenantFromPath|TestTenantFromPathRejectsNonTenantRoot' | tee "$out/cl015.jsonl"
+          go test -json -count=1 ./tests/integration -run '^TestStagedUploadAtomicPromote$' | tee "$out/cl025.jsonl"
+          go test -json -count=1 ./internal/adapters/storage/contract ./internal/adapters/storage/local ./internal/services -run 'TestLocalStorageContractSuite|TestLocalStorageListMetadata|TestUploadServiceResumableUploadFinalize|TestUploadServiceIdempotencyReplayPreservesFailure' | tee "$out/cl037-cl045.jsonl"
+          go test -count=1 ./internal/authz ./internal/security | tee "$out/cl074-seeds.log"
+          go test ./internal/authz -run '^$' -fuzz '^FuzzNormalizePath$' -fuzztime=60s | tee "$out/cl074-normalize.log"
+          go test ./internal/authz -run '^$' -fuzz '^FuzzTenantFromPath$' -fuzztime=60s | tee "$out/cl074-tenant.log"
+          go test ./internal/security -run '^$' -fuzz '^FuzzNormalizeTenantPath$' -fuzztime=60s | tee "$out/cl074-tenant-path.log"
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "local-storage-claims"
+          required = {
+              "cl015": ["TestExtractPathNormalizesCreateFolder", "TestExtractPathRejectsTraversal",
+                        "TestNormalizePathHandlesWindowsAndWhitespace", "TestNormalizePathAllowsDotContainingNames",
+                        "TestTenantFromPath", "TestTenantFromPathRejectsNonTenantRoot"],
+              "cl025": ["TestStagedUploadAtomicPromote"],
+              "cl037-cl045": ["TestLocalStorageContractSuite", "TestLocalStorageListMetadata",
+                              "TestUploadServiceResumableUploadFinalize", "TestUploadServiceIdempotencyReplayPreservesFailure"],
+          }
+          for group, names in required.items():
+              events = [json.loads(line) for line in (out / f"{group}.jsonl").read_text().splitlines()]
+              passed = {e.get("Test") for e in events if e.get("Action") == "pass"}
+              missing = set(names) - passed
+              if missing or any(e.get("Action") == "skip" for e in events):
+                  raise RuntimeError(f"{group}: missing or skipped required tests: {sorted(missing)}")
+          PY
+      - name: Independently inject faults in separate Go overlays
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "local-storage-claims"
+          controls = [
+              ("private-namespace", "paths.go", "strings.EqualFold(first, scratchDir)", "(strings.EqualFold(first, scratchDir) && false)", "TestM7ObjectPathBoundaries", "unsafe object path accepted"),
+              ("no-follow", "paths.go", "flags|unix.O_NOFOLLOW|unix.O_CLOEXEC", "flags|unix.O_CLOEXEC", "TestM7SymlinkParents", "symlink parent read accepted"),
+              ("final-symlink-stat", "local_storage.go", "unix.AT_SYMLINK_NOFOLLOW)", "0)", "TestM7FinalSymlink", "final symlink existence disclosed"),
+              ("copy-error", "local_storage.go", "if err := l.copyScratch(ctx, tmp, tenant, r); err != nil {", "if err := l.copyScratch(ctx, tmp, tenant, r); err != nil && false {", "TestM7CopyError", "copy failure not preserved"),
+              ("scratch-mode", "paths.go", "info.Mode().Perm() != 0o700", "(info.Mode().Perm() != 0o700 && false)", "TestLocalUnsafeScratch", "accepted unsafe scratch"),
+          ]
+          package = "./internal/adapters/storage/local"
+          results = []
+          for name, filename, old, new, test, assertion in controls:
+              source = pathlib.Path("internal/adapters/storage/local", filename).resolve()
+              original = source.read_text()
+              if original.count(old) != 1:
+                  raise RuntimeError(f"{name}: expected one mutation site")
+              directory = out / name
+              directory.mkdir()
+              baseline = subprocess.run(["go", "test", "-count=1", "-json", "-run", f"^{test}$", package], capture_output=True, text=True, timeout=120)
+              (directory / "baseline.jsonl").write_text(baseline.stdout)
+              (directory / "baseline-stderr.log").write_text(baseline.stderr)
+              baseline_events = [json.loads(line) for line in baseline.stdout.splitlines()]
+              if baseline.returncode or not any(e.get("Action") == "pass" and e.get("Test") == test for e in baseline_events) or any(e.get("Action") == "skip" for e in baseline_events):
+                  raise RuntimeError(f"{name}: exact unmodified test did not pass")
+              replacement = directory / source.name
+              replacement.write_text(original.replace(old, new, 1))
+              overlay = directory / "overlay.json"
+              overlay.write_text(json.dumps({"Replace": {str(source): str(replacement)}}))
+              base = ["go", "test", "-count=1", "-overlay", str(overlay)]
+              compile_check = subprocess.run(base + ["-run", "^$", package], capture_output=True, text=True, timeout=120)
+              (directory / "compile.log").write_text(compile_check.stdout + compile_check.stderr)
+              if compile_check.returncode:
+                  raise RuntimeError(f"{name}: compile check failed; not a kill")
+              result = subprocess.run(base + ["-json", "-run", f"^{test}$", package], capture_output=True, text=True, timeout=120)
+              (directory / "test.jsonl").write_text(result.stdout)
+              (directory / "stderr.log").write_text(result.stderr)
+              events = [json.loads(line) for line in result.stdout.splitlines()]
+              detected = result.returncode != 0 and any(e.get("Action") == "fail" and e.get("Test") == test for e in events) and any(assertion in e.get("Output", "") and (e.get("Test") == test or e.get("Test", "").startswith(test + "/")) for e in events)
+              results.append({"control": name, "detected": detected, "exit": result.returncode})
+              (out / "controls.json").write_text(json.dumps(results, indent=2))
+          if not all(r["detected"] for r in results):
+              raise SystemExit("One or more negative controls not detected")
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: local-storage-claims-${{ github.run_id }}-run-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/local-storage-claims/
           if-no-files-found: error
           retention-days: 30
