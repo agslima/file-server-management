@@ -8,6 +8,7 @@ on:
       - 'file-engine/internal/adapters/security/**'
       - 'file-engine/internal/services/upload_service.go'
       - 'file-engine/internal/services/upload_service_test.go'
+      - 'file-engine/internal/services/content_identity_test.go'
       - 'file-engine/tests/integration/postgres_auth_test.go'
       - 'file-engine/tests/integration/postgres_test_helpers.go'
       - 'file-engine/db/migrations/0001_create_acl_entries.sql'
@@ -226,13 +227,33 @@ jobs:
           out="$RUNNER_TEMP/upload-claims"
           mkdir -p "$out"
           git rev-parse HEAD > "$out/revision.txt"
-          go test -json -count=1 ./internal/services -run 'TestContentIdentityBinding|TestRestoreQuarantinedObjectRequiresFreshCleanScan|TestRestoreRejectsStaleScan' | tee "$out/services.jsonl"
+          go test -json -count=1 ./internal/services -run 'TestContentIdentityBinding|TestRestoreQuarantinedObjectRequiresFreshCleanScan|TestRestoreRejectsStaleScan|TestUploadServiceBlocksWhenScanGateFails' | tee "$out/services.jsonl"
           go test -json -count=1 ./internal/adapters/security -run 'TestClamAVScannerReturnsCleanAndInfected|TestClamAVRejectsMalformedStreamVerdicts' | tee "$out/scanner.jsonl"
           go test -json -count=1 ./tests/integration -run 'TestStagedUploadAtomicPromote|TestUploadScanGateDirtyPreventsPromotion|TestUploadRealScannerIntegrationEmitsMetricsAndLogs' | tee "$out/integration.jsonl"
           go test -json -count=1 ./internal/server -run 'TestUploadLifecycleEndpointsCleanAndDirty|TestUploadChunkAndCompleteRequireAuthorization|TestCompatibilityUploadLifecycleGolden' | tee "$out/server.jsonl"
-          for log in "$out"/*.jsonl; do
-            jq -es 'any(.[]; .Action == "pass" and .Test != null) and all(.[]; .Action != "skip")' "$log"
-          done
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "upload-claims"
+          required = {
+              "services": ["TestContentIdentityBindingRejectsChangedStage", "TestContentIdentityBindingPublishesOnlyScannedSnapshot", "TestContentIdentityBindingRejectsIncompleteScan",
+                           "TestContentIdentityBindingSnapshotBoundaries", "TestContentIdentityBindingRetryRescansFromStart", "TestContentIdentityBindingRetryBudget",
+                           "TestContentIdentityBindingRetryCancellation", "TestContentIdentityBindingTrailingReadError", "TestContentIdentityBindingClosesSnapshot",
+                           "TestContentIdentityBindingScanErrorLog", "TestRestoreQuarantinedObjectRequiresFreshCleanScan", "TestRestoreRejectsStaleScan",
+                           "TestUploadServiceBlocksWhenScanGateFails"],
+              "scanner": ["TestClamAVScannerReturnsCleanAndInfected", "TestClamAVRejectsMalformedStreamVerdicts"],
+              "integration": ["TestStagedUploadAtomicPromote", "TestUploadScanGateDirtyPreventsPromotion", "TestUploadRealScannerIntegrationEmitsMetricsAndLogs"],
+              "server": ["TestUploadLifecycleEndpointsCleanAndDirty", "TestUploadChunkAndCompleteRequireAuthorization", "TestCompatibilityUploadLifecycleGolden"],
+          }
+          for group, names in required.items():
+              events = [json.loads(line) for line in (out / f"{group}.jsonl").read_text().splitlines()]
+              passed = {e.get("Test") for e in events if e.get("Action") == "pass"}
+              missing = set(names) - passed
+              if missing or any(e.get("Action") == "skip" for e in events):
+                  raise RuntimeError(f"{group}: missing or skipped required tests: {sorted(missing)}")
+          PY
       - name: Independently inject scan-gate faults in Go overlays
         shell: bash
         working-directory: file-engine
@@ -252,6 +273,12 @@ jobs:
               ("incomplete", "content.n != meta.Size", "content.n > meta.Size", "TestContentIdentityBindingRejectsIncompleteScan", "incomplete scan not denied"),
               ("gate", "quarantine := snapshotErr != nil || (s.policy.RequireCleanScan && meta.ScanStatus != ports.MalwareStatusClean)", "quarantine := snapshotErr != nil", "TestUploadServiceBlocksWhenScanGateFails", "expected scan gate failure"),
               ("publish-stage", "body := io.NewSectionReader(snapshot, 0, meta.Size)", "body, err := s.st.Open(ctx, meta.StagePath)\n\tif err != nil { return err }\n\tdefer func() { _ = body.Close() }()", "TestContentIdentityBindingPublishesOnlyScannedSnapshot", "published bytes differ from scanned bytes"),
+              ("trailing-read", "if err != nil && !errors.Is(err, io.EOF) {", "if err == nil && !errors.Is(err, io.EOF) {", "TestContentIdentityBindingTrailingReadError", "trailing read error accepted"),
+              ("retry-progress", "for attempt := 1; attempt <= attempts; attempt++ {", "for attempt := 1; attempt <= attempts; attempt-- {", "TestContentIdentityBindingRetryBudget", "retry budget exceeded"),
+              ("retry-backoff", "if attempt < attempts {", "if attempt <= attempts {", "TestContentIdentityBindingRetryBudget", "unexpected final-attempt backoff"),
+              ("pre-cancel-count", "return ports.MalwareScanResult{}, attempt - 1, err", "return ports.MalwareScanResult{}, attempt + 1, err", "TestContentIdentityBindingRetryCancellation", "incorrect cancellation"),
+              ("snapshot-close", "if snapshot != nil {\n\t\tdefer closeScanSnapshot(snapshot)\n\t}", "if snapshot == nil {\n\t\tdefer closeScanSnapshot(snapshot)\n\t}", "TestContentIdentityBindingClosesSnapshot", "snapshot descriptor left open"),
+              ("error-log", "if err != nil {\n\t\t\tfields[\"scan_error\"] = message", "if err == nil {\n\t\t\tfields[\"scan_error\"] = message", "TestContentIdentityBindingScanErrorLog", "incorrect scan_error field"),
           ]
           results = []
           for name, old, new, test, assertion in controls:
@@ -259,6 +286,12 @@ jobs:
                   raise RuntimeError(f"{name}: expected one mutation site")
               directory = out / name
               directory.mkdir()
+              baseline = subprocess.run(["go", "test", "-count=1", "-json", "-run", f"^{test}$", "./internal/services"], capture_output=True, text=True, timeout=120)
+              (directory / "baseline.jsonl").write_text(baseline.stdout)
+              (directory / "baseline-stderr.log").write_text(baseline.stderr)
+              baseline_events = [json.loads(line) for line in baseline.stdout.splitlines()]
+              if baseline.returncode or not any(e.get("Action") == "pass" and e.get("Test") == test for e in baseline_events) or any(e.get("Action") == "skip" for e in baseline_events):
+                  raise RuntimeError(f"{name}: exact unmodified test did not pass")
               replacement = directory / source.name
               replacement.write_text(original.replace(old, new, 1))
               overlay = directory / "overlay.json"

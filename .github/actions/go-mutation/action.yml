@@ -102,13 +102,16 @@ runs:
             git rev-parse HEAD > "${out}/revision.txt"
             go version > "${out}/go-version.txt"
             LC_ALL=C sha256sum internal/services/*.go go.mod go.sum > "${out}/source.sha256"
-            test -z "$(gofmt -l internal/services/upload_service_test.go)"
+            test -z "$(gofmt -l internal/services/*.go)"
             go test -json -count=1 "$target" | tee "${out}/prerequisites.jsonl"
             jq -es '
               [.[] | select(.Test != null)] as $tests |
               all("TestContentIdentityBindingRejectsChangedStage", "TestContentIdentityBindingPublishesOnlyScannedSnapshot",
                   "TestContentIdentityBindingRejectsIncompleteScan", "TestContentIdentityBindingSnapshotBoundaries",
-                  "TestContentIdentityBindingRetryRescansFromStart", "TestRestoreQuarantinedObjectRequiresFreshCleanScan",
+                  "TestContentIdentityBindingRetryRescansFromStart", "TestContentIdentityBindingRetryBudget",
+                  "TestContentIdentityBindingRetryCancellation", "TestContentIdentityBindingTrailingReadError",
+                  "TestContentIdentityBindingClosesSnapshot", "TestContentIdentityBindingScanErrorLog",
+                  "TestRestoreQuarantinedObjectRequiresFreshCleanScan",
                   "TestRestoreRejectsStaleScan";
                   . as $name | any($tests[]; .Action == "pass" and .Test == $name))
             ' "${out}/prerequisites.jsonl"
@@ -152,7 +155,7 @@ runs:
             done
             ids="$(paste -sd, "${out}/selected-ids.txt")"
             set +e
-            timeout 10m gremlins unleash "$target" --mutant "$ids" --test-selection --timeout-min=15s --workers=2 \
+            FSM_UPLOAD_MUTATION=1 timeout 10m gremlins unleash "$target" --mutant "$ids" --test-selection --timeout-min=15s --workers=2 \
               --output="${out}/mutation-report.json" 2>&1 | tee "${out}/mutation-run.log"
             rc=${PIPESTATUS[0]}
             set -e
