@@ -218,13 +218,26 @@ func TestContentIdentityBindingScanErrorLog(t *testing.T) {
 		if attempts != 1 || (message != "") != fail {
 			t.Fatalf("unexpected scan outcome: attempts=%d message=%q", attempts, message)
 		}
-		var event map[string]any
+		var event struct {
+			Message string `json:"message"`
+			// RawMessage distinguishes an absent field from explicit JSON null.
+			ScanError json.RawMessage `json:"scan_error"`
+		}
 		if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &event); err != nil {
 			t.Fatalf("decode scan event: %v", err)
 		}
-		value, present := event["scan_error"]
-		if event["message"] != "upload.scan.completed" || present != fail || (fail && value != cause.Error()) {
+		present := len(event.ScanError) != 0
+		if event.Message != "upload.scan.completed" || present != fail {
 			t.Fatalf("incorrect scan_error field: %+v", event)
+		}
+		if fail {
+			var scanError string
+			if err := json.Unmarshal(event.ScanError, &scanError); err != nil {
+				t.Fatalf("decode scan_error: %v", err)
+			}
+			if scanError != cause.Error() {
+				t.Fatalf("scan_error=%q, want %q", scanError, cause.Error())
+			}
 		}
 	}
 }
