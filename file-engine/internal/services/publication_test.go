@@ -169,6 +169,9 @@ func assertReplacementSurvivesRetries(t *testing.T, f *retirementFault, stagePat
 			t.Fatalf("replacement: %+v %v", got, err)
 		}
 	}
+	if _, err := svc.UploadStream(actorContext(t), receiptPath, nil, replayKey); err != nil || f.removals.Load() != retirementLimit {
+		t.Fatalf("retirement budget exceeded: removals=%d, err=%v", f.removals.Load(), err)
+	}
 	b, err := svc.RetirementBacklog(t.Context())
 	if err != nil || b.Exhausted != 1 || b.Bytes != 7 || f.removals.Load() != retirementLimit {
 		t.Fatalf("backlog: %+v %v", b, err)
@@ -325,4 +328,43 @@ func rescanUnderHold(t *testing.T, svc *UploadService, flow string) (UploadMetad
 		t.Fatalf("rescan: %+v %v", m, err)
 	}
 	return seed, m
+}
+
+func TestPublicationRejectsMalformedReceipt(t *testing.T) {
+	f := &retirementFault{LocalStorage: local.New(t.TempDir())}
+	canceledPublication(t, f)
+	key := requestKeys(actorContext(t), receiptPath, replayKey).current
+	err := f.WithReceipts(t.Context(), func(j storage.Receipts) error {
+		original, err := readReceipt(j, key)
+		if err != nil || original == nil {
+			t.Fatalf("valid receipt rejected: %v", err)
+		}
+		for _, tc := range []struct {
+			name string
+			edit func(*publicationReceipt)
+		}{
+			{"key", func(r *publicationReceipt) { r.Key = "wrong" }},
+			{"actor", func(r *publicationReceipt) { r.Actor = "" }},
+			{"tenant", func(r *publicationReceipt) { r.Meta.TenantID = "other" }},
+			{"stage", func(r *publicationReceipt) { r.Meta.StagePath = "/quarantine/acme/wrong" }},
+			{"negative attempts", func(r *publicationReceipt) { r.Attempts = -1 }},
+			{"exhausted attempts", func(r *publicationReceipt) { r.Attempts = retirementLimit + 1 }},
+			{"cleanup consistency", func(r *publicationReceipt) { r.Meta.CleanupPending = !r.Meta.CleanupPending }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				bad := *original
+				tc.edit(&bad)
+				if err := bad.save(j, key); err != nil {
+					t.Fatal(err)
+				}
+				if got, err := readReceipt(j, key); got != nil || !errors.Is(err, errReceiptMismatch) {
+					t.Fatalf("malformed receipt accepted: %+v %v", got, err)
+				}
+			})
+		}
+		return original.save(j, key)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

@@ -547,3 +547,41 @@ func readAbandonedOwner(t *testing.T, svc *UploadService, m UploadMetadata) stag
 	}
 	return o.stageOwner
 }
+
+func TestStageOwnerRejectsMalformedRecord(t *testing.T) {
+	now := time.Now().UTC()
+	op := "upl_" + strings.Repeat("a", 32)
+	stage := quarantinePrefix + "/acme/" + op + "-receipt.txt"
+	owner := stageOwner{
+		Meta: UploadMetadata{
+			OperationID: op, TenantID: "acme", Path: receiptPath, StagePath: stage,
+			Checksum: strings.Repeat("a", 64), Size: 7, CreatedAt: now, RetainUntil: now,
+		},
+		PolicyHash: "policy", State: stagePending,
+	}
+	if !owner.valid(stage) {
+		t.Fatal("valid owner rejected")
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*stageOwner)
+	}{
+		{"foreign path", func(o *stageOwner) { o.Meta.Path = "/tenants/other/docs/receipt.txt" }},
+		{"invalid operation", func(o *stageOwner) { o.Meta.OperationID = "upl_invalid" }},
+		{"bad digest", func(o *stageOwner) { o.Meta.Checksum = "aa" }},
+		{"negative size", func(o *stageOwner) { o.Meta.Size = -1 }},
+		{"cleanup pending", func(o *stageOwner) { o.Meta.CleanupPending = true }},
+		{"missing policy", func(o *stageOwner) { o.PolicyHash = "" }},
+		{"pending attempts", func(o *stageOwner) { o.CleanupAttempts = 1 }},
+		{"missing resolver", func(o *stageOwner) { o.State = stageResolved; o.ResolvedAt = now }},
+		{"missing resolution time", func(o *stageOwner) { o.State = stageAbandoned; o.ResolvedBy = "operator" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := owner
+			tc.edit(&bad)
+			if bad.valid(stage) {
+				t.Fatal("malformed owner accepted")
+			}
+		})
+	}
+}
