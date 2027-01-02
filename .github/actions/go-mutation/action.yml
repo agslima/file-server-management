@@ -172,7 +172,9 @@ runs:
                   "TestM8WorkerFailureEnvelopeAndStatus", "TestM8StatusRetryExhaustionAndCancellation",
                   "TestM8StaleExpiryDoesNotDeleteReplacement", "TestM8CompletedKeyCapacityBoundary",
                   "TestM8WorkerEnvironmentDefaultsAndBoundaries", "TestM8RetryDelayCancellation",
-                  "TestWorkerMarksTaskFailedOnProcessingTimeout";
+                  "TestProcessorActiveReservationSurvivesEviction", "TestProcessorReservationOwnershipAndHeapBound",
+                  "TestProcessorCapacityKeepsActiveAndEvictsCompleted", "TestProcessorCanceledReservationReleasesCapacity",
+                  "TestWorkerReservationCapacityReportsFailure", "TestWorkerMarksTaskFailedOnProcessingTimeout";
                   . as $name | any($tests[]; .Action == "pass" and .Test == $name))
             ' "${out}/prerequisites.jsonl"
             go test -race -count=1 "$target" | tee "${out}/race.log"

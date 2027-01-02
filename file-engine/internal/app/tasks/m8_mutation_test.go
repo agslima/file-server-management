@@ -280,6 +280,15 @@ func TestM8CompletedKeyCapacityBoundary(t *testing.T) {
 	if st.calls != 2 {
 		t.Fatalf("completed reservation discarded at capacity boundary: %d", st.calls)
 	}
+	for _, key := range []string{"third", "second", "first"} {
+		if err := p.Process(t.Context(), makeTask(key)); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Second)
+	}
+	if st.calls != 4 {
+		t.Fatalf("oldest completed key was not evicted on overflow: %d", st.calls)
+	}
 }
 
 func TestM8WorkerEnvironmentDefaultsAndBoundaries(t *testing.T) {
@@ -338,5 +347,30 @@ func TestM8RetryDelayCancellation(t *testing.T) {
 	observed := &m8ObservedContext{Context: context.Background()}
 	if !w.sleepWithContext(observed, 0) || observed.doneCalls != 0 {
 		t.Fatalf("zero delay consulted context: %d", observed.doneCalls)
+	}
+}
+
+func TestWorkerReservationCapacityReportsFailure(t *testing.T) {
+	st := &workerTestStorage{}
+	p := NewProcessorWithStorage(st)
+	p.seenKeyMaxEntries = 1
+	state, owner := p.reserveIdempotencyKey(&redisq.TaskPayload{Params: map[string]string{"idempotency_key": "active"}})
+	if state != reservationReserved || owner == nil {
+		t.Fatal("initial reservation failed")
+	}
+	defer p.releaseReservation(owner)
+	q := newWorkerTestQueue(nil)
+	w := NewWorker(q, p, logger.New("info"))
+	w.statusRetryAttempts = 1
+	w.processTask(t.Context(), &redisq.TaskPayload{ID: "rejected", Type: "create_folder", Params: map[string]string{"parent": "a", "name": "b", "idempotency_key": "other", "correlation_id": "req"}})
+	if len(st.createAttempts) != 0 || len(q.statuses) != 2 || q.statuses[0].Status != "running" || q.statuses[1].Status != "failed" {
+		t.Fatalf("capacity rejection did not produce failure without mutation: paths=%v statuses=%+v", st.createAttempts, q.statuses)
+	}
+	var envelope TaskErrorEnvelope
+	if err := json.Unmarshal([]byte(q.statuses[1].Message), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Code != "TASK_EXECUTION_FAILED" || !strings.Contains(envelope.Reason, errIdempotencyCapacity.Error()) || envelope.CorrelationID != "req" {
+		t.Fatalf("capacity failure envelope differs: %+v", envelope)
 	}
 }
