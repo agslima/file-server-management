@@ -259,7 +259,7 @@ type recoveryLogEntry struct {
 func recoveryLogEntries(t *testing.T, output *bytes.Buffer) []recoveryLogEntry {
 	t.Helper()
 	var events []recoveryLogEntry
-	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(output.String()), "\n") {
 		if line == "" {
 			continue
 		}

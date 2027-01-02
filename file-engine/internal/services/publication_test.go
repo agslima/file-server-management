@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -440,8 +439,11 @@ func TestRetirementDefersBeforeDeadline(t *testing.T) {
 	// scheduler speed. The exponential calculation is tested separately.
 	if err := f.WithReceipts(t.Context(), func(j storage.Receipts) error {
 		r, err := readReceipt(j, key)
-		if err != nil || r == nil {
-			return fmt.Errorf("read receipt: %v", err)
+		if err != nil {
+			return err
+		}
+		if r == nil {
+			return errors.New("receipt missing")
 		}
 		r.NextAttempt = time.Now().UTC().Add(time.Hour)
 		return r.save(j, key)
