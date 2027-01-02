@@ -249,14 +249,15 @@ func TestProcessorReserveIdempotencyKeyInFlightAndDuplicate(t *testing.T) {
 	p := NewProcessorWithStorage(&processorTestStorage{})
 	task := &redisq.TaskPayload{Params: map[string]string{"idempotency_key": "idem-state"}}
 
-	if got := p.reserveIdempotencyKey(task); got != reservationReserved {
+	got, owner := p.reserveIdempotencyKey(task)
+	if got != reservationReserved || owner == nil {
 		t.Fatalf("expected first reservation to reserve key, got %v", got)
 	}
-	if got := p.reserveIdempotencyKey(task); got != reservationInFlight {
+	if got, _ := p.reserveIdempotencyKey(task); got != reservationInFlight {
 		t.Fatalf("expected second reservation while in-flight to be in-flight, got %v", got)
 	}
-	p.markSeen(task)
-	if got := p.reserveIdempotencyKey(task); got != reservationDuplicate {
+	p.markSeen(owner)
+	if got, _ := p.reserveIdempotencyKey(task); got != reservationDuplicate {
 		t.Fatalf("expected reservation after markSeen to be duplicate, got %v", got)
 	}
 }
@@ -267,5 +268,164 @@ func TestMissingParamsErrorFormatting(t *testing.T) {
 	}
 	if got := missingParamsError("parent", "name").Error(); !strings.Contains(got, "parent,name") {
 		t.Fatalf("unexpected multi param error: %q", got)
+	}
+}
+
+func TestProcessorActiveReservationSurvivesEviction(t *testing.T) {
+	for _, mode := range []string{"capacity", "expiry"} {
+		t.Run(mode, func(t *testing.T) {
+			st := &concurrentProcessorTestStorage{
+				processorTestStorage: &processorTestStorage{},
+				started:              make(chan struct{}, 1),
+				release:              make(chan struct{}),
+			}
+			p := NewProcessorWithStorage(st)
+			var clock atomic.Int64
+			clock.Store(time.Unix(1000, 0).UnixNano())
+			p.now = func() time.Time { return time.Unix(0, clock.Load()) }
+			p.seenKeyTTL = time.Second
+			p.seenKeyMaxEntries = 1
+			makeTask := func(key string) *redisq.TaskPayload {
+				return &redisq.TaskPayload{Type: "create_folder", Params: map[string]string{"parent": "a", "name": "b", "idempotency_key": key}}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- p.Process(ctx, makeTask("first")) }()
+			select {
+			case <-st.started:
+			case <-time.After(time.Second):
+				t.Fatal("first execution did not enter storage")
+			}
+			p.mu.Lock()
+			heapSize := len(p.seenKeyExpiries)
+			p.mu.Unlock()
+			if heapSize != 0 {
+				t.Fatal("active reservation entered completion heap")
+			}
+			if mode == "expiry" {
+				clock.Add(int64(2 * time.Second))
+			}
+			probeCtx, stop := context.WithTimeout(ctx, time.Second)
+			defer stop()
+			if err := p.Process(probeCtx, makeTask("other")); !errors.Is(err, errIdempotencyCapacity) {
+				t.Fatalf("new key at active capacity was not rejected: %v", err)
+			}
+			if err := p.Process(probeCtx, makeTask("first")); err != nil {
+				t.Fatalf("in-flight duplicate reached storage or failed: %v", err)
+			}
+			if got := st.calls.Load(); got != 1 {
+				t.Fatalf("in-flight duplicate reached storage: %d", got)
+			}
+			close(st.release)
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("first execution failed: %v", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("first execution did not finish")
+			}
+			if err := p.Process(ctx, makeTask("first")); err != nil || st.calls.Load() != 1 {
+				t.Fatalf("completed key replayed immediately: err=%v calls=%d", err, st.calls.Load())
+			}
+			if err := p.Process(ctx, makeTask("other")); err != nil || st.calls.Load() != 2 {
+				t.Fatalf("completed key did not make room: err=%v calls=%d", err, st.calls.Load())
+			}
+		})
+	}
+}
+
+func TestProcessorReservationOwnershipAndHeapBound(t *testing.T) {
+	p := NewProcessorWithStorage(&processorTestStorage{})
+	p.seenKeyMaxEntries = 1
+	task := &redisq.TaskPayload{Params: map[string]string{"idempotency_key": "key"}}
+	for range 100 {
+		state, owner := p.reserveIdempotencyKey(task)
+		if state != reservationReserved || owner == nil {
+			t.Fatalf("reservation unavailable after failure: %v", state)
+		}
+		p.releaseReservation(owner)
+		if len(p.seenKeys) != 0 || len(p.seenKeyExpiries) != 0 {
+			t.Fatal("failed reservations accumulated")
+		}
+	}
+	_, stale := p.reserveIdempotencyKey(task)
+	p.releaseReservation(stale)
+	_, live := p.reserveIdempotencyKey(task)
+	if stale == nil || live == nil || stale == live {
+		t.Fatal("expected distinct reservation owners")
+	}
+	p.releaseReservation(stale)
+	if p.seenKeys["key"] != live {
+		t.Fatal("stale owner released replacement")
+	}
+	p.markSeen(stale)
+	if !live.inFlight || len(p.seenKeyExpiries) != 0 {
+		t.Fatal("stale owner completed replacement")
+	}
+	p.markSeen(live)
+	p.markSeen(live)
+	p.releaseReservation(live)
+	if p.seenKeys["key"] != live || live.inFlight || len(p.seenKeyExpiries) != 1 {
+		t.Fatal("completed reservation was released or inserted twice")
+	}
+}
+
+func TestProcessorCapacityKeepsActiveAndEvictsCompleted(t *testing.T) {
+	p := NewProcessorWithStorage(&processorTestStorage{})
+	p.seenKeyMaxEntries = 2
+	task := func(key string) *redisq.TaskPayload {
+		return &redisq.TaskPayload{Params: map[string]string{"idempotency_key": key}}
+	}
+	_, active := p.reserveIdempotencyKey(task("active"))
+	_, completed := p.reserveIdempotencyKey(task("completed"))
+	if active == nil || completed == nil {
+		t.Fatal("initial reservation failed")
+	}
+	p.markSeen(completed)
+	state, admitted := p.reserveIdempotencyKey(task("new"))
+	if state != reservationReserved || admitted == nil {
+		t.Fatalf("new key was not admitted by evicting completed key: %v", state)
+	}
+	if p.seenKeys["active"] != active || p.seenKeys["completed"] != nil || len(p.seenKeys) != 2 || len(p.seenKeyExpiries) != 0 {
+		t.Fatal("capacity eviction did not preserve the active reservation")
+	}
+	p.releaseReservation(active)
+	p.releaseReservation(admitted)
+}
+
+func TestProcessorCanceledReservationReleasesCapacity(t *testing.T) {
+	st := &concurrentProcessorTestStorage{
+		processorTestStorage: &processorTestStorage{},
+		started:              make(chan struct{}, 1),
+		release:              make(chan struct{}),
+	}
+	p := NewProcessorWithStorage(st)
+	p.seenKeyMaxEntries = 1
+	task := func(key string) *redisq.TaskPayload {
+		return &redisq.TaskPayload{Type: "create_folder", Params: map[string]string{"parent": "a", "name": "b", "idempotency_key": key}}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- p.Process(ctx, task("first")) }()
+	select {
+	case <-st.started:
+	case <-time.After(time.Second):
+		t.Fatal("first execution did not enter storage")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancellation not propagated: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled operation did not return")
+	}
+	close(st.release)
+	if err := p.Process(t.Context(), task("next")); err != nil || st.calls.Load() != 2 {
+		t.Fatalf("cancellation did not release capacity: err=%v calls=%d", err, st.calls.Load())
 	}
 }

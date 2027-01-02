@@ -39,7 +39,6 @@ type seenKeyEntry struct {
 	key       string
 	expiresAt time.Time
 	inFlight  bool
-	index     int
 }
 
 type seenKeyExpiryHeap []*seenKeyEntry
@@ -52,13 +51,10 @@ func (h seenKeyExpiryHeap) Less(i, j int) bool {
 
 func (h seenKeyExpiryHeap) Swap(i, j int) {
 	h[i], h[j] = h[j], h[i]
-	h[i].index = i
-	h[j].index = j
 }
 
 func (h *seenKeyExpiryHeap) Push(x any) {
 	entry := x.(*seenKeyEntry)
-	entry.index = len(*h)
 	*h = append(*h, entry)
 }
 
@@ -66,7 +62,7 @@ func (h *seenKeyExpiryHeap) Pop() any {
 	old := *h
 	n := len(old)
 	entry := old[n-1]
-	entry.index = -1
+	old[n-1] = nil
 	*h = old[:n-1]
 	return entry
 }
@@ -96,9 +92,15 @@ func NewProcessor(_ any) *Processor {
 }
 
 func (p *Processor) Process(ctx context.Context, t *redisq.TaskPayload) error {
-	reservation := p.reserveIdempotencyKey(t)
+	reservation, owner := p.reserveIdempotencyKey(t)
 	if reservation == reservationDuplicate || reservation == reservationInFlight {
 		return nil
+	}
+	if reservation == reservationCapacity {
+		return fmt.Errorf("task processing failed type=%s id=%s: %w", t.Type, t.ID, errIdempotencyCapacity)
+	}
+	if reservation == reservationReserved {
+		defer p.releaseReservation(owner)
 	}
 	actorID := strings.TrimSpace(t.Params["actor_id"])
 	if actorID == "" {
@@ -177,11 +179,8 @@ func (p *Processor) Process(ctx context.Context, t *redisq.TaskPayload) error {
 	}
 
 	if err == nil {
-		p.markSeen(t)
+		p.markSeen(owner)
 		return nil
-	}
-	if reservation == reservationReserved {
-		p.releaseReservation(t)
 	}
 	return fmt.Errorf("task processing failed type=%s id=%s actor_id=%s: %w", t.Type, t.ID, actorID, err)
 }
@@ -193,76 +192,69 @@ const (
 	reservationReserved
 	reservationDuplicate
 	reservationInFlight
+	reservationCapacity
 )
 
-func (p *Processor) reserveIdempotencyKey(t *redisq.TaskPayload) idempotencyReservationState {
+var errIdempotencyCapacity = errors.New("idempotency reservation capacity exhausted")
+
+// Active entries are owned by the executing call and never enter the expiry
+// heap. Only completed entries expire or are evicted to admit new work.
+func (p *Processor) reserveIdempotencyKey(t *redisq.TaskPayload) (idempotencyReservationState, *seenKeyEntry) {
 	key := strings.TrimSpace(t.Params["idempotency_key"])
 	if key == "" {
-		return reservationNotApplicable
+		return reservationNotApplicable, nil
 	}
 
-	now := p.now()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.evictExpiredLocked(now)
+	p.evictExpiredLocked(p.now())
 
 	if entry, ok := p.seenKeys[key]; ok {
-		switch {
-		case now.After(entry.expiresAt):
-			delete(p.seenKeys, key)
-		case entry.inFlight:
-			return reservationInFlight
-		default:
-			return reservationDuplicate
+		if entry.inFlight {
+			return reservationInFlight, nil
+		}
+		return reservationDuplicate, nil
+	}
+
+	for p.seenKeyMaxEntries > 0 && len(p.seenKeys) >= p.seenKeyMaxEntries {
+		if !p.evictOldestCompletedKeyLocked() {
+			return reservationCapacity, nil
 		}
 	}
 
 	entry := &seenKeyEntry{
-		key:       key,
-		expiresAt: now.Add(p.seenKeyTTL),
-		inFlight:  true,
+		key:      key,
+		inFlight: true,
 	}
 	p.seenKeys[key] = entry
-	heap.Push(&p.seenKeyExpiries, entry)
-	p.evictOverflowLocked()
-	return reservationReserved
+	return reservationReserved, entry
 }
 
-func (p *Processor) releaseReservation(t *redisq.TaskPayload) {
-	key := strings.TrimSpace(t.Params["idempotency_key"])
-	if key == "" {
+// Release and completion must refer to the reservation owned by this call,
+// not a later reservation for the same logical key.
+func (p *Processor) releaseReservation(entry *seenKeyEntry) {
+	if entry == nil {
 		return
 	}
-
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.seenKeys, key)
+	if p.seenKeys[entry.key] == entry && entry.inFlight {
+		delete(p.seenKeys, entry.key)
+	}
 }
 
-func (p *Processor) markSeen(t *redisq.TaskPayload) {
-	key := strings.TrimSpace(t.Params["idempotency_key"])
-	if key == "" {
+func (p *Processor) markSeen(entry *seenKeyEntry) {
+	if entry == nil {
 		return
 	}
-
-	now := p.now()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.evictExpiredLocked(now)
-
-	entry, ok := p.seenKeys[key]
-	if !ok {
-		entry = &seenKeyEntry{key: key, index: -1}
-		p.seenKeys[key] = entry
+	if p.seenKeys[entry.key] != entry || !entry.inFlight {
+		return
 	}
 	entry.inFlight = false
-	entry.expiresAt = now.Add(p.seenKeyTTL)
-	if entry.index >= 0 && entry.index < len(p.seenKeyExpiries) {
-		heap.Fix(&p.seenKeyExpiries, entry.index)
-	} else {
-		heap.Push(&p.seenKeyExpiries, entry)
-	}
-	p.evictOverflowLocked()
+	entry.expiresAt = p.now().Add(p.seenKeyTTL)
+	heap.Push(&p.seenKeyExpiries, entry)
 }
 
 func missingParamsError(params ...string) error {
@@ -285,18 +277,7 @@ func (p *Processor) evictExpiredLocked(now time.Time) {
 	}
 }
 
-func (p *Processor) evictOverflowLocked() {
-	if p.seenKeyMaxEntries <= 0 {
-		return
-	}
-	for len(p.seenKeys) > p.seenKeyMaxEntries {
-		if !p.evictOldestActiveKeyLocked() {
-			return
-		}
-	}
-}
-
-func (p *Processor) evictOldestActiveKeyLocked() bool {
+func (p *Processor) evictOldestCompletedKeyLocked() bool {
 	for len(p.seenKeyExpiries) > 0 {
 		entry := heap.Pop(&p.seenKeyExpiries).(*seenKeyEntry)
 		if current, ok := p.seenKeys[entry.key]; ok && current == entry {
