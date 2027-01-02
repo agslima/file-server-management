@@ -280,14 +280,21 @@ func TestM8CompletedKeyCapacityBoundary(t *testing.T) {
 	if st.calls != 2 {
 		t.Fatalf("completed reservation discarded at capacity boundary: %d", st.calls)
 	}
-	for _, key := range []string{"third", "second", "first"} {
-		if err := p.Process(t.Context(), makeTask(key)); err != nil {
+	for _, step := range []struct {
+		key   string
+		calls int
+	}{
+		{"third", 3},
+		{"second", 3},
+		{"first", 4},
+	} {
+		if err := p.Process(t.Context(), makeTask(step.key)); err != nil {
 			t.Fatal(err)
 		}
+		if st.calls != step.calls {
+			t.Fatalf("completed key eviction order differs for %s: got %d calls, want %d", step.key, st.calls, step.calls)
+		}
 		now = now.Add(time.Second)
-	}
-	if st.calls != 4 {
-		t.Fatalf("oldest completed key was not evicted on overflow: %d", st.calls)
 	}
 }
 

@@ -649,6 +649,7 @@ jobs:
               ("release", "processor.go", "defer p.releaseReservation(owner)", "/* reservation release omitted */", "TestM8GovernedDispatch", "governed executor calls differ"),
               ("governance", "processor.go", "err = p.executor.DeleteObject(ctx, actorID, path)", "err = nil", "TestM8GovernedDispatch", "executor denial not preserved"),
               ("raw-storage-bypass", "processor.go", "err = p.executor.DeleteObject(ctx, actorID, path)", "_ = p.st.Delete(ctx, path)\n\t\t" + "err = p.executor.DeleteObject(ctx, actorID, path)", "TestM8GovernedDispatch", "direct storage mutation attempted"),
+              ("completed-eviction-order", "processor.go", "return h[i].expiresAt.Before(h[j].expiresAt)", "return h[i].expiresAt.After(h[j].expiresAt)", "TestM8CompletedKeyCapacityBoundary", "completed key eviction order differs for second"),
               ("active-capacity", "processor.go", "return reservationCapacity, nil", "break", "TestProcessorActiveReservationSurvivesEviction", "new key at active capacity was not rejected"),
               ("active-expiry-heap", "processor.go", "p.seenKeys[key] = entry", "p.seenKeys[key] = entry\n\theap.Push(&p.seenKeyExpiries, entry)", "TestProcessorActiveReservationSurvivesEviction", "active reservation entered completion heap"),
               ("stale-release", "processor.go", "if p.seenKeys[entry.key] == entry && entry.inFlight {", "if entry.inFlight {", "TestProcessorReservationOwnershipAndHeapBound", "stale owner released replacement"),
