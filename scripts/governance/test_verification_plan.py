@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -118,6 +120,79 @@ class VerificationPlanTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.policy = load_policy(str(POLICY))
 
+    def test_go_coverage_requires_postgres_acl_execution(self) -> None:
+        job = _load_yaml_mapping(WORKFLOWS / "ci.yml")["jobs"]["coverage-go"]
+        assert job["permissions"] == {"contents": "read"}
+        assert job["timeout-minutes"] == 20
+        postgres = job["services"]["postgres"]
+        assert re.fullmatch(r"postgres:16@sha256:[0-9a-f]{64}", postgres["image"])
+        assert postgres["ports"] == ["127.0.0.1:5432:5432"]
+        generate = next(
+            step
+            for step in job["steps"]
+            if step.get("name") == "Generate File Engine coverage profile"
+        )
+        assert "FILEENGINE_TEST_POSTGRES_DSN" in generate["env"]
+        assert generate["env"]["PGPASSWORD"] == postgres["env"]["POSTGRES_PASSWORD"]
+        assert "-json -count=1" in generate["run"]
+        assert (
+            'tee "${RUNNER_TEMP}/file-engine-coverage-tests.jsonl"' in generate["run"]
+        )
+        guard = next(
+            step
+            for step in job["steps"]
+            if step.get("name") == "Require PostgreSQL ACL coverage execution"
+        )
+        required = (
+            "TestPostgresACLStore",
+            "TestPostgresACLInvalidPermissions",
+            "TestPostgresACLRejectsIncompleteResults",
+            "TestPostgresACLBatchPreservesExplicitDenials",
+            "TestPostgresACLDatabaseErrorsRemainWrapped",
+            "TestPostgresACLCanceledContext",
+        )
+        events = [
+            {
+                "Package": "github.com/agslima/file-server-management/file-engine/internal/auth",
+                "Test": name,
+                "Action": "pass",
+            }
+            for name in required
+        ]
+        cases = {
+            "pass": events,
+            "missing": events[1:],
+            "empty": [],
+            "skipped": [events[0] | {"Action": "skip"}, *events[1:]],
+            "failed": [events[0] | {"Action": "fail"}, *events[1:]],
+            "subtest skipped": [
+                *events,
+                events[0] | {"Test": required[0] + "/case", "Action": "skip"},
+            ],
+            "wrong package": [
+                event | {"Package": "unrelated/package"} for event in events
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "file-engine-coverage-tests.jsonl"
+            for name, data in cases.items():
+                with self.subTest(name=name):
+                    report.write_text(
+                        "".join(json.dumps(event) + "\n" for event in data),
+                        encoding="utf-8",
+                    )
+                    result = subprocess.run(
+                        ["bash", "-c", guard["run"]],
+                        env=dict(os.environ, RUNNER_TEMP=tmp),
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=False,
+                    )
+                    self.assertEqual(
+                        result.returncode == 0, name == "pass", result.stderr
+                    )
+
     def test_authz_change_selects_critical_profile_and_invariants(self) -> None:
         plan = build_plan(
             [{"status": "M", "path": "file-engine/internal/authz/policy.go"}],
@@ -219,18 +294,29 @@ class VerificationPlanTests(unittest.TestCase):
             assert job["timeout-minutes"] == 20
         assert scanner["strategy"]["fail-fast"] is False
         assert scanner["strategy"]["matrix"]["attempt"] == [1, 2, 3]
-        step = next(s for s in scanner["steps"] if s.get("uses") == "./.github/actions/go-mutation")
-        assert step["with"] == {"package": "scanner", "attempt": "${{ matrix.attempt }}"}
+        step = next(
+            s
+            for s in scanner["steps"]
+            if s.get("uses") == "./.github/actions/go-mutation"
+        )
+        assert step["with"] == {
+            "package": "scanner",
+            "attempt": "${{ matrix.attempt }}",
+        }
         assert claims["continue-on-error"] is True
 
-        action = _load_yaml_mapping(ROOT / ".github" / "actions" / "go-mutation" / "action.yml")
+        action = _load_yaml_mapping(
+            ROOT / ".github" / "actions" / "go-mutation" / "action.yml"
+        )
         mutation = next(s for s in action["runs"]["steps"] if s.get("id") == "mutation")
         assert "scanner) target=./internal/adapters/security;" in mutation["run"]
         assert "timeout 10m gremlins unleash" in mutation["run"]
         assert mutation["continue-on-error"] is True
 
         ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
-        assert {"mutation-scanner", "scanner-claims"}.isdisjoint(_needs_list(ci["jobs"]["pr-merge-gate"]))
+        assert {"mutation-scanner", "scanner-claims"}.isdisjoint(
+            _needs_list(ci["jobs"]["pr-merge-gate"])
+        )
 
     def test_upload_mutation_workflow_alignment(self) -> None:
         workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
@@ -252,9 +338,15 @@ class VerificationPlanTests(unittest.TestCase):
             assert not _needs_list(job)
             assert "services" not in job
             assert "MUTATION_POSTGRES_PASSWORD" not in str(job)
-        step = next(s for s in upload["steps"] if s.get("uses") == "./.github/actions/go-mutation")
+        step = next(
+            s
+            for s in upload["steps"]
+            if s.get("uses") == "./.github/actions/go-mutation"
+        )
         assert step["with"] == {"package": "upload", "attempt": "${{ matrix.attempt }}"}
-        action = _load_yaml_mapping(ROOT / ".github" / "actions" / "go-mutation" / "action.yml")
+        action = _load_yaml_mapping(
+            ROOT / ".github" / "actions" / "go-mutation" / "action.yml"
+        )
         mutation = next(s for s in action["runs"]["steps"] if s.get("id") == "mutation")
         assert mutation["continue-on-error"] is True
         assert "--dry-run" in mutation["run"]
@@ -263,7 +355,9 @@ class VerificationPlanTests(unittest.TestCase):
         assert "judged-ids.txt" in mutation["run"]
         assert "FSM_UPLOAD_MUTATION=1 timeout 10m gremlins unleash" in mutation["run"]
         ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
-        assert {"mutation-upload", "upload-claims"}.isdisjoint(_needs_list(ci["jobs"]["pr-merge-gate"]))
+        assert {"mutation-upload", "upload-claims"}.isdisjoint(
+            _needs_list(ci["jobs"]["pr-merge-gate"])
+        )
 
     def test_mutation_postgres_password_is_scoped_to_auth(self) -> None:
         workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")

@@ -266,6 +266,20 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        env:
+          POSTGRES_DB: fileengine
+          POSTGRES_USER: fileengine
+          # Public fixture credential for this disposable service only.
+          POSTGRES_PASSWORD: ${{ secrets.MUTATION_POSTGRES_PASSWORD }}
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U fileengine -d fileengine"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -285,7 +299,29 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-${{ env.GOLANG_VERSION }}-
       - name: Generate File Engine coverage profile
-        run: cd file-engine && go test -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./...
+        env:
+          FILEENGINE_TEST_POSTGRES_DSN: postgres://fileengine@127.0.0.1:5432/fileengine?sslmode=disable
+          PGPASSWORD: ${{ secrets.MUTATION_POSTGRES_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd file-engine
+          go test -json -count=1 -coverprofile="${RUNNER_TEMP}/file-engine-coverage.out" ./... \
+            | tee "${RUNNER_TEMP}/file-engine-coverage-tests.jsonl"
+
+      - name: Require PostgreSQL ACL coverage execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -es '
+            [.[] | select(.Package == "github.com/agslima/file-server-management/file-engine/internal/auth")
+              | select(.Test != null and (.Test | startswith("TestPostgresACL")))] as $tests |
+            all($tests[]; .Action != "skip" and .Action != "fail") and
+            all("TestPostgresACLStore", "TestPostgresACLInvalidPermissions", "TestPostgresACLRejectsIncompleteResults",
+                "TestPostgresACLBatchPreservesExplicitDenials", "TestPostgresACLDatabaseErrorsRemainWrapped",
+                "TestPostgresACLCanceledContext";
+                . as $name | any($tests[]; .Action == "pass" and .Test == $name))
+          ' "${RUNNER_TEMP}/file-engine-coverage-tests.jsonl"
 
       - name: Generate Complexity/Cobertura metrics
         run: ./scripts/go-metrics.sh "${RUNNER_TEMP}/file-engine-coverage.out" "${RUNNER_TEMP}/file-engine-coverage.xml"
