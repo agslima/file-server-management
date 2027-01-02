@@ -136,6 +136,11 @@
       "availability": "automated_advisory",
       "source": ".github/workflows/go-mutation-test.yml — three local-storage campaigns and local-storage-claims"
     },
+    "worker-mutation": {
+      "label": "Worker execution and idempotency mutation analysis",
+      "availability": "automated_advisory",
+      "source": ".github/workflows/go-mutation-test.yml — three worker campaigns and worker-claims"
+    },
     "authz-mutation-pilot": {
       "label": "Auth and AuthZ mutation analysis",
       "availability": "automated_advisory",
@@ -300,6 +305,20 @@
       "invariants": ["INV-PATH", "INV-MUTATION"],
       "check_ids": ["local-storage-mutation"],
       "areas": ["storage", "file-engine"]
+    },
+    {
+      "id": "worker-mutation",
+      "patterns": [
+        "file-engine/internal/app/tasks/processor.go",
+        "file-engine/internal/app/tasks/processor_test.go",
+        "file-engine/internal/app/tasks/worker.go",
+        "file-engine/internal/app/tasks/worker_test.go",
+        "file-engine/internal/app/tasks/m8_mutation_test.go"
+      ],
+      "risk_profile": "R3",
+      "invariants": ["INV-MUTATION", "INV-AUTHZ"],
+      "check_ids": ["worker-mutation"],
+      "areas": ["tasks", "file-engine"]
     },
     {
       "id": "critical-path-and-storage-confinement",

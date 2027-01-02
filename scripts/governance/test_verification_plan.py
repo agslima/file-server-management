@@ -432,6 +432,38 @@ class VerificationPlanTests(unittest.TestCase):
             item["id"] for item in plan["planned_verification"]
         }
 
+    def test_worker_mutation_workflow_alignment(self) -> None:
+        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
+        paths = set(_workflow_triggers(workflow)["pull_request"]["paths"])
+        assert "file-engine/internal/app/tasks/**" in paths
+        job = workflow["jobs"]["mutation-worker"]
+        claims = workflow["jobs"]["worker-claims"]
+        assert job["strategy"]["matrix"]["attempt"] == [1, 2, 3]
+        assert job["strategy"]["fail-fast"] is False
+        assert claims["continue-on-error"] is True
+        assert not _needs_list(job) and not _needs_list(claims)
+        step = next(
+            s for s in job["steps"] if s.get("uses") == "./.github/actions/go-mutation"
+        )
+        assert step["with"]["package"] == "worker"
+        assert "MUTATION_POSTGRES_PASSWORD" not in str(job)
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        assert {"mutation-worker", "worker-claims"}.isdisjoint(
+            _needs_list(ci["jobs"]["pr-merge-gate"])
+        )
+        plan = build_plan(
+            [
+                {"status": "M", "path": "docs/setup.md"},
+                {"status": "M", "path": "file-engine/internal/app/tasks/processor.go"},
+            ],
+            self.policy,
+        )
+        assert plan["risk_profile"] == "R3"
+        assert plan["minimum_gauntlet_level"] == "L4"
+        assert "worker-mutation" in {
+            item["id"] for item in plan["planned_verification"]
+        }
+
     def test_mutation_postgres_password_is_scoped_to_auth(self) -> None:
         workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
         auth = workflow["jobs"]["mutation-auth"]
@@ -528,7 +560,7 @@ class VerificationPlanTests(unittest.TestCase):
         plan = build_plan(
             [
                 {"status": "M", "path": "docs/setup.md"},
-                {"status": "M", "path": "file-engine/internal/app/tasks/processor.go"},
+                {"status": "M", "path": "file-engine/internal/app/tasks/audit_emitters.go"},
             ],
             self.policy,
         )

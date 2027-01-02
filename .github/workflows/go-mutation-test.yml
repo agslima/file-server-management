@@ -7,6 +7,7 @@ on:
       - 'file-engine/internal/authz/**'
       - 'file-engine/internal/adapters/security/**'
       - 'file-engine/internal/adapters/storage/local/**'
+      - 'file-engine/internal/app/tasks/**'
       - 'file-engine/internal/services/upload_service.go'
       - 'file-engine/internal/services/upload_service_test.go'
       - 'file-engine/internal/services/content_identity_test.go'
@@ -579,5 +580,220 @@ jobs:
         with:
           name: local-storage-claims-${{ github.run_id }}-run-${{ github.run_attempt }}
           path: ${{ runner.temp }}/local-storage-claims/
+          if-no-files-found: error
+          retention-days: 30
+
+  mutation-worker:
+    name: Worker execution and idempotency mutation pilot (advisory, attempt ${{ matrix.attempt }})
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-mutation
+        with:
+          package: worker
+          attempt: ${{ matrix.attempt }}
+
+  worker-claims:
+    name: Worker claims and independent fault controls (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+          cache-dependency-path: file-engine/go.sum
+      - name: Validate CL-003, CL-004, CL-066, CL-067, CL-068 and CL-076
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/worker-claims"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/revision.txt"
+          go version > "$out/go-version.txt"
+          go test -json -count=10 ./internal/app/tasks -run '^TestProcessorConcurrentDuplicateIdempotencyKeyRunsOnce$' | tee "$out/cl076.jsonl"
+          go test -json -count=1 ./tests/integration -run '^(TestAsyncCreateFolderFlow|TestAsyncMutationMoveObjectFlow|TestAsyncMutationGovernedDeleteFinalGateDenies|TestAsyncMutationQuarantineRestoreFlow)$' | tee "$out/claims.jsonl"
+          jq -es '[.[] | select(.Action == "pass" and .Test == "TestProcessorConcurrentDuplicateIdempotencyKeyRunsOnce")] | length == 10' "$out/cl076.jsonl"
+          jq -es '
+            all(.[]; .Action != "skip") and
+            ( [.[] | select(.Action == "pass") | .Test] as $passed |
+              all("TestAsyncCreateFolderFlow", "TestAsyncMutationMoveObjectFlow",
+                  "TestAsyncMutationGovernedDeleteFinalGateDenies", "TestAsyncMutationQuarantineRestoreFlow";
+                  . as $name | $passed | index($name) != null))
+          ' "$out/claims.jsonl"
+      - name: Independently inject faults in separate Go overlays
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "worker-claims"
+          controls = [
+              ("duplicate", "processor.go", "reservation == reservationDuplicate || reservation == reservationInFlight", "reservation == reservationInFlight", "TestM8ReplayAndExpiryBoundary", "completion replay executed again"),
+              ("release", "processor.go", "p.releaseReservation(t)", "/* reservation release omitted */", "TestM8GovernedDispatch", "governed executor calls differ"),
+              ("governance", "processor.go", "err = p.executor.DeleteObject(ctx, actorID, path)", "err = nil", "TestM8GovernedDispatch", "executor denial not preserved"),
+              ("raw-storage-bypass", "processor.go", "err = p.executor.DeleteObject(ctx, actorID, path)", "_ = p.st.Delete(ctx, path)\n\t\t" + "err = p.executor.DeleteObject(ctx, actorID, path)", "TestM8GovernedDispatch", "direct storage mutation attempted"),
+              ("retry", "worker.go", "attempt := 1; attempt <= attempts; attempt++", "attempt := 1; attempt < attempts; attempt++", "TestM8StatusRetryExhaustionAndCancellation", "status persistence outcome differs"),
+              ("failed-status", "worker.go", 'w.recordStatus(ctx, task.ID, "failed", correlationID, w.failureEnvelope(task, correlationID, msg))', 'w.recordStatus(ctx, task.ID, "success", correlationID, w.failureEnvelope(task, correlationID, msg))', "TestM8WorkerFailureEnvelopeAndStatus", "failure status transitions differ"),
+          ]
+          package = "./internal/app/tasks"
+          results = []
+          for name, filename, old, new, test, assertion in controls:
+              source = pathlib.Path("internal/app/tasks", filename).resolve()
+              original = source.read_text()
+              if original.count(old) != 1:
+                  raise RuntimeError(f"{name}: expected one mutation site")
+              directory = out / name
+              directory.mkdir()
+              baseline = subprocess.run(["go", "test", "-count=1", "-json", "-run", f"^{test}$", package], capture_output=True, text=True, timeout=120)
+              (directory / "baseline.jsonl").write_text(baseline.stdout)
+              (directory / "baseline-stderr.log").write_text(baseline.stderr)
+              baseline_events = [json.loads(line) for line in baseline.stdout.splitlines()]
+              if baseline.returncode or not any(e.get("Action") == "pass" and e.get("Test") == test for e in baseline_events) or any(e.get("Action") == "skip" for e in baseline_events):
+                  raise RuntimeError(f"{name}: exact unmodified test did not pass")
+              replacement = directory / source.name
+              replacement.write_text(original.replace(old, new, 1))
+              overlay = directory / "overlay.json"
+              overlay.write_text(json.dumps({"Replace": {str(source): str(replacement)}}))
+              base = ["go", "test", "-count=1", "-overlay", str(overlay)]
+              compile_check = subprocess.run(base + ["-run", "^$", package], capture_output=True, text=True, timeout=120)
+              (directory / "compile.log").write_text(compile_check.stdout + compile_check.stderr)
+              if compile_check.returncode:
+                  raise RuntimeError(f"{name}: compile check failed; not a kill")
+              result = subprocess.run(base + ["-json", "-run", f"^{test}$", package], capture_output=True, text=True, timeout=120)
+              (directory / "test.jsonl").write_text(result.stdout)
+              (directory / "stderr.log").write_text(result.stderr)
+              events = [json.loads(line) for line in result.stdout.splitlines()]
+              detected = result.returncode != 0 and any(e.get("Action") == "fail" and e.get("Test") == test for e in events) and any(assertion in e.get("Output", "") and (e.get("Test") == test or e.get("Test", "").startswith(test + "/")) for e in events)
+              results.append({"control": name, "detected": detected, "exit": result.returncode})
+              (out / "controls.json").write_text(json.dumps(results, indent=2))
+          if not all(r["detected"] for r in results):
+              raise SystemExit("One or more negative controls not detected")
+          PY
+          git diff --exit-code
+      - name: Probe in-flight reservation eviction without production modifications
+        if: always()
+        shell: bash
+        working-directory: file-engine
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/worker-claims"
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "worker-claims"
+          out.mkdir(parents=True, exist_ok=True)
+          source = pathlib.Path("internal/app/tasks/processor_test.go").resolve()
+          probe = out / "processor_test.go"
+          probe.write_text(source.read_text() + """
+          func TestM8InFlightEvictionProbe(t *testing.T) {
+              for _, mode := range []string{"capacity", "expiry"} {
+                  t.Run(mode, func(t *testing.T) {
+                      st := &concurrentProcessorTestStorage{
+                          processorTestStorage: &processorTestStorage{},
+                          started: make(chan struct{}, 1),
+                          release: make(chan struct{}),
+                      }
+                      p := NewProcessorWithStorage(st)
+                      now := time.Unix(1000, 0)
+                      p.now = func() time.Time { return now }
+                      p.seenKeyTTL = time.Second
+                      p.seenKeyMaxEntries = 1
+                      task := &redisq.TaskPayload{Type: "create_folder", Params: map[string]string{"parent": "a", "name": "b", "idempotency_key": "first"}}
+                      done := make(chan error, 1)
+                      go func() { done <- p.Process(t.Context(), task) }()
+                      select {
+                      case <-st.started:
+                      case <-time.After(time.Second):
+                          t.Fatal("probe did not enter storage")
+                      }
+                      now = now.Add(time.Nanosecond)
+                      if mode == "capacity" {
+                          p.reserveIdempotencyKey(&redisq.TaskPayload{Params: map[string]string{"idempotency_key": "other"}})
+                      } else {
+                          now = now.Add(2 * time.Second)
+                      }
+                      duplicateDone := make(chan error, 1)
+                      go func() { duplicateDone <- p.Process(t.Context(), task) }()
+                      returned := false
+                      var duplicateErr error
+                      select {
+                      case <-st.started:
+                          // A second operation entered storage before the first finished.
+                      case duplicateErr = <-duplicateDone:
+                          returned = true
+                      case <-time.After(time.Second):
+                          close(st.release)
+                          t.Fatal("probe duplicate neither returned nor entered storage")
+                      }
+                      close(st.release)
+                      select {
+                      case err := <-done:
+                          if err != nil { t.Fatalf("first execution failed: %v", err) }
+                      case <-time.After(time.Second):
+                          t.Fatal("probe first execution did not complete")
+                      }
+                      if !returned {
+                          select {
+                          case duplicateErr = <-duplicateDone:
+                          case <-time.After(time.Second):
+                              t.Fatal("probe duplicate did not complete")
+                          }
+                      }
+                      if duplicateErr != nil { t.Fatalf("probe duplicate failed: %v", duplicateErr) }
+                      if got := st.calls.Load(); got != 1 {
+                          t.Fatalf("in-flight duplicate reached storage: %d", got)
+                      }
+                  })
+              }
+          }
+          """)
+          overlay = out / "eviction-overlay.json"
+          overlay.write_text(json.dumps({"Replace": {str(source): str(probe)}}))
+          result = subprocess.run(["go", "test", "-json", "-count=1", "-overlay", str(overlay), "-run", "^TestM8InFlightEvictionProbe$", "./internal/app/tasks"], capture_output=True, text=True, timeout=120)
+          (out / "eviction-probe.jsonl").write_text(result.stdout)
+          (out / "eviction-probe-stderr.log").write_text(result.stderr)
+          events = [json.loads(line) for line in result.stdout.splitlines()]
+          defects = []
+          for mode in ("capacity", "expiry"):
+              name = "TestM8InFlightEvictionProbe/" + mode
+              passed = any(e.get("Test") == name and e.get("Action") == "pass" for e in events)
+              defect = any(e.get("Test") == name and e.get("Action") == "fail" for e in events) and any(e.get("Test") == name and "in-flight duplicate reached storage: 2" in e.get("Output", "") for e in events)
+              if not (passed or defect):
+                  raise RuntimeError(f"probe inconclusive: {mode}")
+              if defect:
+                  defects.append(name)
+              print(f"{mode}: {'confirmed duplicate execution attempt' if defect else 'duplicate suppressed'}")
+          failed_tests = {e.get("Test") for e in events if e.get("Test") and e.get("Action") == "fail"}
+          expected_failures = set(defects) | ({"TestM8InFlightEvictionProbe"} if defects else set())
+          if failed_tests != expected_failures or bool(result.returncode) != bool(defects):
+              raise RuntimeError("probe had an unexplained test or process failure")
+          (out / "eviction-probe-exit.txt").write_text(str(result.returncode))
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: worker-claims-${{ github.run_id }}-run-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/worker-claims/
           if-no-files-found: error
           retention-days: 30

@@ -2,7 +2,7 @@ name: Go mutation pilot
 description: Run one advisory Gremlins campaign and retain its evidence
 inputs:
   package:
-    description: File Engine package (auth, authz, scanner, upload, recovery or local-storage)
+    description: File Engine package (auth, authz, scanner, upload, recovery, local-storage or worker)
     required: true
   attempt:
     description: Matrix attempt number
@@ -157,6 +157,28 @@ runs:
             go test -count=1 -coverprofile="${out}/coverage.out" "$target" | tee "${out}/coverage.log"
             go vet "$target" 2>&1 | tee "${out}/vet.log"
             ;;
+          worker)
+            target=./internal/app/tasks
+            git rev-parse HEAD > "${out}/revision.txt"
+            go version > "${out}/go-version.txt"
+            LC_ALL=C sha256sum internal/app/tasks/*.go go.mod go.sum > "${out}/source.sha256"
+            test -z "$(gofmt -l internal/app/tasks/*.go)"
+            go test -json -count=1 "$target" | tee "${out}/prerequisites.jsonl"
+            jq -es '
+              [.[] | select(.Test != null)] as $tests |
+              all($tests[]; .Action != "skip") and
+              all("TestProcessorConcurrentDuplicateIdempotencyKeyRunsOnce", "TestM8GovernedDispatch",
+                  "TestM8RejectsMissingGovernanceInputs", "TestM8ReplayAndExpiryBoundary",
+                  "TestM8WorkerFailureEnvelopeAndStatus", "TestM8StatusRetryExhaustionAndCancellation",
+                  "TestM8StaleExpiryDoesNotDeleteReplacement", "TestM8CompletedKeyCapacityBoundary",
+                  "TestM8WorkerEnvironmentDefaultsAndBoundaries", "TestM8RetryDelayCancellation",
+                  "TestWorkerMarksTaskFailedOnProcessingTimeout";
+                  . as $name | any($tests[]; .Action == "pass" and .Test == $name))
+            ' "${out}/prerequisites.jsonl"
+            go test -race -count=1 "$target" | tee "${out}/race.log"
+            go test -count=1 -coverprofile="${out}/coverage.out" "$target" | tee "${out}/coverage.log"
+            go vet "$target" 2>&1 | tee "${out}/vet.log"
+            ;;
           local-storage)
             target=./internal/adapters/storage/local
             git rev-parse HEAD > "${out}/revision.txt"
@@ -261,6 +283,33 @@ runs:
             git diff --exit-code
             exit 0
             ;;
+          worker)
+            target=./internal/app/tasks
+            timeout 3m gremlins unleash "$target" --dry-run --output="${out}/inventory.json" 2>&1 | tee "${out}/inventory.log"
+            jq -e '.baseline_verified == true' "${out}/inventory.json"
+            jq -er '
+              [.files[].mutations[] | .id |
+                select(test("^internal/app/tasks/(processor[.]go|worker[.]go):"))] |
+              sort | unique | select(length > 0) | .[]
+            ' "${out}/inventory.json" > "${out}/selected-ids.txt"
+            for file in processor worker; do
+              grep -F "internal/app/tasks/${file}.go:" "${out}/selected-ids.txt" > /dev/null
+            done
+            ids="$(paste -sd, "${out}/selected-ids.txt")"
+            set +e
+            timeout 15m gremlins unleash "$target" --mutant "$ids" --test-selection --timeout-min=15s --workers=2 \
+              --output="${out}/mutation-report.json" 2>&1 | tee "${out}/mutation-run.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            printf '%s\n' "$rc" > "${out}/gremlins-exit.txt"
+            case "$rc" in 0|13|14|16) ;; *) exit "$rc" ;; esac
+            jq -er '
+              [.files[].mutations[] | select(.status == "KILLED" or .status == "LIVED" or .status == "NOT COVERED" or .status == "NOT VIABLE") | .id] | sort | .[]
+            ' "${out}/mutation-report.json" > "${out}/judged-ids.txt"
+            cmp "${out}/selected-ids.txt" "${out}/judged-ids.txt"
+            git diff --exit-code
+            exit 0
+            ;;
           local-storage)
             target=./internal/adapters/storage/local
             timeout 3m gremlins unleash "$target" --dry-run --output="${out}/inventory.json" 2>&1 | tee "${out}/inventory.log"
@@ -321,8 +370,12 @@ runs:
           echo
           echo "Install ${INSTALL} · Prerequisites ${PREREQUISITE} · Mutation ${MUTATION}"
           echo
-          if [[ ( "${PACKAGE}" == upload || "${PACKAGE}" == recovery || "${PACKAGE}" == local-storage ) && "${INSTALL}/${PREREQUISITE}/${MUTATION}" == success/success/success ]]; then
-            echo "Selected-method campaign; independent baseline is inventory.json (dry-run) and prerequisite tests."
+          if [[ ( "${PACKAGE}" == upload || "${PACKAGE}" == recovery || "${PACKAGE}" == local-storage || "${PACKAGE}" == worker ) && "${INSTALL}/${PREREQUISITE}/${MUTATION}" == success/success/success ]]; then
+            if [[ "${PACKAGE}" == worker ]]; then
+              echo "Selected-file campaign; independent baseline is inventory.json (dry-run) and prerequisite tests."
+            else
+              echo "Selected-method campaign; independent baseline is inventory.json (dry-run) and prerequisite tests."
+            fi
             jq -r '[.files[].mutations[].status] | group_by(.) | map({status: .[0], count: length})' "${out}/mutation-report.json"
           elif [[ "${INSTALL}/${PREREQUISITE}/${MUTATION}" != success/success/success ]] ||
              ! jq -er -f "${GITHUB_ACTION_PATH}/summary.jq" "${out}/mutation-report.json"; then
