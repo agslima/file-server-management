@@ -162,10 +162,15 @@ type m8StatusQueue struct {
 	*workerTestQueue
 	err   error
 	calls int
+	t     *testing.T
+	limit int
 }
 
 func (q *m8StatusQueue) Complete(context.Context, string, string, string, string) error {
 	q.calls++
+	if q.calls > q.limit {
+		q.t.Fatalf("status persistence exceeded bounded call count: %d", q.calls)
+	}
 	return q.err
 }
 
@@ -182,7 +187,7 @@ func TestM8StatusRetryExhaustionAndCancellation(t *testing.T) {
 		{"deadline", context.DeadlineExceeded, 3, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			q := &m8StatusQueue{workerTestQueue: newWorkerTestQueue(nil), err: tc.err}
+			q := &m8StatusQueue{workerTestQueue: newWorkerTestQueue(nil), err: tc.err, t: t, limit: tc.want}
 			w := NewWorker(q, NewProcessorWithStorage(&workerTestStorage{}), logger.New("info"))
 			w.statusRetryAttempts = tc.attempts
 			w.statusRetryDelay = 0
@@ -190,5 +195,95 @@ func TestM8StatusRetryExhaustionAndCancellation(t *testing.T) {
 				t.Fatalf("status persistence outcome differs: err=%v calls=%d", err, q.calls)
 			}
 		})
+	}
+}
+
+func TestM8StaleExpiryDoesNotDeleteReplacement(t *testing.T) {
+	st := &processorTestStorage{createErr: errors.New("first execution failed")}
+	p := NewProcessorWithStorage(st)
+	now := time.Unix(100, 0)
+	p.now = func() time.Time { return now }
+	p.seenKeyTTL = 10 * time.Second
+	task := &redisq.TaskPayload{Type: "create_folder", Params: map[string]string{"parent": "a", "name": "b", "idempotency_key": "key"}}
+	if err := p.Process(t.Context(), task); err == nil {
+		t.Fatal("expected failure")
+	}
+	now = now.Add(5 * time.Second)
+	st.createErr = nil
+	if err := p.Process(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(6 * time.Second)
+	if err := p.Process(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	if st.calls != 2 {
+		t.Fatalf("stale expiry removed the replacement reservation: %d", st.calls)
+	}
+}
+
+func TestM8CompletedKeyCapacityBoundary(t *testing.T) {
+	st := &processorTestStorage{}
+	p := NewProcessorWithStorage(st)
+	p.seenKeyMaxEntries = 2
+	now := time.Unix(100, 0)
+	p.now = func() time.Time { return now }
+	makeTask := func(key string) *redisq.TaskPayload {
+		return &redisq.TaskPayload{Type: "create_folder", Params: map[string]string{"parent": "a", "name": "b", "idempotency_key": key}}
+	}
+	for _, key := range []string{"first", "second", "first", "second"} {
+		if err := p.Process(t.Context(), makeTask(key)); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Second)
+	}
+	if st.calls != 2 {
+		t.Fatalf("completed reservation discarded at capacity boundary: %d", st.calls)
+	}
+}
+
+func TestM8WorkerEnvironmentDefaultsAndBoundaries(t *testing.T) {
+	t.Setenv("WORKER_STATUS_RETRY_ATTEMPTS", "")
+	t.Setenv("WORKER_STATUS_RETRY_DELAY_MS", "")
+	t.Setenv("WORKER_TASK_PROCESS_TIMEOUT_MS", "")
+	t.Setenv("ALERT_TASK_FAILURE_THRESHOLD", "")
+	if statusRetryAttemptsFromEnv() != 3 || statusRetryDelayFromEnv() != 25*time.Millisecond || taskProcessTimeoutFromEnv() != 30*time.Second || failureThresholdFromEnv() != 5 {
+		t.Fatal("worker environment defaults differ")
+	}
+	t.Setenv("WORKER_STATUS_RETRY_ATTEMPTS", "0")
+	t.Setenv("WORKER_STATUS_RETRY_DELAY_MS", "-1")
+	t.Setenv("WORKER_TASK_PROCESS_TIMEOUT_MS", "bad")
+	t.Setenv("ALERT_TASK_FAILURE_THRESHOLD", "bad")
+	if statusRetryAttemptsFromEnv() != 3 || statusRetryDelayFromEnv() != 25*time.Millisecond || taskProcessTimeoutFromEnv() != 30*time.Second || failureThresholdFromEnv() != 5 {
+		t.Fatal("invalid worker environment defaults differ")
+	}
+	t.Setenv("WORKER_STATUS_RETRY_ATTEMPTS", "1")
+	t.Setenv("WORKER_STATUS_RETRY_DELAY_MS", "0")
+	t.Setenv("WORKER_TASK_PROCESS_TIMEOUT_MS", "0")
+	t.Setenv("ALERT_TASK_FAILURE_THRESHOLD", "0")
+	if statusRetryAttemptsFromEnv() != 1 || statusRetryDelayFromEnv() != 0 || taskProcessTimeoutFromEnv() != 0 || failureThresholdFromEnv() != 0 {
+		t.Fatal("worker environment boundary values differ")
+	}
+	t.Setenv("WORKER_STATUS_RETRY_ATTEMPTS", "4")
+	t.Setenv("WORKER_STATUS_RETRY_DELAY_MS", "7")
+	t.Setenv("WORKER_TASK_PROCESS_TIMEOUT_MS", "13")
+	t.Setenv("ALERT_TASK_FAILURE_THRESHOLD", "8")
+	if statusRetryAttemptsFromEnv() != 4 || statusRetryDelayFromEnv() != 7*time.Millisecond || taskProcessTimeoutFromEnv() != 13*time.Millisecond || failureThresholdFromEnv() != 8 {
+		t.Fatal("worker environment explicit values differ")
+	}
+}
+
+func TestM8RetryDelayCancellation(t *testing.T) {
+	q := &m8StatusQueue{workerTestQueue: newWorkerTestQueue(nil), err: errors.New("unavailable"), t: t, limit: 1}
+	w := NewWorker(q, NewProcessorWithStorage(&workerTestStorage{}), logger.New("info"))
+	w.statusRetryAttempts = 3
+	w.statusRetryDelay = time.Hour
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := w.persistStatus(ctx, "id", "failed", "req", "message"); !errors.Is(err, context.Canceled) || q.calls != 1 {
+		t.Fatalf("retry delay did not respect cancellation: err=%v calls=%d", err, q.calls)
+	}
+	if !w.sleepWithContext(ctx, 0) {
+		t.Fatal("zero delay must not wait")
 	}
 }

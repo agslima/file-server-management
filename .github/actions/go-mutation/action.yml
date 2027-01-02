@@ -170,6 +170,8 @@ runs:
               all("TestProcessorConcurrentDuplicateIdempotencyKeyRunsOnce", "TestM8GovernedDispatch",
                   "TestM8RejectsMissingGovernanceInputs", "TestM8ReplayAndExpiryBoundary",
                   "TestM8WorkerFailureEnvelopeAndStatus", "TestM8StatusRetryExhaustionAndCancellation",
+                  "TestM8StaleExpiryDoesNotDeleteReplacement", "TestM8CompletedKeyCapacityBoundary",
+                  "TestM8WorkerEnvironmentDefaultsAndBoundaries", "TestM8RetryDelayCancellation",
                   "TestWorkerMarksTaskFailedOnProcessingTimeout";
                   . as $name | any($tests[]; .Action == "pass" and .Test == $name))
             ' "${out}/prerequisites.jsonl"
