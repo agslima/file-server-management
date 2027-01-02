@@ -371,7 +371,11 @@ runs:
           echo "Install ${INSTALL} · Prerequisites ${PREREQUISITE} · Mutation ${MUTATION}"
           echo
           if [[ ( "${PACKAGE}" == upload || "${PACKAGE}" == recovery || "${PACKAGE}" == local-storage || "${PACKAGE}" == worker ) && "${INSTALL}/${PREREQUISITE}/${MUTATION}" == success/success/success ]]; then
-            echo "Selected-method campaign; independent baseline is inventory.json (dry-run) and prerequisite tests."
+            if [[ "${PACKAGE}" == worker ]]; then
+              echo "Selected-file campaign; independent baseline is inventory.json (dry-run) and prerequisite tests."
+            else
+              echo "Selected-method campaign; independent baseline is inventory.json (dry-run) and prerequisite tests."
+            fi
             jq -r '[.files[].mutations[].status] | group_by(.) | map({status: .[0], count: length})' "${out}/mutation-report.json"
           elif [[ "${INSTALL}/${PREREQUISITE}/${MUTATION}" != success/success/success ]] ||
              ! jq -er -f "${GITHUB_ACTION_PATH}/summary.jq" "${out}/mutation-report.json"; then

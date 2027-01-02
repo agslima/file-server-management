@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,6 +13,38 @@ import (
 	"github.com/agslima/file-server-management/file-engine/internal/adapters/queue/redisq"
 	"github.com/agslima/file-server-management/file-engine/internal/logger"
 )
+
+type m8StorageSpy struct {
+	processorTestStorage
+	mutations []string
+}
+
+func (s *m8StorageSpy) CreateFolder(_ context.Context, path string) error {
+	s.mutations = append(s.mutations, "create:"+path)
+	return errors.New("unexpected raw storage mutation")
+}
+
+func (s *m8StorageSpy) Move(_ context.Context, src, dst string) error {
+	s.mutations = append(s.mutations, "move:"+src+":"+dst)
+	return errors.New("unexpected raw storage mutation")
+}
+
+func (s *m8StorageSpy) Delete(_ context.Context, path string) error {
+	s.mutations = append(s.mutations, "delete:"+path)
+	return errors.New("unexpected raw storage mutation")
+}
+
+func (s *m8StorageSpy) AtomicWrite(_ context.Context, path string, _ io.Reader) error {
+	s.mutations = append(s.mutations, "write:"+path)
+	return errors.New("unexpected raw storage mutation")
+}
+
+func (s *m8StorageSpy) assertUntouched(t *testing.T) {
+	t.Helper()
+	if len(s.mutations) != 0 {
+		t.Fatalf("direct storage mutation attempted: %v", s.mutations)
+	}
+}
 
 type m8Executor struct {
 	calls []string
@@ -52,12 +85,14 @@ func TestM8GovernedDispatch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			denied := errors.New("governance denied")
 			executor := &m8Executor{err: denied}
-			p := NewProcessorWithMutationExecutor(&processorTestStorage{}, executor)
+			st := &m8StorageSpy{}
+			p := NewProcessorWithMutationExecutor(st, executor)
 			task := &redisq.TaskPayload{ID: "task-1", Type: tc.kind, Params: tc.args}
 			task.Params["idempotency_key"] = "key"
 			if err := p.Process(t.Context(), task); !errors.Is(err, denied) {
 				t.Fatalf("executor denial not preserved: %v", err)
 			}
+			st.assertUntouched(t)
 			executor.err = nil
 			if err := p.Process(t.Context(), task); err != nil {
 				t.Fatal(err)
@@ -65,6 +100,7 @@ func TestM8GovernedDispatch(t *testing.T) {
 			if err := p.Process(t.Context(), task); err != nil {
 				t.Fatal(err)
 			}
+			st.assertUntouched(t)
 			if !reflect.DeepEqual(executor.calls, []string{tc.want, tc.want}) {
 				t.Fatalf("governed executor calls differ: %v", executor.calls)
 			}
@@ -77,15 +113,19 @@ func TestM8RejectsMissingGovernanceInputs(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			for _, params := range []map[string]string{{"actor_id": "alice"}, {"path": "a"}} {
 				e := &m8Executor{}
-				p := NewProcessorWithMutationExecutor(&processorTestStorage{}, e)
+				st := &m8StorageSpy{}
+				p := NewProcessorWithMutationExecutor(st, e)
 				if err := p.Process(t.Context(), &redisq.TaskPayload{Type: kind, Params: params}); err == nil || len(e.calls) != 0 {
 					t.Fatalf("missing governance input accepted: err=%v calls=%v", err, e.calls)
 				}
+				st.assertUntouched(t)
 			}
-			p := NewProcessorWithStorage(&processorTestStorage{})
+			st := &m8StorageSpy{}
+			p := NewProcessorWithStorage(st)
 			if err := p.Process(t.Context(), &redisq.TaskPayload{Type: kind, Params: map[string]string{"path": "a", "actor_id": "alice"}}); err == nil || !strings.Contains(err.Error(), "requires mutation executor") {
 				t.Fatalf("missing executor accepted: %v", err)
 			}
+			st.assertUntouched(t)
 		})
 	}
 }

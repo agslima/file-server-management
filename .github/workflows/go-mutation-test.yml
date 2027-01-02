@@ -648,6 +648,7 @@ jobs:
               ("duplicate", "processor.go", "reservation == reservationDuplicate || reservation == reservationInFlight", "reservation == reservationInFlight", "TestM8ReplayAndExpiryBoundary", "completion replay executed again"),
               ("release", "processor.go", "p.releaseReservation(t)", "/* reservation release omitted */", "TestM8GovernedDispatch", "governed executor calls differ"),
               ("governance", "processor.go", "err = p.executor.DeleteObject(ctx, actorID, path)", "err = nil", "TestM8GovernedDispatch", "executor denial not preserved"),
+              ("raw-storage-bypass", "processor.go", "err = p.executor.DeleteObject(ctx, actorID, path)", "_ = p.st.Delete(ctx, path)\n\t\t" + "err = p.executor.DeleteObject(ctx, actorID, path)", "TestM8GovernedDispatch", "direct storage mutation attempted"),
               ("retry", "worker.go", "attempt := 1; attempt <= attempts; attempt++", "attempt := 1; attempt < attempts; attempt++", "TestM8StatusRetryExhaustionAndCancellation", "status persistence outcome differs"),
               ("failed-status", "worker.go", 'w.recordStatus(ctx, task.ID, "failed", correlationID, w.failureEnvelope(task, correlationID, msg))', 'w.recordStatus(ctx, task.ID, "success", correlationID, w.failureEnvelope(task, correlationID, msg))', "TestM8WorkerFailureEnvelopeAndStatus", "failure status transitions differ"),
           ]
@@ -725,16 +726,40 @@ jobs:
                       case <-time.After(time.Second):
                           t.Fatal("probe did not enter storage")
                       }
-                      defer func() { close(st.release); <-done }()
                       now = now.Add(time.Nanosecond)
                       if mode == "capacity" {
                           p.reserveIdempotencyKey(&redisq.TaskPayload{Params: map[string]string{"idempotency_key": "other"}})
                       } else {
                           now = now.Add(2 * time.Second)
                       }
-                      ctx, cancel := context.WithCancel(t.Context())
-                      cancel()
-                      _ = p.Process(ctx, task)
+                      duplicateDone := make(chan error, 1)
+                      go func() { duplicateDone <- p.Process(t.Context(), task) }()
+                      returned := false
+                      var duplicateErr error
+                      select {
+                      case <-st.started:
+                          // A second operation entered storage before the first finished.
+                      case duplicateErr = <-duplicateDone:
+                          returned = true
+                      case <-time.After(time.Second):
+                          close(st.release)
+                          t.Fatal("probe duplicate neither returned nor entered storage")
+                      }
+                      close(st.release)
+                      select {
+                      case err := <-done:
+                          if err != nil { t.Fatalf("first execution failed: %v", err) }
+                      case <-time.After(time.Second):
+                          t.Fatal("probe first execution did not complete")
+                      }
+                      if !returned {
+                          select {
+                          case duplicateErr = <-duplicateDone:
+                          case <-time.After(time.Second):
+                              t.Fatal("probe duplicate did not complete")
+                          }
+                      }
+                      if duplicateErr != nil { t.Fatalf("probe duplicate failed: %v", duplicateErr) }
                       if got := st.calls.Load(); got != 1 {
                           t.Fatalf("in-flight duplicate reached storage: %d", got)
                       }
@@ -748,13 +773,20 @@ jobs:
           (out / "eviction-probe.jsonl").write_text(result.stdout)
           (out / "eviction-probe-stderr.log").write_text(result.stderr)
           events = [json.loads(line) for line in result.stdout.splitlines()]
+          defects = []
           for mode in ("capacity", "expiry"):
               name = "TestM8InFlightEvictionProbe/" + mode
               passed = any(e.get("Test") == name and e.get("Action") == "pass" for e in events)
               defect = any(e.get("Test") == name and e.get("Action") == "fail" for e in events) and any(e.get("Test") == name and "in-flight duplicate reached storage: 2" in e.get("Output", "") for e in events)
               if not (passed or defect):
                   raise RuntimeError(f"probe inconclusive: {mode}")
+              if defect:
+                  defects.append(name)
               print(f"{mode}: {'confirmed duplicate execution attempt' if defect else 'duplicate suppressed'}")
+          failed_tests = {e.get("Test") for e in events if e.get("Test") and e.get("Action") == "fail"}
+          expected_failures = set(defects) | ({"TestM8InFlightEvictionProbe"} if defects else set())
+          if failed_tests != expected_failures or bool(result.returncode) != bool(defects):
+              raise RuntimeError("probe had an unexplained test or process failure")
           (out / "eviction-probe-exit.txt").write_text(str(result.returncode))
           PY
           git diff --exit-code
