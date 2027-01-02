@@ -452,10 +452,14 @@ class VerificationPlanTests(unittest.TestCase):
             _needs_list(ci["jobs"]["pr-merge-gate"])
         )
         plan = build_plan(
-            [{"status": "M", "path": "file-engine/internal/app/tasks/processor.go"}],
+            [
+                {"status": "M", "path": "docs/setup.md"},
+                {"status": "M", "path": "file-engine/internal/app/tasks/processor.go"},
+            ],
             self.policy,
         )
         assert plan["risk_profile"] == "R3"
+        assert plan["minimum_gauntlet_level"] == "L4"
         assert "worker-mutation" in {
             item["id"] for item in plan["planned_verification"]
         }
@@ -556,7 +560,7 @@ class VerificationPlanTests(unittest.TestCase):
         plan = build_plan(
             [
                 {"status": "M", "path": "docs/setup.md"},
-                {"status": "M", "path": "file-engine/internal/app/tasks/processor.go"},
+                {"status": "M", "path": "file-engine/internal/app/tasks/audit_emitters.go"},
             ],
             self.policy,
         )
