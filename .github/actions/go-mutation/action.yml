@@ -2,7 +2,7 @@ name: Go mutation pilot
 description: Run one advisory Gremlins campaign and retain its evidence
 inputs:
   package:
-    description: File Engine package (auth, authz, scanner or upload)
+    description: File Engine package (auth, authz, scanner, upload or recovery)
     required: true
   attempt:
     description: Matrix attempt number
@@ -119,6 +119,36 @@ runs:
             go test -count=1 -coverprofile="${out}/coverage.out" "$target" | tee "${out}/coverage.log"
             go vet "$target" 2>&1 | tee "${out}/vet.log"
             ;;
+          recovery)
+            target=./internal/services
+            git rev-parse HEAD > "${out}/revision.txt"
+            go version > "${out}/go-version.txt"
+            LC_ALL=C sha256sum internal/services/*.go go.mod go.sum > "${out}/source.sha256"
+            test -z "$(gofmt -l internal/services/*.go)"
+            go test -json -count=1 "$target" | tee "${out}/prerequisites.jsonl"
+            jq -es '
+              [.[] | select(.Test != null)] as $tests |
+              all("TestConcurrentRetirementAfterRestart",
+                  "TestRetirementPreservesReplacements",
+                  "TestReceiptPersistenceFailure",
+                  "TestResumableRetirementAfterLostDeleteResponse",
+                  "TestRetirementHonorsCurrentHoldAndSweeperExclusion",
+                  "TestRecordedRetirementAfterRescan",
+                  "TestStageOwnerRejectsMalformedRecord",
+                  "TestPublicationRejectsMalformedReceipt",
+                  "TestReconciliationDecisionPersistence",
+                  "TestReconciliationOwnerPersistence",
+                  "TestStageOwnerNeverOverridesIntent",
+                  "TestStageOwnerPreservesDisputedCopies",
+                  "TestStageOwnerPolicyRebind",
+                  "TestTerminalStageSweep",
+                  "TestSweepRejectsUnownedStage";
+                  . as $name | any($tests[]; .Action == "pass" and .Test == $name))
+            ' "${out}/prerequisites.jsonl"
+            go test -race -count=1 "$target" -run 'TestPublication|TestRetirement|TestReceipt|TestConcurrentRetirement|TestResumableRetirement|TestRecordedRetirement|TestReconciliation|TestStageOwner|TestTerminalStageSweep|TestSweepRejectsUnownedStage' | tee "${out}/race.log"
+            go test -count=1 -coverprofile="${out}/coverage.out" "$target" | tee "${out}/coverage.log"
+            go vet "$target" 2>&1 | tee "${out}/vet.log"
+            ;;
           *) exit 1 ;;
         esac
 
@@ -170,6 +200,38 @@ runs:
             git diff --exit-code
             exit 0
             ;;
+          recovery)
+            # Discover every generated mutant in the named methods; do not
+            # select by status or mutate unrelated service files.
+            target=./internal/services
+            timeout 3m gremlins unleash "$target" --dry-run --output="${out}/inventory.json" 2>&1 | tee "${out}/inventory.log"
+            jq -e '.baseline_verified == true' "${out}/inventory.json"
+            jq -er '
+              [.files[].mutations[] | .id |
+                select(test("^internal/services/(publication[.]go:(readReceipt|UploadService[.](preparePublication|publishRecorded|retirementBlocked|attemptRetirement|replayRecorded|retryRecordedRetirement))|stage_owner[.]go:(stageOwner[.]valid|UploadService[.](claimStage|pinRescan|withOwnedStage)|ownedStage[.](checkUnpublished|resolve)|validStageOperation)|stage_cleanup[.]go:(UploadService[.](stagePolicyMatches|discardTerminalStage)|ownedStage[.]recordAttempt)):"))] |
+              sort | unique | select(length > 0) | .[]
+            ' "${out}/inventory.json" > "${out}/selected-ids.txt"
+            # Require mutation inventory across all three selected source files.
+            for file in publication stage_owner stage_cleanup; do
+              grep -F "internal/services/${file}.go:" "${out}/selected-ids.txt" > /dev/null
+            done
+            ids="$(paste -sd, "${out}/selected-ids.txt")"
+            set +e
+            FSM_UPLOAD_MUTATION=1 timeout 15m gremlins unleash "$target" --mutant "$ids" --test-selection --timeout-min=15s --workers=2 \
+              --output="${out}/mutation-report.json" 2>&1 | tee "${out}/mutation-run.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            printf '%s\n' "$rc" > "${out}/gremlins-exit.txt"
+            # Selected-mutant mode has status-specific exit codes. Survivors
+            # and uncovered/nonviable mutants are observations, not gates.
+            case "$rc" in 0|13|14|16) ;; *) exit "$rc" ;; esac
+            jq -er '
+              [.files[].mutations[] | select(.status == "KILLED" or .status == "LIVED" or .status == "NOT COVERED" or .status == "NOT VIABLE") | .id] | sort | .[]
+            ' "${out}/mutation-report.json" > "${out}/judged-ids.txt"
+            cmp "${out}/selected-ids.txt" "${out}/judged-ids.txt"
+            git diff --exit-code
+            exit 0
+            ;;
           *) exit 1 ;;
         esac
         timeout 10m gremlins unleash "${target}" "${limit}" --workers=2 \
@@ -203,7 +265,7 @@ runs:
           echo
           echo "Install ${INSTALL} · Prerequisites ${PREREQUISITE} · Mutation ${MUTATION}"
           echo
-          if [[ "${PACKAGE}" == upload && "${INSTALL}/${PREREQUISITE}/${MUTATION}" == success/success/success ]]; then
+          if [[ ( "${PACKAGE}" == upload || "${PACKAGE}" == recovery ) && "${INSTALL}/${PREREQUISITE}/${MUTATION}" == success/success/success ]]; then
             echo "Selected-method campaign; independent baseline is inventory.json (dry-run) and prerequisite tests."
             jq -r '[.files[].mutations[].status] | group_by(.) | map({status: .[0], count: length})' "${out}/mutation-report.json"
           elif [[ "${INSTALL}/${PREREQUISITE}/${MUTATION}" != success/success/success ]] ||

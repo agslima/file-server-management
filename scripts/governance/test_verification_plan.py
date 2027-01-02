@@ -359,6 +359,51 @@ class VerificationPlanTests(unittest.TestCase):
             _needs_list(ci["jobs"]["pr-merge-gate"])
         )
 
+    def test_recovery_mutation_workflow_alignment(self) -> None:
+        workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
+        paths = set(_workflow_triggers(workflow)["pull_request"]["paths"])
+        assert {
+            "file-engine/internal/services/publication.go",
+            "file-engine/internal/services/publication_test.go",
+            "file-engine/internal/services/stage_owner.go",
+            "file-engine/internal/services/stage_owner_test.go",
+            "file-engine/internal/services/stage_cleanup.go",
+            "file-engine/internal/services/stage_cleanup_test.go",
+            "file-engine/internal/services/recovery_decision_test.go",
+        }.issubset(paths)
+        recovery = workflow["jobs"]["mutation-recovery"]
+        claims = workflow["jobs"]["recovery-claims"]
+        assert recovery["strategy"]["matrix"]["attempt"] == [1, 2, 3]
+        assert recovery["strategy"]["fail-fast"] is False
+        assert claims["continue-on-error"] is True
+        claim_run = "\n".join(s.get("run", "") for s in claims["steps"])
+        assert "missing or skipped required tests" in claim_run
+        assert "exact unmodified test did not pass" in claim_run
+        for job in (recovery, claims):
+            assert not _needs_list(job)
+            assert "services" not in job
+            assert "MUTATION_POSTGRES_PASSWORD" not in str(job)
+        step = next(
+            s
+            for s in recovery["steps"]
+            if s.get("uses") == "./.github/actions/go-mutation"
+        )
+        assert step["with"] == {"package": "recovery", "attempt": "${{ matrix.attempt }}"}
+        action = _load_yaml_mapping(
+            ROOT / ".github" / "actions" / "go-mutation" / "action.yml"
+        )
+        mutation = next(s for s in action["runs"]["steps"] if s.get("id") == "mutation")
+        assert mutation["continue-on-error"] is True
+        assert "--dry-run" in mutation["run"]
+        assert "--mutant" in mutation["run"]
+        assert "selected-ids.txt" in mutation["run"]
+        assert "judged-ids.txt" in mutation["run"]
+        assert "FSM_UPLOAD_MUTATION=1 timeout 15m gremlins unleash" in mutation["run"]
+        ci = _load_yaml_mapping(WORKFLOWS / "ci.yml")
+        assert {"mutation-recovery", "recovery-claims"}.isdisjoint(
+            _needs_list(ci["jobs"]["pr-merge-gate"])
+        )
+
     def test_mutation_postgres_password_is_scoped_to_auth(self) -> None:
         workflow = _load_yaml_mapping(WORKFLOWS / "go-mutation-test.yml")
         auth = workflow["jobs"]["mutation-auth"]
