@@ -169,6 +169,7 @@ runs:
               all($tests[]; .Action != "skip") and
               all("TestM7ObjectPathBoundaries", "TestM7SymlinkParents", "TestM7FinalSymlink",
                   "TestM7DestinationSubstitution", "TestM7CopyError",
+                  "TestM7CreateFolderPreservesResolutionError", "TestM7NamespaceLockOutcomes",
                   "TestLocalStorageContractSuite", "TestLocalPublicationFailures",
                   "TestLocalScratchIsolation", "TestFailedMoveDoesNotTruncateDestination";
                   . as $name | any($tests[]; .Action == "pass" and .Test == $name))
@@ -274,7 +275,7 @@ runs:
             done
             ids="$(paste -sd, "${out}/selected-ids.txt")"
             set +e
-            timeout 15m gremlins unleash "$target" --mutant "$ids" --test-selection --timeout-min=15s --workers=2 \
+            FSM_LOCAL_STORAGE_MUTATION=1 timeout 15m gremlins unleash "$target" --mutant "$ids" --test-selection --timeout-min=15s --workers=2 \
               --output="${out}/mutation-report.json" 2>&1 | tee "${out}/mutation-run.log"
             rc=${PIPESTATUS[0]}
             set -e

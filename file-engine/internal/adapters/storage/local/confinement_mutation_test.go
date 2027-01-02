@@ -1,13 +1,30 @@
 package local
 
 import (
+	"context"
 	"errors"
+	"flag"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+// Mutated lock guards can leak a descriptor. Stop after the first observed
+// assertion failure during selected mutation execution only.
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if os.Getenv("FSM_LOCAL_STORAGE_MUTATION") == "1" {
+		if err := flag.Set("test.failfast", "true"); err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run())
+}
 
 func m7Write(t *testing.T, path, value string) {
 	t.Helper()
@@ -46,7 +63,8 @@ func TestM7ObjectPathBoundaries(t *testing.T) {
 func TestM7SymlinkParents(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	st := New(root)
-	ctx := t.Context()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
 	sentinel := filepath.Join(outside, "sentinel")
 	m7Write(t, sentinel, "outside")
 	m7Write(t, filepath.Join(root, "source"), "inside")
@@ -70,13 +88,13 @@ func TestM7SymlinkParents(t *testing.T) {
 		t.Error("symlink parent create accepted")
 	}
 	if err := st.Move(ctx, "source", "alias/sentinel"); err == nil {
-		t.Error("symlink destination accepted")
+		t.Fatal("symlink destination accepted")
 	}
 	if err := st.Move(ctx, "alias/sentinel", "leak"); err == nil {
-		t.Error("symlink source accepted")
+		t.Fatal("symlink source accepted")
 	}
 	if err := st.Delete(ctx, "alias/sentinel"); err == nil {
-		t.Error("symlink parent delete accepted")
+		t.Fatal("symlink parent delete accepted")
 	}
 	m7AssertBytes(t, sentinel, "outside")
 	m7AssertBytes(t, filepath.Join(root, "source"), "inside")
@@ -184,4 +202,47 @@ func TestM7CopyError(t *testing.T) {
 		t.Fatal(err)
 	}
 	m7AssertBytes(t, filepath.Join(root, "report"), "complete")
+}
+
+func TestM7CreateFolderPreservesResolutionError(t *testing.T) {
+	root := t.TempDir()
+	m7Write(t, filepath.Join(root, "file"), "original")
+	if err := New(root).CreateFolder(t.Context(), "file/child"); !errors.Is(err, unix.ENOTDIR) {
+		t.Fatalf("folder resolution error not preserved: %v", err)
+	}
+	m7AssertBytes(t, filepath.Join(root, "file"), "original")
+}
+
+func TestM7NamespaceLockOutcomes(t *testing.T) {
+	for _, op := range []string{"move", "delete"} {
+		t.Run(op, func(t *testing.T) {
+			root := t.TempDir()
+			st := New(root)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			source := filepath.Join(root, "source")
+			m7Write(t, source, "original")
+			canceled, stop := context.WithCancel(ctx)
+			stop()
+			run := func(c context.Context) error {
+				if op == "move" {
+					return st.Move(c, "source", "destination")
+				}
+				return st.Delete(c, "source")
+			}
+			if err := run(canceled); !errors.Is(err, context.Canceled) {
+				t.Fatalf("namespace lock error not preserved: %v", err)
+			}
+			m7AssertBytes(t, source, "original")
+			if err := run(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(source); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("successful operation did not remove source: %v", err)
+			}
+			if op == "move" {
+				m7AssertBytes(t, filepath.Join(root, "destination"), "original")
+			}
+		})
+	}
 }
